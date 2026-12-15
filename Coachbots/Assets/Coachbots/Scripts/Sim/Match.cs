@@ -77,7 +77,9 @@ namespace Coachbots.Sim
         public const int TrackInterval = 30;
         private readonly List<TrackSample> _track = new List<TrackSample>();
 
-        public Match(ArenaConfig config, int seed, IBot bot0, IBot bot1, string name0 = "Cyan", string name1 = "Magenta")
+        /// <param name="chassis0">Forces robot 0's chassis. Null: the bot picks (IChassisChoice), else Standard.</param>
+        public Match(ArenaConfig config, int seed, IBot bot0, IBot bot1, string name0 = "Cyan", string name1 = "Magenta",
+            ChassisType? chassis0 = null, ChassisType? chassis1 = null)
         {
             Config = config ?? throw new ArgumentNullException(nameof(config));
             Seed = seed;
@@ -87,8 +89,8 @@ namespace Coachbots.Sim
 
             _robots = new[]
             {
-                new Robot(0, name0, bot0, config, this),
-                new Robot(1, name1, bot1, config, this),
+                new Robot(0, name0, bot0, chassis0 ?? ChassisOf(bot0), config, this),
+                new Robot(1, name1, bot1, chassis1 ?? ChassisOf(bot1), config, this),
             };
             if (config.CustomSpawns)
             {
@@ -115,18 +117,33 @@ namespace Coachbots.Sim
             }
         }
 
+        /// <summary>The chassis a bot asks for, or Standard if it doesn't say (or its answer is broken).</summary>
+        private static ChassisType ChassisOf(IBot bot)
+        {
+            if (!(bot is IChassisChoice choice)) return ChassisType.Standard;
+            try
+            {
+                ChassisType t = choice.Chassis;
+                return t >= ChassisType.Standard && t <= ChassisType.Sniper ? t : ChassisType.Standard;
+            }
+            catch (Exception) { return ChassisType.Standard; }
+        }
+
+        /// <summary>The robot's specs as its bot sees them: chassis multipliers already applied.</summary>
         public BotInfo MakeBotInfo(int robotIndex)
         {
             ArenaConfig c = Config;
+            Robot r = _robots[robotIndex];
             return new BotInfo(robotIndex, c.ArenaWidth, c.ArenaHeight, _cover, c.TickRate, c.MaxMatchSeconds,
-                c.TopSpeed, c.Acceleration, c.TurnRate, c.TurretTurnRate, c.RadarSweepRate, c.RadarRange, c.RadarArcDeg,
-                ToSpecs(c.MainGun), ToSpecs(c.MachineGun), c.MaxEnergy, c.RepairRate, c.RepairEnergyPerHealth,
+                r.TopSpeed, c.Acceleration, r.TurnRate, c.TurretTurnRate, c.RadarSweepRate, r.BaseRadarRange, c.RadarArcDeg,
+                ToSpecs(c.MainGun, r.MainGunEnergyCost), ToSpecs(c.MachineGun, r.MachineGunEnergyCost), c.MaxEnergy, c.RepairRate, c.RepairEnergyPerHealth,
                 c.RadarStillRangeMultiplier, c.RadarMovingRangeMultiplier, c.OpeningRadarSeconds, c.OpeningRadarMultiplier, c.RadarSeesThroughCover,
-                c.SittingDuckRange, c.SittingDuckStillSpeed, c.SittingDuckGraceSeconds, c.SittingDuckDamageMultiplier);
+                c.SittingDuckRange, c.SittingDuckStillSpeed, c.SittingDuckGraceSeconds, c.SittingDuckDamageMultiplier,
+                r.Loadout, c.AllLoadouts());
         }
 
-        private static WeaponSpecs ToSpecs(WeaponSpec w) =>
-            new WeaponSpecs(w.Damage, w.ProjectileSpeed, w.FireInterval, w.ArmorWear, w.SpreadDeg, w.EnergyCost);
+        private static WeaponSpecs ToSpecs(WeaponSpec w, float energyCost) =>
+            new WeaponSpecs(w.Damage, w.ProjectileSpeed, w.FireInterval, w.ArmorWear, w.SpreadDeg, energyCost);
 
         public MatchResult RunToEnd()
         {
@@ -189,6 +206,7 @@ namespace Coachbots.Sim
             ArenaConfig c = Config;
             r.MainGunCooldown -= dt;
             r.MachineGunCooldown -= dt;
+            r.SecondMainGunCooldown -= dt;
 
             r.TurretRelative = ArenaMath.NormalizeAngle(r.TurretRelative + r.Controls.TurretTurn * c.TurretTurnRate * dt);
             r.RadarRelative = ArenaMath.NormalizeAngle(r.RadarRelative + r.Controls.RadarTurn * c.RadarSweepRate * dt);
@@ -197,12 +215,12 @@ namespace Coachbots.Sim
 
             r.GetMobility(c, out float speedMult, out float turnMult, out float pullDeg);
             if (r.Repairing != null) speedMult *= c.RepairSpeedMultiplier;
-            float target = r.Controls.Throttle * c.TopSpeed * speedMult;
+            float target = r.Controls.Throttle * r.TopSpeed * speedMult;
             float maxDelta = c.Acceleration * dt;
             r.Speed += ArenaMath.Clamp(target - r.Speed, -maxDelta, maxDelta);
 
-            float speedFraction = MathF.Abs(r.Speed) / c.TopSpeed;
-            float turn = r.Controls.Turn * c.TurnRate * turnMult + pullDeg * speedFraction;
+            float speedFraction = MathF.Abs(r.Speed) / r.TopSpeed;
+            float turn = r.Controls.Turn * r.TurnRate * turnMult + pullDeg * speedFraction;
             r.Heading = ArenaMath.NormalizeAngle(r.Heading + turn * dt);
             r.Position += Vec2.FromAngle(r.Heading, r.Speed * dt);
 
@@ -357,39 +375,55 @@ namespace Coachbots.Sim
         private void Fire(Robot r, float dt)
         {
             ArenaConfig c = Config;
+            // Twin barrels (Titan) sit side by side on the turret; a single main gun fires from the center.
+            float barrel = r.Loadout.HasSecondMainGun ? TwinBarrelOffset : 0f;
             if (r.Controls.FireMainGun && r.MainGunCanFire(c))
             {
-                r.Energy -= c.MainGun.EnergyCost;
-                Shoot(r, WeaponType.MainGun, c.MainGun, r.Part(PartId.MainGun));
+                r.Energy -= r.MainGunEnergyCost;
+                Shoot(r, WeaponType.MainGun, c.MainGun, r.Part(PartId.MainGun), barrel);
                 r.MainGunCooldown = WeaponInterval(c.MainGun, r.Part(PartId.MainGun));
+            }
+            if (r.Controls.FireSecondMainGun && r.SecondMainGunCanFire(c))
+            {
+                r.Energy -= r.MainGunEnergyCost;
+                Shoot(r, WeaponType.MainGun, c.MainGun, r.Part(PartId.SecondMainGun), -barrel);
+                r.SecondMainGunCooldown = WeaponInterval(c.MainGun, r.Part(PartId.SecondMainGun));
             }
             if (r.Controls.FireMachineGun && r.MachineGunCanFire(c))
             {
-                Shoot(r, WeaponType.MachineGun, c.MachineGun, r.Part(PartId.MachineGun));
+                r.Energy -= r.MachineGunEnergyCost;
+                Shoot(r, WeaponType.MachineGun, c.MachineGun, r.Part(PartId.MachineGun), 0f);
                 r.MachineGunCooldown = WeaponInterval(c.MachineGun, r.Part(PartId.MachineGun));
             }
         }
 
+        /// <summary>Sideways distance of each of Titan's twin barrels from the turret's center line.</summary>
+        public const float TwinBarrelOffset = 4.5f;
+
         private static float WeaponInterval(WeaponSpec w, PartState gun) =>
             w.FireInterval * ArenaMath.Lerp(w.DamagedIntervalMultiplier, 1f, gun.Fraction);
 
-        private void Shoot(Robot r, WeaponType type, WeaponSpec w, PartState gun)
+        /// <param name="lateral">Sideways offset of the barrel, positive to the turret's left.</param>
+        private void Shoot(Robot r, WeaponType type, WeaponSpec w, PartState gun, float lateral)
         {
             float spread = w.SpreadDeg + w.DamagedExtraSpreadDeg * (1f - gun.Fraction);
             float angle = r.TurretHeading + _rng.NextSigned() * spread;
             Vec2 dir = Vec2.FromAngle(angle);
+            Vec2 muzzle = r.Position + dir * Config.MuzzleDistance;
+            if (lateral != 0f) muzzle += Vec2.FromAngle(r.TurretHeading + 90f, lateral);
             _projectiles.Add(new Projectile
             {
                 Owner = r.Index,
                 Weapon = type,
-                Position = r.Position + dir * Config.MuzzleDistance,
+                Position = muzzle,
                 Velocity = dir * w.ProjectileSpeed,
                 Damage = w.Damage,
                 ArmorWear = w.ArmorWear,
                 RangeLeft = w.MaxRange,
                 FiredTick = Tick,
             });
-            Emit(new SimEvent { Type = SimEventType.Fired, Robot = r.Index, Weapon = type, Position = r.Position, Value = angle });
+            // Part tells which gun fired (MainGun or SecondMainGun for main-gun shots).
+            Emit(new SimEvent { Type = SimEventType.Fired, Robot = r.Index, Weapon = type, Part = gun.Id, Position = r.Position, Value = angle });
         }
 
         private void StepProjectiles(float dt)
@@ -484,8 +518,12 @@ namespace Coachbots.Sim
             // Mounted parts: some hull hits strike a gun or the radar instead.
             if (part == PartId.FrontHull && _rng.NextFloat() < c.FrontHullToGunChance)
             {
-                PartId gun = _rng.NextFloat() < 0.5f ? PartId.MainGun : PartId.MachineGun;
-                PartId other = gun == PartId.MainGun ? PartId.MachineGun : PartId.MainGun;
+                // Pick one of the guns this chassis mounts; if that one is gone, try the other.
+                PartId first = r.Loadout.HasMainGun ? PartId.MainGun : PartId.MachineGun;
+                PartId second = r.Loadout.HasSecondMainGun ? PartId.SecondMainGun : r.Loadout.HasMainGun && r.Loadout.HasMachineGun ? PartId.MachineGun : first;
+                bool pickFirst = _rng.NextFloat() < 0.5f;
+                PartId gun = pickFirst ? first : second;
+                PartId other = pickFirst ? second : first;
                 if (!r.Part(gun).Destroyed) part = gun;
                 else if (!r.Part(other).Destroyed) part = other;
             }
@@ -511,7 +549,7 @@ namespace Coachbots.Sim
             {
                 if (o.Index == r.Index || !o.Alive) continue;
                 if (!InRadarCone(r, o.Position, range, out float dist, out float bearing)) continue;
-                r.ContactsThisTick.Add(new RadarContact(o.Index, o.Position, o.Velocity, o.Heading, o.TurretHeading, dist, bearing));
+                r.ContactsThisTick.Add(new RadarContact(o.Index, o.Position, o.Velocity, o.Heading, o.TurretHeading, dist, bearing, o.Chassis));
             }
             if (!Config.PickupsAlwaysVisible)
             {

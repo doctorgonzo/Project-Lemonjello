@@ -15,13 +15,25 @@ namespace Coachbots.Api
         public float SecondsPerTick => 1f / TickRate;
         public float MaxMatchSeconds { get; }
 
+        /// <summary>Your chassis: which guns you have and how it differs from Standard. The specs below already include it.</summary>
+        public Loadout Loadout { get; }
+        /// <summary>Every chassis in the game, indexed by (int)ChassisType.</summary>
+        public IReadOnlyList<Loadout> Loadouts { get; }
+        /// <summary>The loadout of any chassis, e.g. LoadoutOf(contact.Chassis) for an enemy you've seen.</summary>
+        public Loadout LoadoutOf(ChassisType chassis)
+        {
+            int i = (int)chassis;
+            return Loadouts != null && i >= 0 && i < Loadouts.Count ? Loadouts[i] : Loadout;
+        }
+
+        /// <summary>Your top speed, chassis included.</summary>
         public float TopSpeed { get; }
         public float Acceleration { get; }
         /// <summary>Hull turn rate, degrees per second, with healthy treads.</summary>
         public float TurnRate { get; }
         public float TurretTurnRate { get; }
         public float RadarSweepRate { get; }
-        /// <summary>Normal radar range with an undamaged radar.</summary>
+        /// <summary>Normal radar range with an undamaged radar, chassis included.</summary>
         public float RadarRange { get; }
         /// <summary>Radar range multiplier while holding still (speed 0).</summary>
         public float RadarStillMultiplier { get; }
@@ -36,8 +48,12 @@ namespace Coachbots.Api
         /// <summary>Full width of the radar cone in degrees.</summary>
         public float RadarArc { get; }
 
+        /// <summary>Main gun stats (EnergyCost includes your chassis). Present even if your chassis has no main gun: check Loadout.HasMainGun.</summary>
         public WeaponSpecs MainGun { get; }
+        /// <summary>Machine gun stats. Present even if your chassis has no machine gun: check Loadout.HasMachineGun.</summary>
         public WeaponSpecs MachineGun { get; }
+        /// <summary>Second main gun stats (Titan). Same as MainGun. Check Loadout.HasSecondMainGun.</summary>
+        public WeaponSpecs SecondMainGun { get; }
 
         public float MaxEnergy { get; }
         /// <summary>Health restored per second while repairing.</summary>
@@ -59,8 +75,12 @@ namespace Coachbots.Api
             float radarSweepRate, float radarRange, float radarArc, WeaponSpecs mainGun, WeaponSpecs machineGun,
             float maxEnergy, float repairRate, float repairEnergyPerHealth, float radarStillMultiplier, float radarMovingMultiplier,
             float openingRadarSeconds, float openingRadarMultiplier, bool radarSeesThroughCover = true,
-            float sittingDuckRange = 120f, float sittingDuckStillSpeed = 15f, float sittingDuckGraceSeconds = 0.75f, float sittingDuckDamageMultiplier = 1.5f)
+            float sittingDuckRange = 120f, float sittingDuckStillSpeed = 15f, float sittingDuckGraceSeconds = 0.75f, float sittingDuckDamageMultiplier = 1.5f,
+            Loadout loadout = null, IReadOnlyList<Loadout> loadouts = null)
         {
+            Loadout = loadout ?? new Loadout(ChassisType.Standard, "Standard", true, true, false, 1f, 1f, 1f, 1f, 1f, 1f);
+            Loadouts = loadouts ?? new[] { Loadout };
+            SecondMainGun = mainGun;
             SittingDuckRange = sittingDuckRange; SittingDuckStillSpeed = sittingDuckStillSpeed;
             SittingDuckGraceSeconds = sittingDuckGraceSeconds; SittingDuckDamageMultiplier = sittingDuckDamageMultiplier;
             OpeningRadarSeconds = openingRadarSeconds; OpeningRadarMultiplier = openingRadarMultiplier;

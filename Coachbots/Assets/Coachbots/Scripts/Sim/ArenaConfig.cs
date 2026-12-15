@@ -44,6 +44,25 @@ namespace Coachbots.Sim
         public ArenaRect ToRect() => new ArenaRect(MinX, MinY, MaxX, MaxY);
     }
 
+    /// <summary>One chassis: which guns it mounts and its stats compared with Standard. See DESIGN.md, Loadouts.</summary>
+    [Serializable]
+    public class LoadoutSpec
+    {
+        public string Name = "Standard";
+        public bool HasMainGun = true;
+        public bool HasMachineGun = true;
+        public bool HasSecondMainGun;
+        public float SpeedMultiplier = 1f;
+        public float TurnMultiplier = 1f;
+        public float ArmorMultiplier = 1f;
+        public float RadarRangeMultiplier = 1f;
+        public float MainGunEnergyMultiplier = 1f;
+        public float MachineGunEnergyMultiplier = 1f;
+
+        public Loadout ToLoadout(ChassisType chassis) => new Loadout(chassis, Name, HasMainGun, HasMachineGun, HasSecondMainGun,
+            SpeedMultiplier, TurnMultiplier, ArmorMultiplier, RadarRangeMultiplier, MainGunEnergyMultiplier, MachineGunEnergyMultiplier);
+    }
+
     /// <summary>
     /// Every tunable number in the game. Defaults are the proposed starting values in DESIGN.md.
     /// Plain public fields so any JSON serializer can load it.
@@ -174,6 +193,42 @@ namespace Coachbots.Sim
         /// <summary>Collisions slower than this (closing speed) do no damage.</summary>
         public float RamMinClosingSpeed = 30f;
 
+        // --- Loadouts (chassis), set by the designer 2026-12-15 ---
+        public LoadoutSpec StandardChassis = new LoadoutSpec();
+        /// <summary>Glass cannon: machine gun only, 40% faster and quicker to turn, 40% thinner armor.</summary>
+        public LoadoutSpec DartChassis = new LoadoutSpec
+        {
+            Name = "Dart", HasMainGun = false, SpeedMultiplier = 1.4f, TurnMultiplier = 1.4f, ArmorMultiplier = 0.6f,
+        };
+        /// <summary>Two main guns on one turret (separate triggers and reloads), no machine gun; main-gun shots cost 50% more.</summary>
+        public LoadoutSpec TitanChassis = new LoadoutSpec
+        {
+            Name = "Titan", HasMachineGun = false, HasSecondMainGun = true, MainGunEnergyMultiplier = 1.5f,
+        };
+        /// <summary>Cautious long-range shooter: 60% more radar range, 15% thinner armor.</summary>
+        public LoadoutSpec SniperChassis = new LoadoutSpec
+        {
+            Name = "Sniper", RadarRangeMultiplier = 1.6f, ArmorMultiplier = 0.85f,
+        };
+
+        public LoadoutSpec LoadoutFor(ChassisType chassis)
+        {
+            switch (chassis)
+            {
+                case ChassisType.Dart: return DartChassis;
+                case ChassisType.Titan: return TitanChassis;
+                case ChassisType.Sniper: return SniperChassis;
+                default: return StandardChassis;
+            }
+        }
+
+        /// <summary>Every chassis as the bots see it, indexed by (int)ChassisType.</summary>
+        public Loadout[] AllLoadouts() => new[]
+        {
+            StandardChassis.ToLoadout(ChassisType.Standard), DartChassis.ToLoadout(ChassisType.Dart),
+            TitanChassis.ToLoadout(ChassisType.Titan), SniperChassis.ToLoadout(ChassisType.Sniper),
+        };
+
         // --- Bots ---
         public int MaxLogLinesPerTick = 5;
 
@@ -188,7 +243,8 @@ namespace Coachbots.Sim
                 case PartId.TreadRight: return Tread;
                 case PartId.FrontHull: return FrontHull;
                 case PartId.RearHull: return RearHull;
-                case PartId.MainGun: return MainGunPart;
+                case PartId.MainGun:
+                case PartId.SecondMainGun: return MainGunPart;
                 case PartId.MachineGun: return MachineGunPart;
                 default: return Radar;
             }
