@@ -1,0 +1,132 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Coachbots.Api;
+using Coachbots.Bots.Samples;
+using Coachbots.Sim;
+using UnityEngine;
+
+namespace Coachbots.Viewer
+{
+    /// <summary>One robot brain you can pick: a built-in sample or a version the AI wrote from coach notes.</summary>
+    public sealed class BotRecord
+    {
+        public string Id;
+        public string Name;
+        public string Blurb;
+        /// <summary>The sample this line of bots started from.</summary>
+        public string BaseName;
+        public int Version = 1;
+        public bool IsSample;
+        /// <summary>Full source. Null for samples until fetched from the coach helper.</summary>
+        public string Source;
+        /// <summary>Every coach note in this bot's history, oldest first.</summary>
+        public List<string> Notes = new List<string>();
+        /// <summary>The AI's change list for the latest version.</summary>
+        public string Changes;
+        public Func<IBot> Make;
+    }
+
+    /// <summary>
+    /// The bots on offer. AI-written versions are saved under the player's data folder
+    /// (source, compiled assembly and notes) and reloaded at startup.
+    /// </summary>
+    public sealed class BotLibrary
+    {
+        public readonly List<BotRecord> Bots = new List<BotRecord>();
+        public string Folder { get; }
+
+        [Serializable]
+        private sealed class BotMeta
+        {
+            public string id, name, blurb, baseName, typeName, changes;
+            public int version;
+            public List<string> notes = new List<string>();
+        }
+
+        public BotLibrary()
+        {
+            Folder = Path.Combine(Application.persistentDataPath, "Bots");
+            Bots.Add(new BotRecord { Id = "sample:Skirmisher", Name = "Skirmisher", BaseName = "Skirmisher", IsSample = true,
+                Blurb = "Stops to shoot, leads its main-gun shots, and runs when it takes hits.", Make = () => new Skirmisher() });
+            Bots.Add(new BotRecord { Id = "sample:Brawler", Name = "Brawler", BaseName = "Brawler", IsSample = true,
+                Blurb = "Charges nose-first and shreds with the machine gun up close.", Make = () => new Brawler() });
+            LoadSaved();
+        }
+
+        public int IndexOf(BotRecord b) => Bots.IndexOf(b);
+
+        /// <summary>Adds a freshly coached version and saves it. Returns the new record.</summary>
+        public BotRecord AddCoached(BotRecord parent, string note, string source, string changes, byte[] dll, string typeName)
+        {
+            LoadedBot loaded = LoadedBot.Load(dll, typeName);
+            int version = NextVersion(parent.BaseName);
+            var rec = new BotRecord
+            {
+                Id = $"{parent.BaseName.ToLowerInvariant()}-v{version}-{DateTime.Now:yyyyMMdd-HHmmss}",
+                Name = $"{parent.BaseName} v{version}",
+                BaseName = parent.BaseName,
+                Version = version,
+                Source = source,
+                Changes = changes,
+                Make = loaded.Create,
+            };
+            rec.Notes.AddRange(parent.Notes);
+            rec.Notes.Add(note ?? "");
+            rec.Blurb = string.IsNullOrWhiteSpace(note) ? $"AI-written from {parent.Name}." : $"Coached: \"{Shorten(note, 110)}\"";
+            Bots.Add(rec);
+            Save(rec, dll, typeName);
+            return rec;
+        }
+
+        private int NextVersion(string baseName)
+        {
+            int v = 1;
+            foreach (BotRecord b in Bots) if (b.BaseName == baseName) v = Math.Max(v, b.Version);
+            return v + 1;
+        }
+
+        private static string Shorten(string s, int max)
+        {
+            s = s.Replace('\n', ' ').Trim();
+            return s.Length <= max ? s : s.Substring(0, max - 3) + "...";
+        }
+
+        private void Save(BotRecord r, byte[] dll, string typeName)
+        {
+            try
+            {
+                string dir = Path.Combine(Folder, r.Id);
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, "bot.cs"), r.Source ?? "");
+                File.WriteAllBytes(Path.Combine(dir, "bot.dll"), dll);
+                var meta = new BotMeta { id = r.Id, name = r.Name, blurb = r.Blurb, baseName = r.BaseName, version = r.Version, typeName = typeName, changes = r.Changes, notes = r.Notes };
+                File.WriteAllText(Path.Combine(dir, "meta.json"), JsonUtility.ToJson(meta, true));
+            }
+            catch (Exception e) { Debug.LogWarning($"Couldn't save bot {r.Name}: {e.Message}"); }
+        }
+
+        private void LoadSaved()
+        {
+            if (!Directory.Exists(Folder)) return;
+            var loaded = new List<BotRecord>();
+            foreach (string dir in Directory.GetDirectories(Folder))
+            {
+                try
+                {
+                    var meta = JsonUtility.FromJson<BotMeta>(File.ReadAllText(Path.Combine(dir, "meta.json")));
+                    LoadedBot lb = LoadedBot.Load(File.ReadAllBytes(Path.Combine(dir, "bot.dll")), meta.typeName);
+                    loaded.Add(new BotRecord
+                    {
+                        Id = meta.id, Name = meta.name, Blurb = meta.blurb, BaseName = meta.baseName, Version = meta.version,
+                        Changes = meta.changes, Notes = meta.notes ?? new List<string>(),
+                        Source = File.ReadAllText(Path.Combine(dir, "bot.cs")), Make = lb.Create,
+                    });
+                }
+                catch (Exception e) { Debug.LogWarning($"Skipped saved bot in {dir}: {e.Message}"); }
+            }
+            loaded.Sort((a, b) => a.BaseName != b.BaseName ? string.CompareOrdinal(a.BaseName, b.BaseName) : a.Version.CompareTo(b.Version));
+            Bots.AddRange(loaded);
+        }
+    }
+}

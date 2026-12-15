@@ -1,0 +1,186 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Threading;
+using UnityEngine;
+using Debug = UnityEngine.Debug;
+
+namespace Coachbots.Viewer
+{
+    [Serializable]
+    public sealed class CoachHostRequest
+    {
+        public string id, op, target, name, botName, code, summary, note, model, effort;
+        public List<string> previousNotes = new List<string>();
+    }
+
+    [Serializable]
+    public sealed class CoachHostReply
+    {
+        public string id, type, text, code, changes, error, assemblyBase64, botTypeName;
+        public bool ok, hasCredentials;
+        public int attempts;
+        public long inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens;
+        public List<string> compileErrors = new List<string>();
+    }
+
+    /// <summary>
+    /// Talks to the coach helper process (Coachbots.Dev/CoachHost), which calls Claude and compiles
+    /// bots in the sandbox. One JSON object per line each way. The API key is passed through from
+    /// the environment to the helper and never read or stored by the game itself.
+    /// </summary>
+    public sealed class CoachLink : IDisposable
+    {
+        private Process _process;
+        private Thread _reader;
+        private readonly ConcurrentQueue<string> _incoming = new ConcurrentQueue<string>();
+        private readonly ConcurrentQueue<string> _stderr = new ConcurrentQueue<string>();
+        private readonly Dictionary<string, Action<CoachHostReply>> _onProgress = new Dictionary<string, Action<CoachHostReply>>();
+        private readonly Dictionary<string, Action<CoachHostReply>> _onResult = new Dictionary<string, Action<CoachHostReply>>();
+        private int _nextId;
+
+        /// <summary>Why the helper can't run, or null when it's fine.</summary>
+        public string Problem { get; private set; }
+        public bool Running => _process != null && !_process.HasExited;
+        public string HostPath { get; private set; }
+
+        /// <summary>Starts the helper if it isn't running. Returns false (with Problem set) if it can't.</summary>
+        public bool EnsureRunning()
+        {
+            if (Running) return true;
+            HostPath = FindHost();
+            if (HostPath == null)
+            {
+                Problem = "The coach helper isn't built. In a terminal run:  dotnet build -c Release Coachbots.Dev/CoachHost";
+                return false;
+            }
+            try
+            {
+                var psi = new ProcessStartInfo("dotnet", $"\"{HostPath}\"")
+                {
+                    UseShellExecute = false, CreateNoWindow = true,
+                    RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                    StandardOutputEncoding = new UTF8Encoding(false), StandardErrorEncoding = new UTF8Encoding(false),
+                    WorkingDirectory = Path.GetDirectoryName(HostPath),
+                };
+                // A key set for the user after Unity started isn't in Unity's environment yet; hand it on from the user's settings.
+                PassThroughFromUserEnvironment(psi, "ANTHROPIC_API_KEY");
+                PassThroughFromUserEnvironment(psi, "ANTHROPIC_AUTH_TOKEN");
+
+                _process = Process.Start(psi);
+                var stdout = _process.StandardOutput;
+                _reader = new Thread(() =>
+                {
+                    try { string line; while ((line = stdout.ReadLine()) != null) _incoming.Enqueue(line); }
+                    catch (Exception) { /* process ended */ }
+                }) { IsBackground = true, Name = "CoachHost reader" };
+                _reader.Start();
+                _process.ErrorDataReceived += (_, e) => { if (e.Data != null) _stderr.Enqueue(e.Data); };
+                _process.BeginErrorReadLine();
+                Problem = null;
+                return true;
+            }
+            catch (Exception e)
+            {
+                Problem = "Couldn't start the coach helper (is the .NET SDK installed and on PATH?): " + e.Message;
+                _process = null;
+                return false;
+            }
+        }
+
+        private static void PassThroughFromUserEnvironment(ProcessStartInfo psi, string name)
+        {
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable(name))) return;
+            try
+            {
+                string v = Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.User);
+                if (!string.IsNullOrEmpty(v)) psi.EnvironmentVariables[name] = v;
+            }
+            catch (Exception) { /* not on Windows, or not allowed: the helper falls back to its own lookup */ }
+        }
+
+        private static string FindHost()
+        {
+            string project = Directory.GetParent(Application.dataPath).FullName;
+            string dev = Path.Combine(Directory.GetParent(project).FullName, "Coachbots.Dev", "CoachHost", "bin");
+            foreach (string config in new[] { "Release", "Debug" })
+            {
+                string p = Path.Combine(dev, config, "net10.0", "CoachHost.dll");
+                if (File.Exists(p)) return p;
+            }
+            return null;
+        }
+
+        /// <summary>Sends a request. Callbacks run on the main thread during Poll().</summary>
+        public string Send(CoachHostRequest req, Action<CoachHostReply> onResult, Action<CoachHostReply> onProgress = null)
+        {
+            req.id = (++_nextId).ToString();
+            if (!EnsureRunning())
+            {
+                onResult?.Invoke(new CoachHostReply { id = req.id, type = "result", ok = false, error = Problem });
+                return req.id;
+            }
+            if (onResult != null) _onResult[req.id] = onResult;
+            if (onProgress != null) _onProgress[req.id] = onProgress;
+            try
+            {
+                _process.StandardInput.WriteLine(JsonUtility.ToJson(req));
+                _process.StandardInput.Flush();
+            }
+            catch (Exception e)
+            {
+                _onResult.Remove(req.id); _onProgress.Remove(req.id);
+                onResult?.Invoke(new CoachHostReply { id = req.id, type = "result", ok = false, error = "Lost the coach helper: " + e.Message });
+            }
+            return req.id;
+        }
+
+        public void Cancel(string id)
+        {
+            if (Running && id != null) Send(new CoachHostRequest { op = "cancel", target = id }, null);
+        }
+
+        /// <summary>Delivers replies that arrived since the last call. Call once per frame.</summary>
+        public void Poll()
+        {
+            while (_stderr.TryDequeue(out string err)) Debug.LogWarning("[CoachHost] " + err);
+            while (_incoming.TryDequeue(out string line))
+            {
+                CoachHostReply r;
+                try { r = JsonUtility.FromJson<CoachHostReply>(line); }
+                catch (Exception e) { Debug.LogWarning("Bad reply from the coach helper: " + e.Message); continue; }
+                if (r == null || r.id == null) continue;
+                if (r.type == "progress") { if (_onProgress.TryGetValue(r.id, out var p)) p(r); continue; }
+                _onProgress.Remove(r.id);
+                if (_onResult.TryGetValue(r.id, out var done)) { _onResult.Remove(r.id); done(r); }
+            }
+
+            // If the helper died with requests outstanding, fail them instead of waiting forever.
+            if (_process != null && _process.HasExited && _incoming.IsEmpty && _onResult.Count > 0)
+            {
+                var pending = new List<KeyValuePair<string, Action<CoachHostReply>>>(_onResult);
+                _onResult.Clear(); _onProgress.Clear();
+                foreach (var kv in pending) kv.Value(new CoachHostReply { id = kv.Key, type = "result", ok = false, error = "The coach helper stopped unexpectedly." });
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_process == null) return;
+            try
+            {
+                if (!_process.HasExited)
+                {
+                    _process.StandardInput.Close();
+                    if (!_process.WaitForExit(1500)) _process.Kill();
+                }
+            }
+            catch (Exception) { /* already gone */ }
+            _process.Dispose();
+            _process = null;
+        }
+    }
+}

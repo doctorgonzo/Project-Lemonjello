@@ -1,0 +1,115 @@
+# Coachbots: game design
+
+"Coachbots" is a working name. Every number is a **tunable**: it lives in `ArenaConfig`, not in
+game logic. Values marked *(proposed)* are Claude's suggestions waiting for your OK.
+Items marked **Open** are undecided. Items marked *(provisional)* are placeholders Claude chose so
+the code could be written; change any of them.
+
+## Core loop
+Two AI models each write the C# control code for a combat robot. The robots fight. Between
+rounds, human coaches give their AI short plain-English notes; the AI rewrites its code; rematch.
+
+## Look
+Neon tactical vector style: dark grid, glowing outlines, tracers, combat data around events,
+per-part health drawn on the robot, critical parts flashing. Mockup: `../art/neon-v2.html`.
+
+## Parts
+Seven parts, each with its own **health** and **armor**.
+
+| Part | Damaged (not destroyed) | Destroyed |
+|---|---|---|
+| Left / right tread | Lower top speed and turning; pulls toward the more damaged side | Half speed, pulls to that side |
+| Both treads | | Can't move, can still shoot |
+| Front hull | No effect | Main gun disabled |
+| Rear hull | No effect | Large cut to speed and turning |
+| Both hulls | | **Robot is out** |
+| Main gun | Worse accuracy, slower fire rate | Can't fire |
+| Machine gun | Worse accuracy, slower fire rate | Can't fire |
+| Radar | Shorter scan range | Blind, except the direction hits come from |
+
+**Radar and movement:** radar reaches about **31%** of its normal range while moving (raised from 25% by +25%) and **150%** *(proposed)* while holding still (both tunable).
+**Opening boost:** for the first **5 seconds** of a match, radar range is **2×** normal *(proposed)*, moving or not, so robots can find each other across the arena.
+
+**Ramming:** a collision does a little health damage to the part it strikes, **only if that part has no armor left**. It never wears armor. *(proposed)* up to 4 damage at full closing speed, nothing below 30 u/s.
+
+*(provisional)* Both guns sit on one rotating turret. The radar sweeps its own cone.
+
+### Which part a shot hits
+A shot hits whichever side of the robot it strikes: the side strips are the treads, the front half
+of the body is the front hull, the back half is the rear hull. A shot that strikes the hull has a
+chance to hit a mounted part instead: front hull → main gun or machine gun, rear hull → radar.
+
+## Armor: angled + flat + ablative
+1. **Angled:** effective armor = armor / cos(impact angle). At or past the ricochet angle the shot bounces off.
+2. **Flat:** damage taken = shot damage − effective armor (never below 0).
+3. **Ablative:** every hit that doesn't ricochet wears that part's armor down.
+
+## Weapons
+- **Main gun:** slow, heavy, gets through armor; costs a little energy per shot.
+- **Machine gun:** fast, does little against armor, wears armor down very slowly; shreds parts
+  whose armor is gone.
+
+## Energy, repair, pickups
+- Energy pays for main-gun shots and repairs.
+- **Repair** works only on damaged parts. A destroyed part is gone for good.
+- One part is repaired at a time. While repairing, the robot **can't fire** and moves at **50% speed** (tunable).
+- **Pickups** spawn at semi-random times and random places. They come from the match seed,
+  so replays stay exact. Robots only see pickups **inside their radar cone**; bots must remember them.
+
+## Sitting duck (decided 2026-12-15)
+Robots locked in close must keep maneuvering instead of parking and trading shots.
+- A robot within **120 units** (center to center, about one body-gap) of the enemy, moving slower than **15 u/s**, for more than **0.75 s**, becomes a **sitting duck**.
+- A sitting duck takes **x1.5 damage** on every hit (shots and rams) until it moves or gets clear. Pushing nose-to-nose counts as stopped.
+- Bots see `ISensors.StillUpCloseSeconds` / `ISensors.SittingDuck` and the numbers in `BotInfo`. The AI's instructions tell it to keep maneuvering when locked in, unless the coach explicitly accepts the penalty. Sample bots slide sideways and back out after 0.3 s.
+- Viewer: an amber arc fills around the robot during the grace period, then a pulsing red ring, a SITTING DUCK card and a feed line. Hit cards on a duck show "(x1.5 DUCK)".
+
+## Starting numbers *(proposed)*
+Arena 1600 × 900 units. Robot body 60 long × 56 wide (treads are the outer 11 units each side).
+
+| Part | Health | Armor |
+|---|---|---|
+| Front hull | 120 | 8 |
+| Rear hull | 100 | 5 |
+| Left / right tread | 60 | 4 |
+| Main gun | 50 | 6 |
+| Machine gun | 35 | 3 |
+| Radar | 30 | 2 |
+
+| Weapon | Damage | Projectile speed | Fire interval | Armor wear per hit | Spread | Energy |
+|---|---|---|---|---|---|---|
+| Main gun | 30 | 450 u/s | 1.6 s | 1.5 | 1° | 3 per shot |
+| Machine gun | 5 | 650 u/s | 0.1 s | 0.1 | 3° | 0 |
+
+Damaged guns: spread grows by up to +6° and fire interval by up to ×2 as health falls to 0.
+
+| Movement and sensing | Value |
+|---|---|
+| Top speed / acceleration | 120 u/s, 240 u/s² |
+| Hull turn rate / turret turn rate | 90 °/s, 120 °/s |
+| One tread destroyed | −50% top speed, pulls 25 °/s toward that side |
+| Damaged treads | top speed and turning scale down to 60% at 0 health; pull up to 25 °/s toward the more damaged side |
+| Rear hull destroyed | −60% top speed, −50% turning |
+| Radar | 45° cone, 750 u normal range (1125 still, ~190 moving), sweeps 180 °/s; range drops to 40% as health falls to 0 |
+| Mounted-part hit chance | front hull → guns 20%, rear hull → radar 15% |
+| Ricochet angle | 70° |
+
+| Energy | Value |
+|---|---|
+| Max / starting energy | 100 / 40 |
+| Repair | 10 health per second, 0.5 energy per health |
+| Pickup | +25 energy, spawns every 5–15 s, at most 3 on the field |
+| Critical threshold (part flashes) | 30% health |
+
+Rough feel these numbers give: a straight-on main-gun hit does 22 to the front hull (30 − 8), so
+about 6 clean front hits destroy it. A machine-gun round does nothing to fresh front armor
+(5 vs 8) but 1 to a fresh tread (5 vs 4), and after ~40 rounds on one spot the armor has worn
+down by 4.
+
+## Coaching loop (built 2026-12-15)
+- After (or during) a match, press **C** for the coach screen. Type a note for either robot (Tab switches), Enter sends it.
+- The note, the bot's current code, a match report (stats, part damage, key moments, positions every 2 s, the bot's own log lines and errors) and earlier notes go to Claude, which returns a plain-language change list and a complete new file.
+- The new code is compiled in a sandbox: only the bot API, math, strings, collections and LINQ; no files, network, threads, reflection, randomness, clocks or static fields. Compile errors go back to Claude automatically (up to 3 tries).
+- **Operation budget** *(provisional)*: 200,000 operations per tick (loop passes, calls, array elements), 2,000,000 for OnStart. Going over cuts that tick's thinking short and is reported to the coach and the AI; the bot keeps playing.
+- New versions are named "<Base> vN", saved under the player data folder, and appear in match setup. Rematch (F5) replays the same seed so the change is easy to see.
+- Model `claude-opus-5-5`, effort `medium` (chosen 2026-12-15): about 1.5 minutes per rewrite (high took ~2.5). Tunable on the viewer.
+- The AI's instructions live in `Coachbots.Dev/Coach/Prompts/system.md`. Its persona and tone are **Open**.

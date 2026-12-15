@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Neon tactical v3: per-part damage mockup</title>
+<style>
+  html, body { margin: 0; background: #05070f; color: #9fb3d9; font-family: system-ui, "Segoe UI", sans-serif; }
+  svg#scene { display: block; width: 100%; height: auto; max-height: 100vh; }
+  .notes { padding: 14px 18px 24px; }
+  h1 { font-size: 18px; margin: 0 0 6px; color: #dfe8ff; }
+  p, li { font-size: 13px; line-height: 1.55; max-width: 980px; }
+  b { color: #dfe8ff; }
+  .crit { animation: blink 0.45s steps(2, jump-none) infinite; }
+  @keyframes blink { 0% { opacity: 1; } 100% { opacity: 0.18; } }
+  .smoke { animation: rise 1.6s linear infinite; }
+  @keyframes rise { 0% { opacity: .55; transform: translate(0,0) scale(.6); } 100% { opacity: 0; transform: translate(-14px,-34px) scale(1.6); } }
+</style>
+</head>
+<body>
+<svg id="scene" viewBox="0 0 1600 900" xmlns="http://www.w3.org/2000/svg" font-family="Consolas, 'Cascadia Mono', monospace">
+  <defs>
+    <pattern id="g-minor" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M25 0H0V25" fill="none" stroke="#0f1830" stroke-width="1"/></pattern>
+    <pattern id="g-major" width="100" height="100" patternUnits="userSpaceOnUse"><path d="M100 0H0V100" fill="none" stroke="#1b2a54" stroke-width="1.2"/></pattern>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="3" result="b1"/>
+      <feGaussianBlur stdDeviation="8" result="b2" in="SourceGraphic"/>
+      <feMerge><feMergeNode in="b2"/><feMergeNode in="b1"/><feMergeNode in="b1"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="soft" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <linearGradient id="tracer-c" x1="0" x2="1"><stop offset="0" stop-color="#3ef2ff" stop-opacity="0"/><stop offset="1" stop-color="#eaffff"/></linearGradient>
+    <linearGradient id="tracer-m" x1="1" x2="0"><stop offset="0" stop-color="#ff4fd8" stop-opacity="0"/><stop offset="1" stop-color="#ffe6fa"/></linearGradient>
+    <radialGradient id="radar-c" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(330 470) scale(430)">
+      <stop offset="0" stop-color="#3ef2ff" stop-opacity="0.2"/><stop offset="1" stop-color="#3ef2ff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1600" height="900" fill="#05070f"/>
+  <rect width="1600" height="900" fill="url(#g-minor)"/>
+  <rect width="1600" height="900" fill="url(#g-major)"/>
+
+  <!-- cover -->
+  <g filter="url(#soft)" stroke="#6f86c4" stroke-width="2" fill="#3a4a72" fill-opacity="0.18">
+    <rect x="690" y="170" width="90" height="190" rx="5"/>
+    <rect x="820" y="610" width="200" height="80" rx="5"/>
+  </g>
+
+  <g id="fx-under"></g>
+  <g id="bots"></g>
+  <g id="fx-over"></g>
+  <g id="hud"></g>
+</svg>
+
+<div class="notes">
+  <h1>Neon tactical v3: per-part damage (mockup for review)</h1>
+  <p>Cyan is firing at magenta. Magenta's turret just took a hit and is critical (flashing), its left tread is destroyed, and its radar is damaged. Every number, color and threshold here is a placeholder for you to change.</p>
+  <ol>
+    <li><b>Part health on the robot itself:</b> each part fills to its health and changes color: team color when healthy, amber when damaged, red and flashing when critical, dark and dashed when destroyed.</li>
+    <li><b>Damage schematics</b> in the top corners: a big diagram of each robot with every part's health, plus energy.</li>
+    <li><b>Event callouts</b> near the action: damage numbers, part-hit tags, a "destroyed" tag with its effect.</li>
+    <li><b>Combat data:</b> projectile speed and damage on tracers, the shooter's aim lead and time to impact, each robot's speed and heading, and the distance between them.</li>
+    <li><b>Quiet layer:</b> radar sweep, driving trail, top HUD strip and event feed.</li>
+  </ol>
+  <p>Note: per-part health is also a game-design decision (parts that can break and change how a robot behaves). This mockup assumes it; we can still decide either way.</p>
+</div>
+
+<script>
+const NS = "http://www.w3.org/2000/svg";
+const el = (tag, attrs = {}, parent) => {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+};
+const text = (parent, x, y, s, attrs = {}) => { const t = el("text", { x, y, ...attrs }, parent); t.textContent = s; return t; };
+
+const AMBER = "#ffb43e", RED = "#ff3b4e", DEAD = "#4a5268";
+function state(h) { return h <= 0 ? "dead" : h < 0.3 ? "crit" : h < 0.6 ? "hurt" : "ok"; }
+function col(h, team) { return { ok: team, hurt: AMBER, crit: RED, dead: DEAD }[state(h)]; }
+
+// Draw a robot facing +x in local units. hp: {treadL, treadR, hull, turret, radar} in 0..1
+function robot(parent, cx, cy, rot, scale, team, hp, turretRot = 0) {
+  const g = el("g", { transform: `translate(${cx} ${cy}) rotate(${rot}) scale(${scale})`, filter: "url(#glow)" }, parent);
+  const part = (name) => {
+    const h = hp[name], s = state(h);
+    const pg = el("g", { class: s === "crit" ? "crit" : "" }, g);
+    return { pg, h, c: col(h, team), s };
+  };
+  const stroke = (p) => ({ fill: "none", stroke: p.c, "stroke-width": 2, "stroke-linejoin": "round",
+                           ...(p.s === "dead" ? { "stroke-dasharray": "3 3" } : {}) });
+
+  for (const [name, y] of [["treadL", -25], ["treadR", 14]]) {
+    const p = part(name);
+    el("rect", { x: -26, y, width: 52, height: 11, rx: 3, ...stroke(p) }, p.pg);
+    if (p.h > 0) el("rect", { x: -24, y: y + 2, width: 48 * p.h, height: 7, rx: 1.5, fill: p.c, "fill-opacity": 0.45 }, p.pg);
+    else el("path", { d: `M-8 ${y + 1}L8 ${y + 10}M8 ${y + 1}L-8 ${y + 10}`, stroke: DEAD, "stroke-width": 2 }, p.pg);
+  }
+  { const p = part("hull");
+    el("rect", { x: -20, y: -14, width: 40, height: 28, rx: 7, ...stroke(p) }, p.pg);
+    el("rect", { x: -18, y: -12, width: 36 * p.h, height: 24, rx: 5, fill: p.c, "fill-opacity": 0.22 }, p.pg); }
+  { const p = part("radar");
+    el("path", { d: "M-17 -7A10 10 0 0 0 -17 7", ...stroke(p), "stroke-width": 2.5, "stroke-linecap": "round" }, p.pg);
+    el("circle", { cx: -14, cy: 0, r: 1.6 + 1.6 * p.h, fill: p.c }, p.pg); }
+  { const p = part("turret");
+    const tg = el("g", { transform: `rotate(${turretRot})` }, p.pg);
+    el("rect", { x: 4, y: -3, width: 26, height: 6, rx: 2, ...stroke(p) }, tg);
+    el("circle", { r: 10, ...stroke(p), fill: p.c, "fill-opacity": 0.15 }, tg);
+    // ring that fills with health
+    const R = 6.5, C = 2 * Math.PI * R;
+    el("circle", { r: R, fill: "none", stroke: p.c, "stroke-width": 3, "stroke-dasharray": `${C * p.h} ${C}`,
+                   transform: "rotate(-90)" }, tg); }
+  return g;
+}
+
+const bots = document.getElementById("bots"), under = document.getElementById("fx-under"),
+      over = document.getElementById("fx-over"), hud = document.getElementById("hud");
+
+const CYAN = "#3ef2ff", MAG = "#ff4fd8";
+const cyanHp = { treadL: 1.0, treadR: 0.74, hull: 0.52, turret: 0.9, radar: 1.0 };
+const magHp  = { treadL: 0.0, treadR: 0.85, hull: 0.61, turret: 0.18, radar: 0.41 };
+const C1 = [330, 470], M1 = [1250, 430];
+
+// radar sweep + trails
+el("path", { d: `M330 470 L760 360 A443 443 0 0 1 760 580 Z`, fill: "url(#radar-c)" }, under);
+el("path", { d: "M120 760 C 190 690, 250 560, 322 478", fill: "none", stroke: CYAN, "stroke-opacity": .25, "stroke-width": 2, "stroke-dasharray": "2 9", "stroke-linecap": "round" }, under);
+el("path", { d: "M1420 760 C 1380 650, 1300 520, 1258 440", fill: "none", stroke: MAG, "stroke-opacity": .25, "stroke-width": 2, "stroke-dasharray": "2 9", "stroke-linecap": "round" }, under);
+// skid marks from the destroyed tread (magenta drags in a curve)
+el("path", { d: "M1275 520 C 1268 490, 1262 470, 1258 452", fill: "none", stroke: DEAD, "stroke-width": 3, "stroke-dasharray": "6 4" }, under);
+
+// distance measurement
+{ const g = el("g", { stroke: "#5f74a8", "stroke-width": 1, "stroke-dasharray": "1 6", fill: "none" }, under);
+  el("line", { x1: C1[0], y1: C1[1] + 95, x2: M1[0], y2: M1[1] + 95 }, g);
+  text(under, 760, C1[1] + 120 , "DIST 921u", { fill: "#7f93bd", "font-size": 15 }); }
+
+// aim lead: dashed line to predicted intercept + crosshair
+{ const ix = 1236, iy = 418;
+  el("line", { x1: 390, y1: 462, x2: ix, y2: iy, stroke: CYAN, "stroke-opacity": .35, "stroke-dasharray": "10 8", "stroke-width": 1.5 }, under);
+  const ch = el("g", { stroke: CYAN, "stroke-width": 1.5, fill: "none", filter: "url(#soft)" }, over);
+  el("circle", { cx: ix, cy: iy, r: 16 }, ch);
+  el("path", { d: `M${ix - 26} ${iy}H${ix - 10}M${ix + 10} ${iy}H${ix + 26}M${ix} ${iy - 26}V${iy - 10}M${ix} ${iy + 10}V${iy + 26}` }, ch);
+  text(over, 455, 438, "LEAD +3.1°   ETA 0.42s", { fill: "#bff9ff", "font-size": 15, filter: "url(#soft)" }); }
+
+// velocity vectors
+function vec(x, y, dx, dy, c, label, lx, ly) {
+  el("line", { x1: x, y1: y, x2: x + dx, y2: y + dy, stroke: c, "stroke-width": 2, "stroke-opacity": .7 }, under);
+  const a = Math.atan2(dy, dx), hx = x + dx, hy = y + dy;
+  el("path", { d: `M${hx} ${hy}L${hx - 10 * Math.cos(a - .5)} ${hy - 10 * Math.sin(a - .5)}L${hx - 10 * Math.cos(a + .5)} ${hy - 10 * Math.sin(a + .5)}Z`, fill: c, "fill-opacity": .8 }, under);
+  text(under, lx, ly, label, { fill: c, "fill-opacity": .85, "font-size": 14 });
+}
+vec(330, 470, 18, -78, CYAN, "86 u/s  HDG 013°", 345, 375);
+vec(1250, 430, 4, -38, MAG, "31 u/s  HDG 354°  (-50% TREAD)", 1010, 318);
+
+// robots (scale 1.9 so parts read clearly)
+robot(bots, ...C1, -2, 1.9, CYAN, cyanHp, 0);
+robot(bots, ...M1, 182, 1.9, MAG, magHp, 6);
+
+// muzzle flash
+el("path", { d: "M392 460 l22 -8 l-8 8 l11 6 l-14 0 z", fill: "#eaffff", filter: "url(#glow)" }, over);
+
+// cyan tracer burst
+const tr = el("g", { filter: "url(#glow)", "stroke-linecap": "round" }, over);
+el("line", { x1: 440, y1: 458, x2: 520, y2: 455, stroke: "url(#tracer-c)", "stroke-width": 4 }, tr);
+el("line", { x1: 760, y1: 444, x2: 860, y2: 440, stroke: "url(#tracer-c)", "stroke-width": 4.5, opacity: .85 }, tr);
+el("line", { x1: 1060, y1: 430, x2: 1140, y2: 427, stroke: "url(#tracer-c)", "stroke-width": 4, opacity: .6 }, tr);
+// magenta return fire (one stray round, going wide)
+el("line", { x1: 1090, y1: 520, x2: 1170, y2: 490, stroke: "url(#tracer-m)", "stroke-width": 3.5, opacity: .7 }, tr);
+text(over, 1020, 545, "MISS  Δ 38u", { fill: "#ff8fe6", "font-size": 13, "fill-opacity": .8 });
+
+// projectile tag
+{ const g = el("g", { filter: "url(#soft)" }, over);
+  el("path", { d: "M860 440 L876 395 H1000", fill: "none", stroke: CYAN, "stroke-opacity": .6 }, g);
+  text(g, 880, 372, "PWR 1.8   DMG 22", { fill: CYAN, "fill-opacity": .75, "font-size": 15 });
+  text(g, 880, 390, "RND 02    412 u/s", { fill: "#bff9ff", "font-size": 15 }); }
+
+// hit spark + damage number + smoke on critical turret
+{ const hx = 1232, hy = 428;
+  const g = el("g", { filter: "url(#glow)", stroke: "#fff3a8", "stroke-width": 3, "stroke-linecap": "round" }, over);
+  for (const [dx, dy] of [[-24, -18], [-28, 8], [-12, 26], [-6, -30], [-30, -4]]) el("line", { x1: hx, y1: hy, x2: hx + dx, y2: hy + dy }, g);
+  el("circle", { cx: hx, cy: hy, r: 6, fill: "#fff3a8", stroke: "none" }, g);
+  text(over, 1168, 392, "-22", { fill: "#fff3a8", "font-size": 34, "font-weight": "bold", filter: "url(#glow)" });
+  for (let i = 0; i < 3; i++) {
+    const s = el("circle", { cx: 1250, cy: 420, r: 10, fill: "#8a90a6", class: "smoke", style: `animation-delay:${i * 0.53}s; transform-origin: 1250px 420px` }, over);
+  } }
+
+// part-hit callout + destroyed tag
+function callout(x, y, ax, ay, c, title, lines) {
+  const g = el("g", { filter: "url(#soft)" }, over);
+  const w = 250, h = 30 + lines.length * 21;
+  el("path", { d: `M${ax} ${ay}L${x + 20} ${y + h}`, fill: "none", stroke: c, "stroke-opacity": .7 }, g);
+  el("rect", { x, y, width: w, height: h, rx: 3, fill: "#120818", "fill-opacity": .88, stroke: c, "stroke-opacity": .65 }, g);
+  text(g, x + 12, y + 21, title, { fill: c, "font-size": 14, "font-weight": "bold" });
+  lines.forEach(([s, lc], i) => text(g, x + 12, y + 43 + i * 21, s, { fill: lc || "#ffd6f5", "font-size": 13 }));
+}
+callout(1320, 300, 1240, 412, RED, "TURRET  CRITICAL  18%", [["-22 this hit   -40% traverse"], ["next hit: turret lost", "#ffb43e"]]);
+callout(1290, 560, 1250, 470, "#8792ad", "TREAD L  DESTROYED", [["speed -50%   pulls left", "#c3cbe0"]]);
+
+// --- corner damage schematics ---
+function schematic(x, y, team, name, ver, hp, nrg, flip) {
+  const g = el("g", {}, hud);
+  el("rect", { x, y, width: 330, height: 220, rx: 4, fill: "#070b18", "fill-opacity": .9, stroke: team, "stroke-opacity": .45 }, g);
+  text(g, x + 14, y + 24, `${name}  ${ver}`, { fill: team, "font-size": 15, "font-weight": "bold", filter: "url(#soft)" });
+  const total = Math.round(100 * (hp.treadL + hp.treadR + 2 * hp.hull + hp.turret + hp.radar) / 6);
+  text(g, x + 316, y + 24, `INTEGRITY ${total}%`, { fill: "#dfe8ff", "font-size": 14, "text-anchor": "end" });
+  const bx = x + 110, by = y + 120;
+  robot(g, bx, by, 0, 2.6, team, hp, 0);
+  const rows = [["TURRET", "turret"], ["HULL", "hull"], ["TREAD L", "treadL"], ["TREAD R", "treadR"], ["RADAR", "radar"]];
+  rows.forEach(([label, key], i) => {
+    const ty = y + 60 + i * 27, h = hp[key], c = col(h, team), s = state(h);
+    const rg = el("g", { class: s === "crit" ? "crit" : "" }, g);
+    text(rg, x + 200, ty, label, { fill: c, "font-size": 12 });
+    el("rect", { x: x + 200, y: ty + 5, width: 90, height: 6, fill: "none", stroke: c, "stroke-opacity": .5 }, rg);
+    if (h > 0) el("rect", { x: x + 201, y: ty + 6, width: 88 * h, height: 4, fill: c }, rg);
+    text(rg, x + 318, ty + 11, h > 0 ? `${Math.round(h * 100)}` : "X", { fill: c, "font-size": 12, "text-anchor": "end" });
+  });
+  text(g, x + 14, y + 206, "NRG", { fill: "#7f93bd", "font-size": 12 });
+  el("rect", { x: x + 46, y: y + 197, width: 120, height: 9, fill: "none", stroke: "#3ef2a0", "stroke-opacity": .5 }, g);
+  el("rect", { x: x + 47, y: y + 198, width: 118 * nrg, height: 7, fill: "#3ef2a0" }, g);
+}
+schematic(16, 56, CYAN, "CYAN", "v3", cyanHp, 0.41);
+schematic(1254, 56, MAG, "MAGENTA", "v4", magHp, 0.66);
+
+// top strip
+el("rect", { x: 0, y: 0, width: 1600, height: 40, fill: "#070b18", "fill-opacity": .92 }, hud);
+el("line", { x1: 0, y1: 40, x2: 1600, y2: 40, stroke: "#1b2a54" }, hud);
+text(hud, 800, 26, "ROUND 2 of 5   ·   00:41.6   ·   TICK 2496   ·   CYAN 1 – 0 MAGENTA", { fill: "#9fb3d9", "font-size": 16, "text-anchor": "middle" });
+
+// event feed
+const feed = [["00:39.9  MAGENTA lost contact, sweeping", "#7f93bd", .5],
+              ["00:40.7  TREAD L (MAGENTA) destroyed by mine", "#c3cbe0", .75],
+              ["00:41.5  CYAN fired burst x3 @ 412 u/s", "#bff9ff", 1],
+              ["00:41.6  MAGENTA turret hit  -22  → CRITICAL 18%", "#ff6b7d", 1]];
+feed.forEach(([s, c, o], i) => text(hud, 18, 790 + i * 22, s, { fill: c, "fill-opacity": o, "font-size": 14 }));
+</script>
+</body>
+</html>

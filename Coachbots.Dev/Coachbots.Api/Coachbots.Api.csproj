@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The bot API as its own assembly, named exactly like Unity's Coachbots.Api asmdef,
+       so bot assemblies compiled against it load in Unity and in the dev tools alike. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>Coachbots.Api</AssemblyName>
+    <RootNamespace>Coachbots.Api</RootNamespace>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Api\**\*.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,197 @@
+using System;
+using System.Collections.Generic;
+using Coachbots.Api;
+
+namespace Coachbots.Sim
+{
+    /// <summary>Health and armor for one kind of part.</summary>
+    [Serializable]
+    public class PartSpec
+    {
+        public float Health;
+        public float Armor;
+
+        public PartSpec() { }
+        public PartSpec(float health, float armor) { Health = health; Armor = armor; }
+    }
+
+    [Serializable]
+    public class WeaponSpec
+    {
+        public float Damage;
+        public float ProjectileSpeed;
+        /// <summary>Seconds between shots when undamaged.</summary>
+        public float FireInterval;
+        public float ArmorWear;
+        /// <summary>Aim error, plus or minus degrees, when undamaged.</summary>
+        public float SpreadDeg;
+        public float EnergyCost;
+        /// <summary>Extra spread at 0 health. Scales with damage.</summary>
+        public float DamagedExtraSpreadDeg = 6f;
+        /// <summary>Fire interval multiplier at 0 health. Scales with damage.</summary>
+        public float DamagedIntervalMultiplier = 2f;
+        /// <summary>How far a shot travels before it disappears.</summary>
+        public float MaxRange = 2000f;
+    }
+
+    [Serializable]
+    public class CoverSpec
+    {
+        public float MinX, MinY, MaxX, MaxY;
+
+        public CoverSpec() { }
+        public CoverSpec(float minX, float minY, float maxX, float maxY) { MinX = minX; MinY = minY; MaxX = maxX; MaxY = maxY; }
+        public ArenaRect ToRect() => new ArenaRect(MinX, MinY, MaxX, MaxY);
+    }
+
+    /// <summary>
+    /// Every tunable number in the game. Defaults are the proposed starting values in DESIGN.md.
+    /// Plain public fields so any JSON serializer can load it.
+    /// </summary>
+    [Serializable]
+    public class ArenaConfig
+    {
+        // --- Match ---
+        public int TickRate = 60;
+        public float MaxMatchSeconds = 120f;
+        public float ArenaWidth = 1600f;
+        public float ArenaHeight = 900f;
+        public List<CoverSpec> Cover = new List<CoverSpec>
+        {
+            new CoverSpec(700f, 560f, 780f, 750f),
+            new CoverSpec(820f, 150f, 900f, 340f),
+        };
+        public float SpawnInsetX = 200f;
+        /// <summary>When true, robots start at the Spawn fields below instead of mid-height at SpawnInsetX.</summary>
+        public bool CustomSpawns;
+        /// <summary>Radar sees robots and pickups through cover. Off: cover blocks radar like it blocks shots.</summary>
+        public bool RadarSeesThroughCover = true;
+        public float Spawn0X, Spawn0Y, Spawn0Heading;
+        public float Spawn1X, Spawn1Y, Spawn1Heading = 180f;
+
+        // --- Robot body ---
+        public float RobotLength = 60f;
+        public float RobotWidth = 56f;
+        /// <summary>Width of each tread strip along the robot's sides.</summary>
+        public float TreadWidth = 11f;
+        /// <summary>Radius used for robot-vs-wall and robot-vs-robot collisions.</summary>
+        public float CollisionRadius = 30f;
+        public float MuzzleDistance = 32f;
+
+        // --- Parts ---
+        public PartSpec FrontHull = new PartSpec(120f, 8f);
+        public PartSpec RearHull = new PartSpec(100f, 5f);
+        public PartSpec Tread = new PartSpec(60f, 4f);
+        public PartSpec MainGunPart = new PartSpec(50f, 6f);
+        public PartSpec MachineGunPart = new PartSpec(35f, 3f);
+        public PartSpec Radar = new PartSpec(30f, 2f);
+        /// <summary>Below this health fraction a part counts as critical.</summary>
+        public float CriticalFraction = 0.3f;
+
+        // --- Weapons ---
+        public WeaponSpec MainGun = new WeaponSpec
+        {
+            Damage = 30f, ProjectileSpeed = 450f, FireInterval = 1.6f, ArmorWear = 1.5f, SpreadDeg = 1f, EnergyCost = 3f,
+        };
+        public WeaponSpec MachineGun = new WeaponSpec
+        {
+            Damage = 5f, ProjectileSpeed = 650f, FireInterval = 0.1f, ArmorWear = 0.1f, SpreadDeg = 3f, EnergyCost = 0f,
+        };
+
+        // --- Armor ---
+        /// <summary>Hits at or beyond this angle from straight-on bounce off.</summary>
+        public float RicochetAngleDeg = 70f;
+        /// <summary>Chance a front-hull hit strikes a gun instead.</summary>
+        public float FrontHullToGunChance = 0.2f;
+        /// <summary>Chance a rear-hull hit strikes the radar instead.</summary>
+        public float RearHullToRadarChance = 0.15f;
+
+        // --- Movement ---
+        public float TopSpeed = 120f;
+        public float Acceleration = 240f;
+        public float TurnRate = 90f;
+        public float TurretTurnRate = 120f;
+        /// <summary>Top speed multiplier with one tread destroyed.</summary>
+        public float OneTreadLostSpeedMultiplier = 0.5f;
+        /// <summary>Degrees per second of pull toward a destroyed tread's side, at full speed.</summary>
+        public float TreadLostPullDeg = 25f;
+        /// <summary>Speed and turn multiplier from a tread at 0 health (1 at full health).</summary>
+        public float DamagedTreadMinMultiplier = 0.6f;
+        /// <summary>Max pull toward the more damaged tread, degrees per second at full speed.</summary>
+        public float DamagedTreadPullMaxDeg = 25f;
+        public float RearHullLostSpeedMultiplier = 0.4f;
+        public float RearHullLostTurnMultiplier = 0.5f;
+
+        // --- Radar ---
+        public float RadarArcDeg = 45f;
+        public float RadarRange = 750f;
+        public float RadarSweepRate = 180f;
+        /// <summary>Radar range multiplier at 0 health (1 at full health).</summary>
+        public float RadarMinRangeMultiplier = 0.4f;
+        /// <summary>Radar range multiplier while holding still.</summary>
+        public float RadarStillRangeMultiplier = 1.5f;
+        /// <summary>Radar range multiplier while moving.</summary>
+        public float RadarMovingRangeMultiplier = 0.3125f;
+        /// <summary>Speed (fraction of top speed) at which the moving penalty fully applies. Below it, range blends from still to moving.</summary>
+        public float RadarMovingSpeedFraction = 0.15f;
+        /// <summary>For this many seconds at the start of a match, radar gets a boosted range, moving or not.</summary>
+        public float OpeningRadarSeconds = 5f;
+        /// <summary>Radar range multiplier during the opening boost (replaces the still/moving multiplier).</summary>
+        public float OpeningRadarMultiplier = 2f;
+
+        // --- Sitting duck: robots locked in close must keep moving (rule set by the designer 2026-12-15) ---
+        /// <summary>Center-to-center distance to the enemy within which the rule applies.</summary>
+        public float SittingDuckRange = 120f;
+        /// <summary>Below this speed (units per second) a robot counts as sitting still.</summary>
+        public float SittingDuckStillSpeed = 15f;
+        /// <summary>Seconds a robot may sit still up close before it becomes a sitting duck.</summary>
+        public float SittingDuckGraceSeconds = 0.75f;
+        /// <summary>Health damage a sitting duck takes is multiplied by this.</summary>
+        public float SittingDuckDamageMultiplier = 1.5f;
+
+        // --- Energy, repair, pickups ---
+        public float MaxEnergy = 100f;
+        public float StartEnergy = 40f;
+        public float RepairRate = 10f;
+        public float RepairEnergyPerHealth = 0.5f;
+        /// <summary>Top speed multiplier while repairing.</summary>
+        public float RepairSpeedMultiplier = 0.5f;
+        /// <summary>If true, a robot can't fire while it's repairing.</summary>
+        public bool RepairBlocksFiring = true;
+        public float PickupEnergy = 25f;
+        public float PickupMinInterval = 5f;
+        public float PickupMaxInterval = 15f;
+        public int MaxPickups = 3;
+        public float PickupRadius = 18f;
+        /// <summary>Pickups don't spawn closer than this to walls or cover.</summary>
+        public float PickupMargin = 60f;
+        /// <summary>If false, robots only know about pickups inside their radar cone.</summary>
+        public bool PickupsAlwaysVisible = false;
+
+        // --- Ramming ---
+        /// <summary>Health damage to an unarmored part from a collision at full closing speed (TopSpeed). Armor is never damaged.</summary>
+        public float RamDamageAtTopSpeed = 4f;
+        /// <summary>Collisions slower than this (closing speed) do no damage.</summary>
+        public float RamMinClosingSpeed = 30f;
+
+        // --- Bots ---
+        public int MaxLogLinesPerTick = 5;
+
+        public float Dt => 1f / TickRate;
+        public int MaxTicks => (int)MathF.Round(MaxMatchSeconds * TickRate);
+
+        public PartSpec SpecFor(PartId id)
+        {
+            switch (id)
+            {
+                case PartId.TreadLeft:
+                case PartId.TreadRight: return Tread;
+                case PartId.FrontHull: return FrontHull;
+                case PartId.RearHull: return RearHull;
+                case PartId.MainGun: return MainGunPart;
+                case PartId.MachineGun: return MachineGunPart;
+                default: return Radar;
+            }
+        }
+    }
+}

@@ -1,0 +1,169 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Coachbots.Coach;
+
+namespace Coachbots.CoachHost
+{
+    /// <summary>
+    /// The helper process the game talks to. One JSON object per line on stdin, one per line on stdout.
+    ///
+    ///   {"id":"1","op":"coach","botName":"...","code":"...","summary":"...","note":"...","previousNotes":[...],"model":"...","effort":"high"}
+    ///   {"id":"2","op":"compile","code":"..."}
+    ///   {"id":"3","op":"sample","name":"Skirmisher"}
+    ///   {"id":"4","op":"cancel","target":"1"}
+    ///   {"id":"5","op":"status"}
+    ///
+    /// Replies: {"id":..,"type":"progress","text":..} while working, then {"id":..,"type":"result",...}.
+    /// It never prints or stores credentials; "status" only says whether any were found.
+    /// </summary>
+    public static class Program
+    {
+        private static readonly object WriteLock = new object();
+        private static readonly ConcurrentDictionary<string, CancellationTokenSource> Running = new ConcurrentDictionary<string, CancellationTokenSource>();
+        private static readonly JsonSerializerOptions Json = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, IncludeFields = true };
+        private static BotAuthor _author;
+
+        public static async Task<int> Main()
+        {
+            Console.InputEncoding = new UTF8Encoding(false);
+            var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
+            Console.SetOut(stdout);
+
+            var tasks = new List<Task>();
+            string line;
+            while ((line = await Console.In.ReadLineAsync()) != null)
+            {
+                line = line.TrimStart((char)0xFEFF); // a byte-order mark some shells prepend when piping
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                Request req;
+                try { req = JsonSerializer.Deserialize<Request>(line, Json); }
+                catch (Exception e) { Send(new Reply { Id = "", Type = "result", Ok = false, Error = "Bad request: " + e.Message }); continue; }
+                tasks.Add(Task.Run(() => Handle(req)));
+                tasks.RemoveAll(t => t.IsCompleted);
+            }
+            foreach (var cts in Running.Values) cts.Cancel();
+            await Task.WhenAll(tasks);
+            return 0;
+        }
+
+        private static async Task Handle(Request req)
+        {
+            try
+            {
+                switch (req.Op)
+                {
+                    case "status":
+                        Send(new Reply
+                        {
+                            Id = req.Id, Type = "result", Ok = true,
+                            HasCredentials = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")) ||
+                                             !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANTHROPIC_AUTH_TOKEN")),
+                        });
+                        break;
+
+                    case "sample":
+                        Send(new Reply { Id = req.Id, Type = "result", Ok = true, Code = BotSources.Sample(req.Name) });
+                        break;
+
+                    case "compile":
+                    {
+                        CompileResult cr = BotCompiler.Compile(req.Code);
+                        Send(new Reply
+                        {
+                            Id = req.Id, Type = "result", Ok = cr.Success, Code = req.Code, CompileErrors = cr.Errors,
+                            AssemblyBase64 = cr.Success ? Convert.ToBase64String(cr.Assembly) : null, BotTypeName = cr.BotTypeName,
+                            Error = cr.Success ? null : "The code didn't compile.",
+                        });
+                        break;
+                    }
+
+                    case "cancel":
+                        if (req.Target != null && Running.TryGetValue(req.Target, out var c)) c.Cancel();
+                        break;
+
+                    case "coach":
+                    {
+                        var cts = new CancellationTokenSource();
+                        Running[req.Id] = cts;
+                        try
+                        {
+                            _author ??= new BotAuthor();
+                            var cr = new CoachRequest
+                            {
+                                BotName = req.BotName ?? "Bot", Code = req.Code ?? "", MatchSummary = req.Summary, CoachNote = req.Note,
+                                PreviousNotes = req.PreviousNotes ?? new List<string>(),
+                            };
+                            if (!string.IsNullOrEmpty(req.Model)) cr.Model = req.Model;
+                            if (!string.IsNullOrEmpty(req.Effort)) cr.Effort = req.Effort;
+                            CoachResult r = await _author.RewriteAsync(cr, text => Send(new Reply { Id = req.Id, Type = "progress", Text = text }), cts.Token);
+                            Send(new Reply
+                            {
+                                Id = req.Id, Type = "result", Ok = r.Success, Code = r.Code, Changes = r.Changes, Error = r.Error,
+                                CompileErrors = r.CompileErrors, Attempts = r.Attempts, BotTypeName = r.BotTypeName,
+                                AssemblyBase64 = r.Success ? Convert.ToBase64String(r.Assembly) : null,
+                                InputTokens = r.InputTokens, OutputTokens = r.OutputTokens, CacheReadTokens = r.CacheReadTokens, CacheWriteTokens = r.CacheWriteTokens,
+                            });
+                        }
+                        finally { Running.TryRemove(req.Id, out _); }
+                        break;
+                    }
+
+                    default:
+                        Send(new Reply { Id = req.Id, Type = "result", Ok = false, Error = "Unknown op: " + req.Op });
+                        break;
+                }
+            }
+            catch (Exception e)
+            {
+                Send(new Reply { Id = req.Id, Type = "result", Ok = false, Error = e.GetType().Name + ": " + e.Message });
+            }
+        }
+
+        private static void Send(Reply r)
+        {
+            string json = JsonSerializer.Serialize(r, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
+            lock (WriteLock) Console.Out.WriteLine(json);
+        }
+
+        private sealed class Request
+        {
+            public string Id { get; set; } = "";
+            public string Op { get; set; } = "";
+            public string Target { get; set; }
+            public string Name { get; set; }
+            public string BotName { get; set; }
+            public string Code { get; set; }
+            public string Summary { get; set; }
+            public string Note { get; set; }
+            public List<string> PreviousNotes { get; set; }
+            public string Model { get; set; }
+            public string Effort { get; set; }
+        }
+
+        private sealed class Reply
+        {
+            public string Id { get; set; }
+            public string Type { get; set; }
+            public bool Ok { get; set; }
+            public string Text { get; set; }
+            public string Code { get; set; }
+            public string Changes { get; set; }
+            public string Error { get; set; }
+            public List<string> CompileErrors { get; set; }
+            public string AssemblyBase64 { get; set; }
+            public string BotTypeName { get; set; }
+            public int Attempts { get; set; }
+            public bool HasCredentials { get; set; }
+            public long InputTokens { get; set; }
+            public long OutputTokens { get; set; }
+            public long CacheReadTokens { get; set; }
+            public long CacheWriteTokens { get; set; }
+        }
+    }
+}

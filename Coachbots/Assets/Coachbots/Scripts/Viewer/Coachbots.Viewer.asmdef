@@ -1,0 +1,21 @@
+{
+    "name": "Coachbots.Viewer",
+    "rootNamespace": "Coachbots.Viewer",
+    "references": [
+        "Coachbots.Api",
+        "Coachbots.Sim",
+        "Coachbots.Bots.Samples",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

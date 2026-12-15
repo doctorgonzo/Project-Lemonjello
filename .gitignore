@@ -1,0 +1,26 @@
+# Unity
+Coachbots/[Ll]ibrary/
+Coachbots/[Tt]emp/
+Coachbots/[Oo]bj/
+Coachbots/[Ll]ogs/
+Coachbots/[Uu]ser[Ss]ettings/
+Coachbots/[Bb]uild/
+Coachbots/[Bb]uilds/
+Coachbots/*.csproj
+Coachbots/*.sln
+Coachbots/.vs/
+Coachbots/.vscode/
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+
+# .NET
+bin/
+obj/
+.vs/
+*.user
+
+# Secrets: the API key lives only in the ANTHROPIC_API_KEY environment variable.
+.env
+*.env
+secrets*

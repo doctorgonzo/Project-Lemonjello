@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "unity-editor-mcp": {
+      "type": "stdio",
+      "command": "C:\\Users\\ishma\\AppData\\Local\\Unity\\bin\\unity.exe",
+      "args": ["mcp", "--tool-groups"],
+      "env": {
+        "UNITY_NO_BANNER": "1",
+        "UNITY_NON_INTERACTIVE": "1"
+      }
+    }
+  }
+}

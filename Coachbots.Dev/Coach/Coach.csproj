@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The coaching pipeline: sandboxed bot compiler + the Claude call that rewrites bots. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Coachbots.Coach</RootNamespace>
+    <AssemblyName>Coachbots.Coach</AssemblyName>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Coachbots.Api\Coachbots.Api.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The API source doubles as the reference manual the AI reads. -->
+    <EmbeddedResource Include="..\..\Coachbots\Assets\Coachbots\Scripts\Api\*.cs" LogicalName="Api/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\Coachbots\Assets\Coachbots\Scripts\Bots\Samples\*.cs" LogicalName="Samples/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Prompts\*.md" LogicalName="Prompts/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Bots are compiled against .NET Standard 2.1, which both Unity's Mono and modern .NET run. -->
+    <None Include="$(NetCoreTargetingPackRoot)\NETStandard.Library.Ref\2.1.0\ref\netstandard2.1\netstandard.dll" Link="refs\netstandard.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Anthropic" Version="13.21.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" />
+  </ItemGroup>
+</Project>

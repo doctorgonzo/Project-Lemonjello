@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Clean vector style board</title>
+<style>
+  body { margin: 0; padding: 24px; background: #e9e9ec; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1d2230; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.lead { margin: 0 0 20px; color: #555b6a; font-size: 14px; }
+  .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 20px; }
+  .card { background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .card svg { display: block; width: 100%; height: auto; }
+  .meta { padding: 12px 16px 16px; }
+  .meta h2 { font-size: 16px; margin: 0 0 4px; }
+  .meta p { font-size: 13px; margin: 0; color: #555b6a; line-height: 1.45; }
+</style>
+</head>
+<body>
+<h1>Clean vector: three directions</h1>
+<p class="lead">Same scene in each: two robots (one per team), a shot in flight, a cover block, the arena floor. Placeholder robot design; the robot's shape is a separate decision.</p>
+
+<div class="board">
+
+<!-- A: Neon tactical display -->
+<div class="card">
+<svg viewBox="0 0 400 260" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <pattern id="a-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M20 0H0V20" fill="none" stroke="#1c2a4a" stroke-width="1"/>
+    </pattern>
+    <filter id="a-glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2.5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <symbol id="a-bot" viewBox="-34 -30 68 60" overflow="visible">
+      <g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+        <rect x="-26" y="-25" width="52" height="11" rx="3"/>
+        <rect x="-26" y="14" width="52" height="11" rx="3"/>
+        <path d="M-20 -20V-19M-10 -20V-19M0 -20V-19M10 -20V-19M20 -20V-19M-20 19V20M-10 19V20M0 19V20M10 19V20M20 19V20" stroke-linecap="round"/>
+        <rect x="-20" y="-14" width="40" height="28" rx="7" fill="currentColor" fill-opacity="0.12"/>
+        <rect x="4" y="-3" width="26" height="6" rx="2"/>
+        <circle r="10" fill="currentColor" fill-opacity="0.2"/>
+        <path d="M-17 -6A9 9 0 0 0 -17 6" stroke-linecap="round"/>
+      </g>
+    </symbol>
+  </defs>
+  <rect width="400" height="260" fill="#0a1022"/>
+  <rect width="400" height="260" fill="url(#a-grid)"/>
+  <rect x="176" y="96" width="48" height="68" rx="4" fill="#3a4a72" fill-opacity="0.25" stroke="#6f86c4" stroke-width="2" filter="url(#a-glow)"/>
+  <use href="#a-bot" x="40" y="96" width="68" height="60" color="#3ef2ff" filter="url(#a-glow)"/>
+  <use href="#a-bot" x="-360" y="-160" width="68" height="60" color="#ff4fd8" transform="scale(-1,-1)" filter="url(#a-glow)"/>
+  <line x1="128" y1="126" x2="156" y2="126" stroke="#3ef2ff" stroke-width="3" stroke-linecap="round" filter="url(#a-glow)"/>
+  <circle cx="290" cy="130" r="34" fill="none" stroke="#ff4fd8" stroke-opacity="0.35" stroke-dasharray="3 5"/>
+</svg>
+<div class="meta">
+  <h2>A. Neon tactical display</h2>
+  <p>Dark grid, glowing outlines, like watching the fight on a radar screen. Strong "computers fighting" mood, and bloom does a lot of the work. Risk: busy fights can get visually noisy.</p>
+</div>
+</div>
+
+<!-- B: Bright flat -->
+<div class="card">
+<svg viewBox="0 0 400 260" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <pattern id="b-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <rect width="40" height="40" fill="#f3efe6"/>
+      <rect width="20" height="20" fill="#ece6d9"/>
+      <rect x="20" y="20" width="20" height="20" fill="#ece6d9"/>
+    </pattern>
+    <symbol id="b-bot" viewBox="-34 -30 68 60" overflow="visible">
+      <g stroke="#1d2230" stroke-width="3" stroke-linejoin="round">
+        <rect x="-26" y="-25" width="52" height="11" rx="4" fill="#3a4152"/>
+        <rect x="-26" y="14" width="52" height="11" rx="4" fill="#3a4152"/>
+        <rect x="-20" y="-14" width="40" height="28" rx="8" fill="currentColor"/>
+        <rect x="4" y="-3.5" width="26" height="7" rx="2.5" fill="#3a4152"/>
+        <circle r="10.5" fill="#ffffff"/>
+        <circle r="5" fill="currentColor" stroke="none"/>
+        <path d="M-17 -6A9 9 0 0 0 -17 6" fill="none" stroke-linecap="round"/>
+      </g>
+    </symbol>
+  </defs>
+  <rect width="400" height="260" fill="url(#b-grid)"/>
+  <rect x="176" y="96" width="48" height="68" rx="6" fill="#c9bfa8" stroke="#1d2230" stroke-width="3"/>
+  <rect x="176" y="96" width="48" height="12" rx="6" fill="#ddd3bd" stroke="none"/>
+  <use href="#b-bot" x="40" y="96" width="68" height="60" color="#ff7a3d"/>
+  <use href="#b-bot" x="-360" y="-160" width="68" height="60" color="#1fa39a" transform="scale(-1,-1)"/>
+  <circle cx="148" cy="126" r="6" fill="#ffd23f" stroke="#1d2230" stroke-width="2.5"/>
+  <path d="M128 126H138" stroke="#1d2230" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.35"/>
+</svg>
+<div class="meta">
+  <h2>B. Bright flat</h2>
+  <p>Bold fills, thick dark outlines, warm light floor. Friendly and toy-like, very readable at small sizes and in thumbnails. Less "serious tech", more board-game charm.</p>
+</div>
+</div>
+
+<!-- C: Dark matte flat -->
+<div class="card">
+<svg viewBox="0 0 400 260" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <pattern id="c-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <rect width="40" height="40" fill="#20242c"/>
+      <circle cx="20" cy="20" r="1.2" fill="#3a404c"/>
+    </pattern>
+    <symbol id="c-bot" viewBox="-34 -30 68 60" overflow="visible">
+      <rect x="-26" y="-25" width="52" height="11" rx="3" fill="#3b414d"/>
+      <rect x="-26" y="14" width="52" height="11" rx="3" fill="#3b414d"/>
+      <rect x="-20" y="-14" width="40" height="28" rx="7" fill="currentColor"/>
+      <rect x="-20" y="-14" width="40" height="9" rx="7" fill="#ffffff" fill-opacity="0.14"/>
+      <rect x="4" y="-3" width="26" height="6" rx="2" fill="#cfd4dc"/>
+      <circle r="10" fill="#2a2f38"/>
+      <circle r="10" fill="none" stroke="currentColor" stroke-width="2.5"/>
+      <path d="M-17 -6A9 9 0 0 0 -17 6" fill="none" stroke="#cfd4dc" stroke-width="2.5" stroke-linecap="round"/>
+    </symbol>
+  </defs>
+  <rect width="400" height="260" fill="url(#c-grid)"/>
+  <rect x="176" y="96" width="48" height="68" rx="4" fill="#353b47"/>
+  <rect x="176" y="96" width="48" height="8" rx="4" fill="#454c5a"/>
+  <use href="#c-bot" x="40" y="96" width="68" height="60" color="#e8b04b"/>
+  <use href="#c-bot" x="-360" y="-160" width="68" height="60" color="#5b8def" transform="scale(-1,-1)"/>
+  <rect x="134" y="123" width="20" height="6" rx="3" fill="#f4e3b8"/>
+</svg>
+<div class="meta">
+  <h2>C. Dark matte flat</h2>
+  <p>Muted dark floor, solid colors, no glow. Calm and modern, like a clean strategy game UI. Effects (hits, explosions) pop hard against it because nothing else glows.</p>
+</div>
+</div>
+
+</div>
+</body>
+</html>
