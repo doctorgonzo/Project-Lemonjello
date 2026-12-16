@@ -90,7 +90,8 @@ namespace Coachbots.Bots.Samples
                 _hasCoverSpot = false; _retreating = false;
                 if (!string.IsNullOrEmpty(s.Orders.Note)) c.Log("Coach: " + s.Orders.Note + " -> " + s.Orders);
             }
-            if (!s.CanMove || !HasTarget) return;
+            if (!s.CanMove) return;
+            if (!HasTarget) { ChasePickup(s, c); return; }
             CoachOrders o = s.Orders;
             Vec2 enemy = PredictedTarget(s);
 
@@ -107,6 +108,9 @@ namespace Coachbots.Bots.Samples
                 if (TakeCover(s, c, enemy)) ManageRepairs(s, c, 0.95f, 3f, PartId.FrontHull, PartId.RearHull, PartId.TreadLeft, PartId.TreadRight, PartId.MainGun, PartId.MachineGun, PartId.Radar);
                 return;
             }
+
+            // A "chase pickups" order beats the urge to fight: drive for the pickup (the turret keeps aiming and firing).
+            if (ChasePickup(s, c)) return;
 
             // Hug cover: duck out of sight while the main gun reloads.
             bool reloading = Info.Loadout.HasMainGun && s.MainGunCooldown > 0.3f;
@@ -196,6 +200,16 @@ namespace Coachbots.Bots.Samples
             next = new Vec2(ArenaMath.Clamp(next.X, 50f, Info.ArenaWidth - 50f), ArenaMath.Clamp(next.Y, 50f, Info.ArenaHeight - 50f));
             if (dist < radius * 0.5f) next = center + Vec2.FromAngle(cur - dir * 25f, radius); // well inside: head out first
             return GoTo(s, next);
+        }
+
+        /// <summary>With a "chase pickups" order and room for energy, drives to the nearest known pickup. True if it did.</summary>
+        private bool ChasePickup(ISensors s, IControls c)
+        {
+            if (s.Orders.Pickups != PickupPolicy.Chase || s.Energy >= Info.MaxEnergy * 0.85f) return false;
+            if (!NearestPickup(s, out Vec2 pickup)) return false;
+            float off = Steer(s, c, GoTo(s, pickup));
+            c.Throttle = System.MathF.Abs(off) < 75f ? 1f : 0.4f;
+            return true;
         }
 
         /// <summary>Drives to the nearest spot hidden from the enemy; true once there (then holds still).</summary>
@@ -415,7 +429,13 @@ namespace Coachbots.Bots.Samples
                 LastSeenTime = s.Time - 0.5f;
             }
 
-            if (HasTarget && SecondsSinceSeen(s) < 1.5f)
+            // A "chase pickups" order with none known: sweep the radar to find one instead of watching the enemy.
+            bool lookForPickups = s.Orders.Pickups == PickupPolicy.Chase && KnownPickups.Count == 0 && s.Energy < Info.MaxEnergy * 0.85f;
+            if (lookForPickups)
+            {
+                c.RadarTurn = 1f;
+            }
+            else if (HasTarget && SecondsSinceSeen(s) < 1.5f)
             {
                 // Keep the radar on the target, wobbling slightly so the cone keeps finding it.
                 float bearing = ArenaMath.AngleTo(s.Position, PredictedTarget(s));

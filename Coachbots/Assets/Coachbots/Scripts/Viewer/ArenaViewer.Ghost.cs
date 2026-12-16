@@ -43,6 +43,8 @@ namespace Coachbots.Viewer
             var cfg = new ArenaConfig();
             _arenas[_arenaPicked].ApplyTo(cfg);
             cfg.RadarSeesThroughCover = _radarThroughCover;
+            cfg.RadarMovingRangeMultiplier = _radarMoving;
+            cfg.RadarStillRangeMultiplier = _radarStill;
             return cfg;
         }
 

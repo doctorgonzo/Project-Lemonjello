@@ -28,7 +28,8 @@ second main gun (see **Loadouts**); a part a chassis doesn't fit can't fire, be 
 | Machine gun | Worse accuracy, slower fire rate | Can't fire |
 | Radar | Shorter scan range | Blind, except the direction hits come from |
 
-**Radar and movement:** radar reaches about **47%** of its normal range while moving (raised from 25% by +25%, then from 31% by +50% on 2026-12-15) and **150%** *(proposed)* while holding still (both tunable).
+**Radar and movement:** radar reaches about **94%** of its normal range while moving (raised from 25% by +25%, then +50%, then doubled on 2026-12-15) and **150%** *(proposed)* while holding still (both tunable).
+**Radar sliders:** the setup screen has sliders for moving (10%-200%) and still (50%-300%) radar range, applied to the next match.
 **Opening boost:** for the first **5 seconds** of a match, radar range is **2×** normal *(proposed)*, moving or not, so robots can find each other across the arena.
 
 **Ramming:** a collision does a little health damage to the part it strikes, **only if that part has no armor left**. It never wears armor. *(proposed)* up to 4 damage at full closing speed, nothing below 30 u/s.
@@ -69,6 +70,7 @@ Coaches can steer a robot mid-match without changing its code.
 - **Orders (`ISensors.Orders`, a `CoachOrders`):** stance (aggressive / balanced / cautious), preferred range, flank side (left = counter-clockwise), cover use (hug cover / fight in the open), retreat-and-repair below an integrity level, target part (rear hull = get behind, treads = hit the side, front/guns = head-on), pickups (chase / ignore). Each field has a "bot decides" value; orders stay until replaced.
 - **Giving them:** **T** opens the order line and the match drops to **x0.25** while you type (inspector: `orderSlowMotion`); Tab picks the robot, Enter sends, Esc cancels. **Hold V** and speak (Windows speech-to-text); letting go sends it (`voiceAutoSend`).
 - **Translation:** the coach helper sends the words, the current orders and a one-line situation to **Claude Sonnet 5.5** (thinking off, low effort); it returns the full updated order set plus a short radio reply from the robot ("Copy. Closing in, circling left."). Anything it can't express is left as is and the reply says it needs a code change.
+- **Chase pickups** outranks fighting: with energy under 85% the robot sweeps its radar for pickups and drives to the nearest one, turret still firing. Only a retreat order comes first.
 - **Cooldown:** one order per robot every **5 s** of match time (`ArenaConfig.OrderCooldownSeconds`).
 - **HUD:** current orders under each robot's corner panel, the cooldown, a radio card by the robot with the reply and how long the order took, and a feed line.
 - **Code coaching:** the match report lists the orders your coach gave (never the other coach's), and the coding AI is told to keep honoring `Orders`. Sample bots follow them through shared helpers (`Range`, `Side`, `WantPickup`, `FollowOrders`).
@@ -162,7 +164,7 @@ Damaged guns: spread grows by up to +6° and fire interval by up to ×2 as healt
 | One tread destroyed | −50% top speed, pulls 25 °/s toward that side |
 | Damaged treads | top speed and turning scale down to 60% at 0 health; pull up to 25 °/s toward the more damaged side |
 | Rear hull destroyed | −60% top speed, −50% turning |
-| Radar | 45° cone, 750 u normal range (1125 still, ~350 moving), sweeps 180 °/s; range drops to 40% as health falls to 0 |
+| Radar | 45° cone, 750 u normal range (1125 still, ~700 moving), sweeps 180 °/s; range drops to 40% as health falls to 0 |
 | Mounted-part hit chance | front hull → guns 20%, rear hull → radar 15% |
 | Ricochet angle | 70° |
 

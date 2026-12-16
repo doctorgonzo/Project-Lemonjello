@@ -112,7 +112,8 @@ namespace Coachbots.Dev
             float own = Measure(() => new Skirmisher(), () => new Sniper(), pillars, null, 6, 60f, null, Pickups);
             float chased = Measure(() => new Skirmisher(), () => new Sniper(), pillars, new CoachOrders(pickups: PickupPolicy.Chase), 6, 60f, null, Pickups);
             Console.WriteLine($"    pickups per match: {ignored:0.0} ignoring, {own:0.0} own plan, {chased:0.0} chasing");
-            check("pickup orders change how many pickups it goes for", chased > own && ignored < own);
+            // Ignoring can't go below the pickups a robot drives over by accident, so it only has to not go up.
+            check("chasing grabs clearly more pickups, ignoring never more", chased > own + 0.8f && ignored <= own);
 
             // Retreat: told to fall back below 95%, it spends more time hidden from the enemy.
             var cross = Arena("Crossroads");
@@ -141,8 +142,15 @@ namespace Coachbots.Dev
             float rearOwn = Measure(() => new Skirmisher(), () => new Sniper(), open, null, 6, 60f, null, RearShare);
             float rearOrdered = Measure(() => new Skirmisher(), () => new Sniper(), open, rear, 6, 60f, null, RearShare);
             Console.WriteLine($"    target rear: Skirmisher behind the enemy {behindOwn * 100f:0}% of the time on its own, {behindOrdered * 100f:0}% when told; rear-hull share of its hits {rearOwn * 100f:0}% -> {rearOrdered * 100f:0}%");
-            // Judged on what the order is for, hits on that part. (Time spent behind is shown, but a turning enemy keeps it low.)
-            check("target-part orders land more hits on that part", rearOrdered > rearOwn + 0.08f);
+            float RearDamage(Match m) => m.Events.Where(e => e.Type == SimEventType.Hit && e.OtherRobot == 0 && e.Part == PartId.RearHull).Sum(e => e.Value);
+            float RearGoneAt(Match m) { var d = m.Events.FirstOrDefault(e => e.Type == SimEventType.PartDestroyed && e.Robot == 1 && e.Part == PartId.RearHull); return d == null ? 60f : d.Tick * m.Config.Dt; }
+            float dmgOwn = Measure(() => new Skirmisher(), () => new Sniper(), open, null, 6, 60f, null, RearDamage);
+            float dmgOrdered = Measure(() => new Skirmisher(), () => new Sniper(), open, rear, 6, 60f, null, RearDamage);
+            float goneOwn = Measure(() => new Skirmisher(), () => new Sniper(), open, null, 6, 60f, null, RearGoneAt);
+            float goneOrdered = Measure(() => new Skirmisher(), () => new Sniper(), open, rear, 6, 60f, null, RearGoneAt);
+            Console.WriteLine($"    target rear: rear-hull damage dealt {dmgOwn:0} -> {dmgOrdered:0}; enemy rear hull gone at {goneOwn:0} s -> {goneOrdered:0} s (60 = survived)");
+            // Judged on damage to that part: the share of hits can fall once the part is destroyed and later hits land elsewhere.
+            check("target-part orders do more damage to that part", dmgOrdered > dmgOwn * 1.15f);
         }
     }
 }

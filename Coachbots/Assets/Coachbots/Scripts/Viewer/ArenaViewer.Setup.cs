@@ -27,8 +27,13 @@ namespace Coachbots.Viewer
         // What this match actually uses after random picks are resolved.
         private readonly int[] _botPicked = { 0, 1 };
         private int _arenaPicked;
-        private int _focus = 4;   // 0 cyan robot, 1 arena, 2 magenta robot, 3 radar toggle, 4 start button, 5 format
-        private const int FocusCount = 6;
+        private int _focus = 4;   // 0 cyan robot, 1 arena, 2 magenta robot, 3 radar toggle, 4 start button, 5 format, 6 moving radar, 7 still radar
+        private const int FocusCount = 8;
+        /// <summary>Radar range multipliers for the next match (sliders on this screen), starting from the game's defaults.</summary>
+        private float _radarMoving = new ArenaConfig().RadarMovingRangeMultiplier, _radarStill = new ArenaConfig().RadarStillRangeMultiplier;
+        private const float MovingMin = 0.1f, MovingMax = 2f, StillMin = 0.5f, StillMax = 3f, SliderStep = 0.05f;
+        private Rect _movingTrack, _stillTrack;
+        private int _dragSlider = -1;
         /// <summary>Radar sees through cover (default) or is blocked by it.</summary>
         private bool _radarThroughCover = true;
         private Match _previewMatch;
@@ -59,6 +64,8 @@ namespace Coachbots.Viewer
         {
             if (column == 3) _radarThroughCover = !_radarThroughCover;
             else if (column == 5) CycleFormat(delta);
+            else if (column == 6) _radarMoving = Mathf.Clamp(Mathf.Round((_radarMoving + delta * SliderStep) / SliderStep) * SliderStep, MovingMin, MovingMax);
+            else if (column == 7) _radarStill = Mathf.Clamp(Mathf.Round((_radarStill + delta * SliderStep) / SliderStep) * SliderStep, StillMin, StillMax);
             else if (column == 1) _arenaSel = Wrap(_arenaSel + delta, _arenas.Count + 1);
             else if (column == 0 || column == 2)
             {
@@ -83,6 +90,27 @@ namespace Coachbots.Viewer
             }
 
             Mouse m = Mouse.current;
+            if (m != null)
+            {
+                // Sliders: click or drag anywhere on the track.
+                Vector2 at = _cam.ScreenToWorldPoint(m.position.ReadValue());
+                if (m.leftButton.wasPressedThisFrame)
+                {
+                    if (Grow(_movingTrack).Contains(at)) _dragSlider = 6;
+                    else if (Grow(_stillTrack).Contains(at)) _dragSlider = 7;
+                }
+                if (!m.leftButton.isPressed) _dragSlider = -1;
+                if (_dragSlider >= 0)
+                {
+                    _focus = _dragSlider;
+                    Rect t = _dragSlider == 6 ? _movingTrack : _stillTrack;
+                    float f = Mathf.Clamp01((at.x - t.xMin) / t.width);
+                    float v = _dragSlider == 6 ? Mathf.Lerp(MovingMin, MovingMax, f) : Mathf.Lerp(StillMin, StillMax, f);
+                    v = Mathf.Round(v / SliderStep) * SliderStep;
+                    if (_dragSlider == 6) _radarMoving = v; else _radarStill = v;
+                    return;
+                }
+            }
             if (m != null && m.leftButton.wasPressedThisFrame)
             {
                 Vector2 world = _cam.ScreenToWorldPoint(m.position.ReadValue());
@@ -127,6 +155,10 @@ namespace Coachbots.Viewer
             _canvas.Text($"RADAR THROUGH COVER:  {(_radarThroughCover ? "ON" : "OFF")}", new Vector2(toggle.center.x, toggle.yMin + 8f), 10f, tc, TextAlign.Center, tf ? 0.8f : 0.3f);
             _hits.Add((toggle, () => { _focus = 3; Change(3, 1); }));
 
+            // Radar range sliders either side of the start button.
+            _movingTrack = DrawSlider(6, new Rect(70f, 128f, 440f, 48f), "MOVING RADAR RANGE", _radarMoving, MovingMin, MovingMax, new ArenaConfig().RadarMovingRangeMultiplier);
+            _stillTrack = DrawSlider(7, new Rect(w - 510f, 128f, 440f, 48f), "STILL RADAR RANGE", _radarStill, StillMin, StillMax, new ArenaConfig().RadarStillRangeMultiplier);
+
             bool f = _focus == 4;
             float pulse = f ? 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 4f) : 0.55f;
             _canvas.FillRect(start.min, start.max, NeonPalette.WithAlpha(NeonPalette.Bright, f ? 0.10f : 0.04f));
@@ -137,6 +169,31 @@ namespace Coachbots.Viewer
             _canvas.Text($"SEED {seed}", new Vector2(w * 0.5f, 92f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
             _canvas.Text("UP/DOWN OR TAB CHOOSE  ·  LEFT/RIGHT CHANGE  ·  ENTER START  ·  CLICKING WORKS TOO", new Vector2(w * 0.5f, 40f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
             if (_match != null) _canvas.Text("ESC  BACK TO MATCH", new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+        }
+
+        private static Rect Grow(Rect r) => new Rect(r.xMin - 10f, r.yMin - 14f, r.width + 20f, r.height + 28f);
+
+        /// <summary>A radar range slider: label and value above, a track with a knob and a tick at the default. Returns the track rect.</summary>
+        private Rect DrawSlider(int column, Rect r, string label, float value, float min, float max, float def)
+        {
+            bool focused = _focus == column;
+            Color c = NeonPalette.Teams[0];
+            float units = value * new ArenaConfig().RadarRange;
+            _canvas.Text($"{label}:  {value * 100f:0}%  ({units:0} U)", new Vector2(r.center.x, r.yMax - 12f), 10f, focused ? NeonPalette.Bright : c, TextAlign.Center, focused ? 0.8f : 0.3f);
+            Rect track = new Rect(r.xMin + 30f, r.yMin + 10f, r.width - 60f, 6f);
+            _canvas.FillRect(track.min, track.max, NeonPalette.WithAlpha(c, 0.15f));
+            _canvas.Rect(track.min, track.max, focused ? 1.6f : 1f, NeonPalette.WithAlpha(c, focused ? 0.9f : 0.45f), focused ? 0.7f : 0.2f);
+            float fd = Mathf.InverseLerp(min, max, def), fv = Mathf.InverseLerp(min, max, value);
+            float dx = Mathf.Lerp(track.xMin, track.xMax, fd);
+            _canvas.Line(new Vector2(dx, track.yMin - 6f), new Vector2(dx, track.yMax + 6f), 1f, NeonPalette.TextDim, 0.2f);
+            Vector2 knob = new Vector2(Mathf.Lerp(track.xMin, track.xMax, fv), track.center.y);
+            _canvas.FillCircle(knob, 8f, NeonPalette.WithAlpha(NeonPalette.Background, 1f));
+            _canvas.Circle(knob, 8f, focused ? 2f : 1.4f, focused ? NeonPalette.Bright : c, focused ? 1.2f : 0.6f, 20);
+            _canvas.Text("<", new Vector2(r.xMin + 10f, track.yMin - 4f), 12f, NeonPalette.WithAlpha(c, focused ? 1f : 0.5f), TextAlign.Center, 0.3f);
+            _canvas.Text(">", new Vector2(r.xMax - 10f, track.yMin - 4f), 12f, NeonPalette.WithAlpha(c, focused ? 1f : 0.5f), TextAlign.Center, 0.3f);
+            _hits.Insert(0, (new Rect(r.xMin, track.yMin - 14f, 22f, 30f), () => { _focus = column; Change(column, -1); }));
+            _hits.Insert(0, (new Rect(r.xMax - 22f, track.yMin - 14f, 22f, 30f), () => { _focus = column; Change(column, 1); }));
+            return track;
         }
 
         private void DrawColumnFrame(int column, Rect r, Color accent, string header, string choice, bool isRandom)
