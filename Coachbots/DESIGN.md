@@ -14,7 +14,8 @@ Neon tactical vector style: dark grid, glowing outlines, tracers, combat data ar
 per-part health drawn on the robot, critical parts flashing. Mockup: `../art/neon-v2.html`.
 
 ## Parts
-Seven parts, each with its own **health** and **armor**.
+Seven parts on a Standard robot, each with its own **health** and **armor**. Other chassis drop a gun or add a
+second main gun (see **Loadouts**); a part a chassis doesn't fit can't fire, be hit or be repaired.
 
 | Part | Damaged (not destroyed) | Destroyed |
 |---|---|---|
@@ -68,6 +69,52 @@ Robots locked in close must keep maneuvering instead of parking and trading shot
 - **Code changes:** the coach screen keeps the AI's plain-English change list. **F2** (or the button) opens a side-by-side diff: removed lines red on the left, added lines green on the right, long unchanged runs folded. Up/Down/wheel scroll, PgUp/PgDn, N/P jump between changes, Esc back.
 - **Version history:** each coach column shows the bot line's versions as chips (V1, V2...). Clicking one fields that version, to roll back or forward again.
 - **Series:** the setup screen picks Single match, Best of 3, 5 or 7. The robots stay fixed for the series; each round moves to the next arena (starting from the picked or rolled one) with a new seed. Draws don't count. After each round that doesn't settle it, the coach screen opens for a coaching break; "START ROUND N" continues. R replays the current round (its result is replaced).
+
+## Loadouts (decided 2026-12-15)
+Every robot is built on a **chassis**. The bot declares it (`IChassisChoice`); bots that don't are **Standard**.
+A coached version keeps its parent's chassis: the coaching step refuses rewrites that change it. Bots read their
+own loadout from `BotInfo.Loadout` (whose specs already include the chassis) and see the enemy's chassis on radar
+(`RadarContact.Chassis`, then `BotInfo.LoadoutOf`). All numbers live in `ArenaConfig` (`*Chassis` fields).
+In the viewer each robot gets a **trim outline** and a small **chassis tag** in its chassis color, plus its own shape.
+
+### Standard
+Main gun + machine gun, all stats normal. Trim: soft white. Samples: Brawler, Skirmisher.
+
+### Dart: glass cannon
+- **Machine gun only**, no main gun.
+- **+40%** top speed, acceleration and hull turn rate (turret turn unchanged). Armor **x0.6** on every part.
+- Machine-gun hits wear armor **4x** as fast (0.4 per hit). Added after the first round-robin, where Dart lost
+  every game to bots with machine guns: 5-damage rounds couldn't get through Standard armor.
+- Look: arrowhead nose on the front hull, only the machine-gun barrel. Trim: lime green.
+- Sample **Dart**: circles at long machine-gun range, jinking and reversing, strips armor; never repairs mid-fight.
+
+### Titan: twin main guns
+- **Two main guns** on one turret, side by side; **no machine gun**. Each barrel has its own trigger
+  (`FireMainGun`, `FireSecondMainGun`) and its own reload, so it can fire one, the other, or both.
+- Main-gun shots cost **x1.5** energy (4.5), so it can't keep both firing. Armor **x1.25**, added after the first
+  round-robin, where Titan ran dry after about 9 shots and won 14%.
+- The second gun is its own part (`PartId.SecondMainGun`): front-hull hits can strike either barrel, and both go
+  offline if the front hull is destroyed.
+- Look: twin parallel barrels and heavier hull outlines. Trim: violet.
+- Sample **Titan**: plants at medium range, alternates barrels while energy is plentiful, one per reload when low,
+  a salvo only for near-certain hits; chases pickups; repairs only with plenty of energy.
+
+### Sniper: cautious marksman
+- Main gun + machine gun. Radar range **+60%** (1200 normal, 1800 still). Armor **x0.85**.
+- Look: extra-long main barrel and a big radar dish. Trim: deep blue.
+- Sample **Sniper**: nests at long range near cover, fires only when steady and not rushed, hides behind cover
+  when a heavy shot lands, repairs while hidden, uses the machine gun only up close.
+
+### Round-robin (SimRunner, 5 arenas x 4 seeds x both sides = 40 games per pair)
+Wins of the row bot against the column bot:
+
+| | Brawler | Skirmisher | Dart | Titan | Sniper | Total |
+|---|---|---|---|---|---|---|
+| Brawler | - | 5 | 23 | 33 | 5 | 41% |
+| Skirmisher | 35 | - | 37 | 36 | 37 | 91% |
+| Dart | 17 | 3 | - | 21 | 12 | 33% |
+| Titan | 7 | 4 | 19 | - | 29 | 37% |
+| Sniper | 35 | 3 | 28 | 11 | - | 48% |
 
 ## Starting numbers *(proposed)*
 Arena 1600 × 900 units. Robot body 60 long × 56 wide (treads are the outer 11 units each side).

@@ -17,7 +17,7 @@ namespace Coachbots.Dev
             var sw = Stopwatch.StartNew();
 
             // ---- the sample bots compile in the sandbox and play exactly like the native ones
-            foreach (string name in new[] { "Skirmisher", "Brawler" })
+            foreach (string name in new[] { "Skirmisher", "Brawler", "Dart", "Titan", "Sniper" })
             {
                 CompileResult cr = BotCompiler.Compile(BotSources.Sample(name));
                 check($"sample {name} compiles in the sandbox" + (cr.Success ? "" : ": " + string.Join(" | ", cr.Errors)), cr.Success);
@@ -26,15 +26,27 @@ namespace Coachbots.Dev
                 bool same = true;
                 for (int seed = 1; seed <= 4; seed++)
                 {
-                    IBot native = name == "Skirmisher" ? new Skirmisher() : (IBot)new Brawler();
-                    MatchResult a = new Match(new ArenaConfig(), seed, native, new Brawler()).RunToEnd();
+                    IBot native = name switch
+                    {
+                        "Skirmisher" => new Skirmisher(), "Dart" => new Dart(), "Titan" => new Titan(), "Sniper" => new Sniper(), _ => (IBot)new Brawler(),
+                    };
+                    var nativeMatch = new Match(new ArenaConfig(), seed, native, new Brawler());
+                    MatchResult a = nativeMatch.RunToEnd();
                     var sandboxed = new Match(new ArenaConfig(), seed, lb.Create(), new Brawler());
                     MatchResult b = sandboxed.RunToEnd();
-                    same &= a.Winner == b.Winner && a.Ticks == b.Ticks && sandboxed.Robots[0].BudgetOverruns == 0;
+                    same &= a.Winner == b.Winner && a.Ticks == b.Ticks && sandboxed.Robots[0].BudgetOverruns == 0
+                            && sandboxed.Robots[0].Chassis == nativeMatch.Robots[0].Chassis;
                 }
-                check($"sandboxed {name} plays tick-for-tick like the native one (4 seeds, no overruns)", same);
+                check($"sandboxed {name} plays tick-for-tick like the native one, on its own chassis (4 seeds, no overruns)", same);
             }
-            Console.WriteLine($"   (compile + 8 matches: {sw.ElapsedMilliseconds} ms)");
+            Console.WriteLine($"   (compile + 20 matches: {sw.ElapsedMilliseconds} ms)");
+
+            // ---- a rewrite may not swap the robot's chassis
+            string dartCode = BotSources.Sample("Dart");
+            check("chassis guard: same chassis passes", BotAuthor.ChassisProblem(dartCode, dartCode) == null);
+            check("chassis guard: a swapped chassis is refused", BotAuthor.ChassisProblem(dartCode, dartCode.Replace("ChassisType.Dart", "ChassisType.Titan")) != null);
+            check("chassis guard: a dropped declaration is refused", BotAuthor.ChassisProblem(dartCode, BotSources.Sample("Brawler")) != null);
+            check("chassis guard: a Standard bot may stay undeclared", BotAuthor.ChassisProblem(BotSources.Sample("Brawler"), BotSources.Sample("Skirmisher")) == null);
 
             // ---- forbidden code is refused, with a reason
             Refused(check, "file access", "System.IO.File.ReadAllText(\"x\");", "isn't available");

@@ -146,6 +146,16 @@ namespace Coachbots.Coach
                 progress?.Invoke("Compiling in the sandbox");
                 CompileResult cr = BotCompiler.Compile(code);
                 result.CompileErrors = cr.Errors;
+                string chassisProblem = cr.Success ? ChassisProblem(req.Code, code) : null;
+                if (chassisProblem != null)
+                {
+                    result.CompileErrors = new List<string> { chassisProblem };
+                    messages.Add(new BetaUserMessageParam
+                    {
+                        Content = chassisProblem + "\n\nSend the complete corrected file, in the same format (<changes> block, then one ```csharp block). Keep the coach's requested behavior.",
+                    });
+                    continue;
+                }
                 if (cr.Success)
                 {
                     result.Success = true;
@@ -169,6 +179,7 @@ namespace Coachbots.Coach
         private static string FirstMessage(CoachRequest req)
         {
             var sb = new StringBuilder();
+            sb.Append("<chassis>").Append(DeclaredChassis(req.Code)).Append("</chassis>\n\n");
             sb.Append("<current_code bot=\"").Append(req.BotName).Append("\">\n").Append(req.Code.Trim()).Append("\n</current_code>\n\n");
             if (!string.IsNullOrWhiteSpace(req.MatchSummary))
                 sb.Append("<last_match>\n").Append(req.MatchSummary.Trim()).Append("\n</last_match>\n\n");
@@ -181,6 +192,28 @@ namespace Coachbots.Coach
             sb.Append("<coach_note>\n").Append(string.IsNullOrWhiteSpace(req.CoachNote) ? "(No note. Improve the robot based on the last match.)" : req.CoachNote.Trim()).Append("\n</coach_note>\n\n");
             sb.Append("Rewrite the bot to follow the coach's note.");
             return sb.ToString();
+        }
+
+        private static readonly Regex ChassisDecl = new Regex(@"ChassisType\s+Chassis\b[^;]*?ChassisType\.(\w+)", RegexOptions.Singleline);
+
+        /// <summary>The chassis a bot's source declares (its IChassisChoice.Chassis), or "Standard" if none.</summary>
+        public static string DeclaredChassis(string code)
+        {
+            Match m = ChassisDecl.Match(code ?? "");
+            return m.Success ? m.Groups[1].Value : "Standard";
+        }
+
+        /// <summary>
+        /// A robot keeps the chassis it was built on. Returns what's wrong if the new code declares a
+        /// different one (or drops the declaration), else null.
+        /// </summary>
+        public static string ChassisProblem(string oldCode, string newCode)
+        {
+            string was = DeclaredChassis(oldCode), now = DeclaredChassis(newCode);
+            if (was == now) return null;
+            return was == "Standard"
+                ? $"This robot is built on the Standard chassis, but the new code declares ChassisType.{now}. The chassis can't change: remove the IChassisChoice declaration."
+                : $"This robot is built on the {was} chassis, but the new code declares {now}. The chassis can't change: keep `IChassisChoice` with `public ChassisType Chassis => ChassisType.{was};` and write the code for that chassis.";
         }
 
         private static readonly Regex CodeBlock = new Regex(@"```(?:csharp|cs|c#)?[ \t]*\r?\n(.*?)```", RegexOptions.Singleline | RegexOptions.IgnoreCase);

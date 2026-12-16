@@ -12,12 +12,18 @@ namespace Coachbots.Sim
         public float Armor { get; internal set; }
         public float MaxArmor { get; }
 
-        internal PartState(PartId id, PartSpec spec)
+        /// <param name="mounted">False for a slot this chassis doesn't have: no health, no armor.</param>
+        internal PartState(PartId id, PartSpec spec, bool mounted, float armorMultiplier)
         {
-            Id = id; MaxHealth = spec.Health; Health = spec.Health; MaxArmor = spec.Armor; Armor = spec.Armor;
+            Id = id;
+            MaxHealth = mounted ? spec.Health : 0f;
+            MaxArmor = mounted ? spec.Armor * armorMultiplier : 0f;
+            Health = MaxHealth; Armor = MaxArmor;
         }
 
+        /// <summary>True when destroyed, or not mounted at all.</summary>
         public bool Destroyed => Health <= 0f;
+        public bool Mounted => MaxHealth > 0f;
         public float Fraction => MaxHealth > 0f ? Health / MaxHealth : 0f;
         public bool Damaged => !Destroyed && Health < MaxHealth;
         public PartStatus ToStatus() => new PartStatus(Id, Health, MaxHealth, Armor, MaxArmor);
@@ -26,11 +32,25 @@ namespace Coachbots.Sim
     /// <summary>One robot's full state. The viewer reads this; only the match changes it.</summary>
     public sealed class Robot
     {
-        public const int PartCount = 7;
+        public const int PartCount = 8;
 
         public int Index { get; }
         public string Name { get; }
         internal IBot Bot { get; }
+        public ChassisType Chassis { get; }
+        /// <summary>This robot's chassis as bots see it.</summary>
+        public Loadout Loadout { get; }
+        internal readonly LoadoutSpec Spec;
+        /// <summary>Top speed with healthy treads, chassis included.</summary>
+        public float TopSpeed { get; }
+        public float Acceleration { get; }
+        /// <summary>Hull turn rate with healthy treads, chassis included.</summary>
+        public float TurnRate { get; }
+        /// <summary>Radar range before damage and motion multipliers, chassis included.</summary>
+        public float BaseRadarRange { get; }
+        public float MainGunEnergyCost { get; }
+        public float MachineGunEnergyCost { get; }
+        public float MachineGunArmorWear { get; }
 
         public Vec2 Position { get; internal set; }
         public float Heading { get; internal set; }
@@ -45,6 +65,7 @@ namespace Coachbots.Sim
         public float Energy { get; internal set; }
         public float MainGunCooldown { get; internal set; }
         public float MachineGunCooldown { get; internal set; }
+        public float SecondMainGunCooldown { get; internal set; }
         public PartId? Repairing { get; internal set; }
 
         private readonly PartState[] _parts = new PartState[PartCount];
@@ -69,11 +90,21 @@ namespace Coachbots.Sim
         public int BudgetOverruns { get; internal set; }
         private readonly Match _match;
 
-        internal Robot(int index, string name, IBot bot, ArenaConfig config, Match match)
+        internal Robot(int index, string name, IBot bot, ChassisType chassis, ArenaConfig config, Match match)
         {
             Index = index; Name = name; Bot = bot; _match = match;
+            Chassis = chassis;
+            Spec = config.LoadoutFor(chassis);
+            Loadout = Spec.ToLoadout(chassis);
+            TopSpeed = config.TopSpeed * Spec.SpeedMultiplier;
+            TurnRate = config.TurnRate * Spec.TurnMultiplier;
+            Acceleration = config.Acceleration * Spec.AccelerationMultiplier;
+            BaseRadarRange = config.RadarRange * Spec.RadarRangeMultiplier;
+            MainGunEnergyCost = config.MainGun.EnergyCost * Spec.MainGunEnergyMultiplier;
+            MachineGunEnergyCost = config.MachineGun.EnergyCost * Spec.MachineGunEnergyMultiplier;
+            MachineGunArmorWear = config.MachineGun.ArmorWear * Spec.MachineGunArmorWearMultiplier;
             for (int i = 0; i < PartCount; i++)
-                _parts[i] = new PartState((PartId)i, config.SpecFor((PartId)i));
+                _parts[i] = new PartState((PartId)i, config.SpecFor((PartId)i), Loadout.Mounts((PartId)i), Spec.ArmorMultiplier);
             Energy = config.StartEnergy;
             Sensors = new BotSensors(this, match);
         }
@@ -132,21 +163,26 @@ namespace Coachbots.Sim
             if (radar.Destroyed) return 0f;
             float damage = ArenaMath.Lerp(c.RadarMinRangeMultiplier, 1f, radar.Fraction);
             float moving = c.RadarMovingSpeedFraction > 0f
-                ? ArenaMath.Clamp01(MathF.Abs(Speed) / (c.TopSpeed * c.RadarMovingSpeedFraction))
+                ? ArenaMath.Clamp01(MathF.Abs(Speed) / (TopSpeed * c.RadarMovingSpeedFraction))
                 : (Speed != 0f ? 1f : 0f);
             float motion = ArenaMath.Lerp(c.RadarStillRangeMultiplier, c.RadarMovingRangeMultiplier, moving);
             if (_match.Time < c.OpeningRadarSeconds) motion = c.OpeningRadarMultiplier;
-            return c.RadarRange * damage * motion;
+            return BaseRadarRange * damage * motion;
         }
 
         internal bool BlockedByRepair(ArenaConfig c) => c.RepairBlocksFiring && Repairing != null;
 
         internal bool MainGunCanFire(ArenaConfig c) =>
-            !Part(PartId.MainGun).Destroyed && !Part(PartId.FrontHull).Destroyed &&
-            MainGunCooldown <= 0f && Energy >= c.MainGun.EnergyCost && !BlockedByRepair(c);
+            Loadout.HasMainGun && !Part(PartId.MainGun).Destroyed && !Part(PartId.FrontHull).Destroyed &&
+            MainGunCooldown <= 0f && Energy >= MainGunEnergyCost && !BlockedByRepair(c);
+
+        internal bool SecondMainGunCanFire(ArenaConfig c) =>
+            Loadout.HasSecondMainGun && !Part(PartId.SecondMainGun).Destroyed && !Part(PartId.FrontHull).Destroyed &&
+            SecondMainGunCooldown <= 0f && Energy >= MainGunEnergyCost && !BlockedByRepair(c);
 
         internal bool MachineGunCanFire(ArenaConfig c) =>
-            !Part(PartId.MachineGun).Destroyed && MachineGunCooldown <= 0f && !BlockedByRepair(c);
+            Loadout.HasMachineGun && !Part(PartId.MachineGun).Destroyed && MachineGunCooldown <= 0f &&
+            Energy >= MachineGunEnergyCost && !BlockedByRepair(c);
     }
 
     internal sealed class BotControls : IControls
@@ -160,6 +196,7 @@ namespace Coachbots.Sim
         public float RadarTurn { get => _radarTurn; set => _radarTurn = Sanitize(value); }
         public bool FireMainGun { get; set; }
         public bool FireMachineGun { get; set; }
+        public bool FireSecondMainGun { get; set; }
         public PartId? Repair { get; set; }
 
         public void Log(string message)
@@ -169,7 +206,7 @@ namespace Coachbots.Sim
 
         private static float Sanitize(float v) => float.IsNaN(v) ? 0f : ArenaMath.Clamp(v, -1f, 1f);
 
-        internal void ResetTriggers() { FireMainGun = false; FireMachineGun = false; }
+        internal void ResetTriggers() { FireMainGun = false; FireMachineGun = false; FireSecondMainGun = false; }
     }
 
     internal sealed class BotSensors : ISensors
@@ -204,6 +241,8 @@ namespace Coachbots.Sim
         public float MainGunCooldown => MathF.Max(0f, _r.MainGunCooldown);
         public bool MachineGunReady => _r.MachineGunCanFire(_m.Config);
         public float MachineGunCooldown => MathF.Max(0f, _r.MachineGunCooldown);
+        public bool SecondMainGunReady => _r.SecondMainGunCanFire(_m.Config);
+        public float SecondMainGunCooldown => MathF.Max(0f, _r.SecondMainGunCooldown);
         public PartId? Repairing => _r.Repairing;
         public IReadOnlyList<RadarContact> Contacts => _r.ContactsThisTick;
         public IReadOnlyList<HitReport> HitsTaken => Hits;

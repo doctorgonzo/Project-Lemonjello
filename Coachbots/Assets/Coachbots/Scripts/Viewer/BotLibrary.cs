@@ -53,6 +53,12 @@ namespace Coachbots.Viewer
                 Blurb = "Stops to shoot, leads its main-gun shots, and runs when it takes hits.", Make = () => new Skirmisher() });
             Bots.Add(new BotRecord { Id = "sample:Brawler", Name = "Brawler", BaseName = "Brawler", IsSample = true,
                 Blurb = "Charges nose-first and shreds with the machine gun up close.", Make = () => new Brawler() });
+            Bots.Add(new BotRecord { Id = "sample:Dart", Name = "Dart", BaseName = "Dart", IsSample = true,
+                Blurb = "DART chassis: machine gun only, fast, thin armor. Circles at range, jinking, and strips armor.", Make = () => new Dart() });
+            Bots.Add(new BotRecord { Id = "sample:Titan", Name = "Titan", BaseName = "Titan", IsSample = true,
+                Blurb = "TITAN chassis: twin main guns, heavy armor, pricey shots. Plants and rations its energy.", Make = () => new Titan() });
+            Bots.Add(new BotRecord { Id = "sample:Sniper", Name = "Sniper", BaseName = "Sniper", IsSample = true,
+                Blurb = "SNIPER chassis: long radar. Shoots from a far nest by cover, hides when hit.", Make = () => new Sniper() });
             LoadSaved();
         }
 

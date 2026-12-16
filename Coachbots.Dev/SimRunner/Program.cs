@@ -17,7 +17,14 @@ namespace Coachbots.Dev
             if (args.Length > 0 && args[0] == "coach")
                 return CoachTrial.Run(args.Length > 1 ? args[1] : "Stop charging straight in. Circle the enemy at medium range and aim for its side armor.").GetAwaiter().GetResult();
             RunChecks();
+            if (args.Length > 0 && args[0] == "robin")
+            {
+                LoadoutChecks.RoundRobin(Check, args.Length > 1 && int.TryParse(args[1], out int rs) ? rs : 4);
+                return Done();
+            }
+            if (args.Length > 2 && args[0] == "duel") { Duel(args[1], args[2]); return 0; }
             RuleChecks.Run(Check);
+            LoadoutChecks.Run(Check);
             SandboxChecks.Run(Check);
             ViewerLogicChecks.Run(Check);
             if (args.Length > 0 && args[0] == "sandbox") return Done();
@@ -29,6 +36,7 @@ namespace Coachbots.Dev
             RadarCoverCheck();
             ArenaSweep(20, true);
             ArenaSweep(10, false);
+            LoadoutChecks.RoundRobin(Check, 4);
 
             return Done();
         }
@@ -93,7 +101,7 @@ namespace Coachbots.Dev
             Console.WriteLine($"   Result: {(res.Winner < 0 ? "draw" : match.Robots[res.Winner].Name)} — {res.Reason} at {res.Seconds:0.0}s");
             foreach (Robot rb in match.Robots)
             {
-                string parts = string.Join("  ", rb.Parts.Select(p => $"{Short(p.Id)} {p.Health:0}/{p.MaxHealth:0} a{p.Armor:0.#}"));
+                string parts = string.Join("  ", rb.Parts.Where(p => p.Mounted).Select(p => $"{Short(p.Id)} {p.Health:0}/{p.MaxHealth:0} a{p.Armor:0.#}"));
                 Console.WriteLine($"   {rb.Name,-10} E{rb.Energy,5:0.0}  {parts}");
             }
             PrintStats(match.Events, "   ");
@@ -206,6 +214,26 @@ namespace Coachbots.Dev
             Check("matches end in knockouts at least sometimes", reasons.ContainsKey("knockout"));
         }
 
+        /// <summary>Dev aid: 20 matches between two samples on every arena, with combined stats from the first bot's side.</summary>
+        private static void Duel(string a, string b)
+        {
+            IBot Make(string n) => n switch { "Brawler" => new Brawler(), "Skirmisher" => new Skirmisher(), "Dart" => new Dart(), "Titan" => new Titan(), _ => (IBot)new Sniper() };
+            int wins = 0, total = 0;
+            var ev = new List<SimEvent>();
+            foreach (ArenaLayout l in ArenaLayouts.All)
+            for (int seed = 0; seed < 4; seed++)
+            {
+                var cfg = new ArenaConfig(); l.ApplyTo(cfg);
+                var m = new Match(cfg, 900 + seed, Make(a), Make(b), a, b);
+                m.RunToEnd(); total++;
+                if (m.Result.Winner == 0) wins++;
+                Console.WriteLine($"   {l.Name,-12} seed {seed}: {(m.Result.Winner < 0 ? "draw" : m.Robots[m.Result.Winner].Name)} - {m.Result.Reason} at {m.Result.Seconds:0}s");
+                ev.AddRange(m.Events.Where(e => (e.Type == SimEventType.Fired && e.Robot == 0) || ((e.Type == SimEventType.Hit || e.Type == SimEventType.Ricochet) && e.Robot == 1) || (e.Type != SimEventType.Fired && e.Type != SimEventType.Hit && e.Type != SimEventType.Ricochet && e.Robot == 1)));
+            }
+            Console.WriteLine($"{a} won {wins}/{total}. {a}'s shots and damage to {b}:");
+            PrintStats(ev, "   ", total);
+        }
+
         private static void PrintStats(IReadOnlyList<SimEvent> ev, string indent, int matches = 1)
         {
             string per = matches > 1 ? " per match" : "";
@@ -239,6 +267,7 @@ namespace Coachbots.Dev
                 case PartId.RearHull: return "RHull";
                 case PartId.MainGun: return "Main";
                 case PartId.MachineGun: return "MG";
+                case PartId.SecondMainGun: return "Main2";
                 default: return "Radar";
             }
         }

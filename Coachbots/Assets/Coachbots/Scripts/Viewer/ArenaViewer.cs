@@ -312,6 +312,8 @@ namespace Coachbots.Viewer
                 {
                     Robot r = _match.Robots[e.Robot];
                     Vector2 muzzle = V(r.Position) + NeonCanvas.Dir(e.Value) * _cfg.MuzzleDistance;
+                    if (r.Loadout.HasSecondMainGun && e.Weapon == WeaponType.MainGun)
+                        muzzle += NeonCanvas.Dir(r.TurretHeading + 90f) * (e.Part == PartId.SecondMainGun ? -Match.TwinBarrelOffset : Match.TwinBarrelOffset);
                     _particles.Muzzle(muzzle, e.Value, e.Weapon == WeaponType.MainGun, NeonPalette.Teams[e.Robot]);
                     break;
                 }
@@ -366,6 +368,7 @@ namespace Coachbots.Viewer
                 Color team = NeonPalette.Teams[r.Index];
                 foreach (PartState part in r.Parts)
                 {
+                    if (!part.Mounted) continue; // not on this chassis: nothing to smoke
                     if (!part.Destroyed && part.Fraction < _cfg.CriticalFraction && Random.value < 30f * dt)
                         _particles.CriticalSmolder(PartWorldPosition(r, part.Id));
                     if (part.Destroyed && Random.value < 8f * dt)
@@ -373,7 +376,7 @@ namespace Coachbots.Viewer
                 }
                 if (Mathf.Abs(r.Speed) > 10f)
                 {
-                    float rate = 40f * Mathf.Abs(r.Speed) / _cfg.TopSpeed;
+                    float rate = 40f * Mathf.Abs(r.Speed) / r.TopSpeed;
                     foreach (PartId tread in new[] { PartId.TreadLeft, PartId.TreadRight })
                     {
                         if (r.Part(tread).Destroyed || Random.value > rate * dt) continue;
@@ -402,7 +405,15 @@ namespace Coachbots.Viewer
                 case PartId.TreadRight: local = new Vector2(0f, -(W * 0.5f - T * 0.5f)); break;
                 case PartId.FrontHull: local = new Vector2(L * 0.25f, 0f); break;
                 case PartId.RearHull: local = new Vector2(-L * 0.25f, 0f); break;
-                case PartId.MainGun: local = NeonCanvas.Dir(r.TurretHeading - r.Heading) * 12f; break;
+                case PartId.MainGun:
+                case PartId.SecondMainGun:
+                {
+                    Vector2 gun = NeonCanvas.Dir(r.TurretHeading - r.Heading) * 12f;
+                    if (r.Loadout.HasSecondMainGun)
+                        gun += NeonCanvas.Dir(r.TurretHeading - r.Heading + 90f) * (id == PartId.SecondMainGun ? -Match.TwinBarrelOffset : Match.TwinBarrelOffset);
+                    local = gun;
+                    break;
+                }
                 case PartId.MachineGun: local = (Vector2)(Quaternion.Euler(0f, 0f, r.TurretHeading - r.Heading) * new Vector3(10f, 7f, 0f)); break;
                 default: local = new Vector2(-L * 0.5f + 9f, 0f); break;
             }
@@ -605,6 +616,7 @@ namespace Coachbots.Viewer
             // Name and status under the robot.
             Vector2 label = pos + new Vector2(0f, -48f);
             _labels.Add("name" + r.Index, r.Name.ToUpperInvariant(), label, 9f, NeonPalette.WithAlpha(team, 0.85f), TextAlign.Center, 0.4f, 5, pos);
+            _labels.Add("chassis" + r.Index, ChassisTag(r), label + new Vector2(0f, 12f), 7f, NeonPalette.WithAlpha(ChassisColor(r.Chassis), 0.9f), TextAlign.Center, 0.3f, 4, pos);
             if (r.Repairing != null)
             {
                 PartState part = r.Part(r.Repairing.Value);
@@ -644,6 +656,7 @@ namespace Coachbots.Viewer
             float L = _cfg.RobotLength, W = _cfg.RobotWidth, T = _cfg.TreadWidth;
             float glow = schematic ? 0.7f : 1.2f;
             _canvas.PushTransform(pos, heading, scale);
+            DrawChassisTrim(r, glow);
 
             // Treads.
             for (int side = 0; side < 2; side++)
@@ -663,8 +676,10 @@ namespace Coachbots.Viewer
 
             // Hull sections.
             float hy = W * 0.5f - T - 2f;
-            DrawPartBox(r.Part(PartId.FrontHull), team, new Vector2(1.5f, -hy), new Vector2(L * 0.5f - 3f, hy), glow, true);
-            DrawPartBox(r.Part(PartId.RearHull), team, new Vector2(-(L * 0.5f - 3f), -hy), new Vector2(-1.5f, hy), glow, false);
+            float hull = HullLineWidth(r);
+            if (r.Chassis == ChassisType.Dart) DrawDartNose(r.Part(PartId.FrontHull), team, hy, glow);
+            else DrawPartBox(r.Part(PartId.FrontHull), team, new Vector2(1.5f, -hy), new Vector2(L * 0.5f - 3f, hy), glow, true, hull);
+            DrawPartBox(r.Part(PartId.RearHull), team, new Vector2(-(L * 0.5f - 3f), -hy), new Vector2(-1.5f, hy), glow, false, hull);
 
             // Radar dish at the back, pointing along the radar heading.
             {
@@ -680,33 +695,40 @@ namespace Coachbots.Viewer
                 }
                 else
                 {
-                    _canvas.Arc(dish, 6.5f, rel - 65f, rel + 65f, 2.2f, c, glow, 16);
+                    _canvas.Arc(dish, r.Chassis == ChassisType.Sniper ? 9.5f : 6.5f, rel - 65f, rel + 65f, 2.2f, c, glow, 16);
                     _canvas.FillCircle(basePt, 1.5f + 1.5f * p.Fraction, c, 8);
                 }
             }
 
-            // Turret: main gun ring and barrel, machine gun alongside.
+            // Turret: ring and main barrel(s) per chassis, machine gun alongside if mounted.
             _canvas.PushTransform(Vector2.zero, r.TurretHeading - heading);
             {
-                PartState main = r.Part(PartId.MainGun);
+                // The ring shows the main gun's health (Dart: the machine gun's).
+                PartState main = r.Loadout.HasMainGun ? r.Part(PartId.MainGun) : r.Part(PartId.MachineGun);
                 Color c = PartColor(main, team);
+                float ring = r.Loadout.HasSecondMainGun ? 10.5f : 9f;
                 if (main.Destroyed)
                 {
-                    _canvas.Circle(Vector2.zero, 9f, 1.4f, c, 0f, 20);
-                    _canvas.Dashed(new Vector2(9f, 0f), new Vector2(30f, 0f), 3f, 3f, 2f, c, 0f);
+                    _canvas.Circle(Vector2.zero, ring, 1.4f, c, 0f, 20);
                 }
                 else
                 {
-                    _canvas.FillCircle(Vector2.zero, 9f, NeonPalette.WithAlpha(c, 0.18f * c.a), 16);
-                    _canvas.Circle(Vector2.zero, 9f, 2f, c, glow, 20);
+                    _canvas.FillCircle(Vector2.zero, ring, NeonPalette.WithAlpha(c, 0.18f * c.a), 16);
+                    _canvas.Circle(Vector2.zero, ring, 2f, c, glow, 20);
                     _canvas.Arc(Vector2.zero, 5.5f, 90f, 90f - 360f * main.Fraction, 2.6f, c, 0.4f, 20);
-                    _canvas.Rect(new Vector2(8.5f, -3f), new Vector2(34f, 3f), 1.8f, c, glow);
-                    _canvas.FillRect(new Vector2(8.5f, -2f), new Vector2(8.5f + 25.5f * main.Fraction, 2f), NeonPalette.WithAlpha(c, 0.4f * c.a));
                 }
+                float barrel = r.Chassis == ChassisType.Sniper ? 36f : 25.5f;
+                if (r.Loadout.HasSecondMainGun)
+                {
+                    DrawMainBarrel(r.Part(PartId.MainGun), team, Match.TwinBarrelOffset, barrel, glow);
+                    DrawMainBarrel(r.Part(PartId.SecondMainGun), team, -Match.TwinBarrelOffset, barrel, glow);
+                }
+                else if (r.Loadout.HasMainGun) DrawMainBarrel(r.Part(PartId.MainGun), team, 0f, barrel, glow);
 
                 PartState mg = r.Part(PartId.MachineGun);
                 Color m = PartColor(mg, team);
-                if (mg.Destroyed)
+                if (!mg.Mounted) { }
+                else if (mg.Destroyed)
                 {
                     _canvas.Dashed(new Vector2(4f, 7f), new Vector2(22f, 7f), 2f, 2f, 1.4f, m, 0f);
                 }
@@ -721,7 +743,7 @@ namespace Coachbots.Viewer
             _canvas.PopTransform();
         }
 
-        private void DrawPartBox(PartState p, Color team, Vector2 min, Vector2 max, float glow, bool fillFromMin)
+        private void DrawPartBox(PartState p, Color team, Vector2 min, Vector2 max, float glow, bool fillFromMin, float width = 2f)
         {
             Color c = PartColor(p, team);
             if (p.Destroyed)
@@ -731,7 +753,7 @@ namespace Coachbots.Viewer
                 _canvas.Line(new Vector2(min.x + 3, max.y - 2), new Vector2(max.x - 3, min.y + 2), 1.2f, c, 0f);
                 return;
             }
-            _canvas.Rect(min, max, 2f, c, glow);
+            _canvas.Rect(min, max, width, c, glow);
             float len = (max.x - min.x - 3f) * p.Fraction;
             Vector2 fMin, fMax;
             if (fillFromMin) { fMin = new Vector2(min.x + 1.5f, min.y + 1.5f); fMax = new Vector2(min.x + 1.5f + len, max.y - 1.5f); }
@@ -884,12 +906,15 @@ namespace Coachbots.Viewer
             _canvas.FillRect(origin, origin + size, NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.35f));
             _canvas.Rect(origin, origin + size, 1.2f, NeonPalette.WithAlpha(team, 0.45f), 0.3f);
             _canvas.Text(r.Name.ToUpperInvariant(), origin + new Vector2(12f, size.y - 20f), 11f, team, TextAlign.Left, 0.6f);
+            _canvas.Text(ChassisTag(r) + " CHASSIS", origin + new Vector2(12f, size.y - 34f), 7.5f, ChassisColor(r.Chassis), TextAlign.Left, 0.3f);
             _canvas.Text($"INTEGRITY {r.Integrity * 100f:0}%", origin + new Vector2(size.x - 12f, size.y - 20f), 10f, NeonPalette.Bright, TextAlign.Right, 0.3f);
 
             DrawRobot(r, origin + new Vector2(80f, 104f), 90f, 2.25f, team, true);
 
-            PartId[] rows = { PartId.MainGun, PartId.MachineGun, PartId.FrontHull, PartId.RearHull, PartId.TreadLeft, PartId.TreadRight, PartId.Radar };
-            for (int i = 0; i < rows.Length; i++)
+            PartId[] all = { PartId.MainGun, PartId.SecondMainGun, PartId.MachineGun, PartId.FrontHull, PartId.RearHull, PartId.TreadLeft, PartId.TreadRight, PartId.Radar };
+            var rows = new List<PartId>(all.Length);
+            foreach (PartId id in all) if (r.Part(id).Mounted) rows.Add(id); // skip parts this chassis doesn't have
+            for (int i = 0; i < rows.Count; i++)
             {
                 PartState p = r.Part(rows[i]);
                 Color c = PartColor(p, team);
@@ -911,8 +936,7 @@ namespace Coachbots.Viewer
             string status;
             if (!r.Alive) status = "OUT";
             else if (r.Repairing != null) status = $"REPAIRING {PartName(r.Repairing.Value)} · GUNS LOCKED";
-            else if (r.MainGunCooldown > 0f) status = $"MAIN RELOAD {r.MainGunCooldown:0.0}S";
-            else status = "MAIN READY";
+            else status = GunStatus(r);
             _canvas.Text(status, origin + new Vector2(160f, 12f), 7.5f, r.Repairing != null ? NeonPalette.Amber : NeonPalette.Text, TextAlign.Left, 0.2f);
         }
 
@@ -935,6 +959,7 @@ namespace Coachbots.Viewer
                 case PartId.FrontHull: return "FRONT HULL";
                 case PartId.RearHull: return "REAR HULL";
                 case PartId.MainGun: return "MAIN GUN";
+                case PartId.SecondMainGun: return "MAIN GUN 2";
                 case PartId.MachineGun: return "MG";
                 default: return "RADAR";
             }
@@ -949,6 +974,7 @@ namespace Coachbots.Viewer
                 case PartId.FrontHull: return "MAIN GUN OFFLINE";
                 case PartId.RearHull: return "SPEED -60%  TURN -50%";
                 case PartId.MainGun: return "MAIN GUN OFFLINE";
+                case PartId.SecondMainGun: return "MAIN GUN 2 OFFLINE";
                 case PartId.MachineGun: return "MG OFFLINE";
                 default: return "RADAR BLIND";
             }
@@ -968,8 +994,9 @@ namespace Coachbots.Viewer
                 case PartId.RearHull:
                     return "NO EFFECT UNTIL DESTROYED";
                 case PartId.MainGun:
+                case PartId.SecondMainGun:
                 case PartId.MachineGun:
-                    WeaponSpec w = p.Id == PartId.MainGun ? _cfg.MainGun : _cfg.MachineGun;
+                    WeaponSpec w = p.Id == PartId.MachineGun ? _cfg.MachineGun : _cfg.MainGun;
                     return $"SPREAD +{w.DamagedExtraSpreadDeg * lost:0.0}°  RATE -{(1f - 1f / Mathf.Lerp(w.DamagedIntervalMultiplier, 1f, p.Fraction)) * 100f:0}%";
                 default:
                     return $"RANGE -{(1f - Mathf.Lerp(_cfg.RadarMinRangeMultiplier, 1f, p.Fraction)) * 100f:0}%";

@@ -15,7 +15,7 @@ namespace Coachbots.Sim
     /// into every bot assembly; this wrapper resets it before each call and turns an overrun into
     /// a <see cref="BotBudgetExceededException"/> the match can report.
     /// </summary>
-    public sealed class GuardedBot : IBot
+    public sealed class GuardedBot : IBot, IChassisChoice
     {
         private readonly IBot _inner;
         private readonly LoadedBot _source;
@@ -25,6 +25,18 @@ namespace Coachbots.Sim
         public void OnStart(BotInfo info) => Guard(_source.StartBudget, () => _inner.OnStart(info));
 
         public void OnTick(ISensors sensors, IControls controls) => Guard(_source.TickBudget, () => _inner.OnTick(sensors, controls));
+
+        /// <summary>The wrapped bot's chassis, read under the start budget. Standard if it doesn't pick one.</summary>
+        public ChassisType Chassis
+        {
+            get
+            {
+                if (!(_inner is IChassisChoice choice)) return ChassisType.Standard;
+                ChassisType t = ChassisType.Standard;
+                Guard(_source.StartBudget, () => t = choice.Chassis);
+                return t;
+            }
+        }
 
         private void Guard(long ops, Action call)
         {
