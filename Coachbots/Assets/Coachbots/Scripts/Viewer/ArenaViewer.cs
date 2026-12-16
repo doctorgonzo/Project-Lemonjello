@@ -104,10 +104,10 @@ namespace Coachbots.Viewer
         {
             seed = s;
             _inSetup = false;
+            int[] kept = { _botPicked[0], _botPicked[1] };
             ResolvePicks(seed);
-            _cfg = new ArenaConfig();
-            _arenas[_arenaPicked].ApplyTo(_cfg);
-            _cfg.RadarSeesThroughCover = _radarThroughCover;
+            ApplySeriesPicks(kept);
+            _cfg = BuildMatchConfig();
             _match = new Match(_cfg, seed, MakeBot(_botPicked[0]), MakeBot(_botPicked[1]), Library.Bots[_botPicked[0]].Name, Library.Bots[_botPicked[1]].Name);
             _accumulator = 0f;
             _eventCursor = 0;
@@ -122,6 +122,7 @@ namespace Coachbots.Viewer
             _popups.Obstacles.Clear();
             _popups.Obstacles.Add(new Rect(10f, _cfg.ArenaHeight - 230f, 340f, 220f));
             _popups.Obstacles.Add(new Rect(_cfg.ArenaWidth - 350f, _cfg.ArenaHeight - 230f, 340f, 220f));
+            StartGhosts();
         }
 
         // ============================================================ update
@@ -130,10 +131,11 @@ namespace Coachbots.Viewer
         {
             FitCamera();
             _link?.Poll();
-            if (_coachOpen) { UpdateCoach(); return; }
+            if (_coachOpen) { if (_diffOpen) UpdateDiff(); else UpdateCoach(); return; }
             if (_inSetup) { UpdateSetup(); return; }
             HandleInput();
             if (_match == null) return;
+            StepGhosts();
 
             if (!_paused && !_match.IsOver)
             {
@@ -160,13 +162,15 @@ namespace Coachbots.Viewer
             if (_match.IsOver)
             {
                 if (_overSince < 0f) _overSince = Time.unscaledTime;
-                if (autoNextMatch && Time.unscaledTime - _overSince > 6f) NewMatch(seed + 1);
+                if (autoNextMatch && !InSeries && Time.unscaledTime - _overSince > 6f) NewMatch(seed + 1);
+                UpdateSeries();
             }
         }
 
         private void StepOnce()
         {
             _match.Step();
+            TrackGhostSplit();
             if (_match.Tick % 4 == 0)
             {
                 for (int i = 0; i < 2; i++)
@@ -189,9 +193,11 @@ namespace Coachbots.Viewer
             if (k.leftArrowKey.wasPressedThisFrame || k.minusKey.wasPressedThisFrame) playbackSpeed = Mathf.Max(0.125f, playbackSpeed * 0.5f);
             if (k.periodKey.wasPressedThisFrame && _paused && _match != null && !_match.IsOver) StepOnce();
             if (k.rKey.wasPressedThisFrame) NewMatch(seed);
-            if (k.nKey.wasPressedThisFrame) NewMatch(seed + 1);
+            if (k.nKey.wasPressedThisFrame) { if (InSeries) NextRound(); else NewMatch(seed + 1); }
             if (k.escapeKey.wasPressedThisFrame) EnterSetup();
+            if (SeriesDecided && _match != null && _match.IsOver && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)) EnterSetup();
             if (k.cKey.wasPressedThisFrame) OpenCoach(0);
+            if (k.gKey.wasPressedThisFrame) _showGhosts = !_showGhosts;
         }
 
         private void FitCamera()
@@ -458,7 +464,9 @@ namespace Coachbots.Viewer
             if (_inSetup || _coachOpen)
             {
                 _canvas.Begin();
-                if (_coachOpen) DrawCoach(); else DrawSetup();
+                if (_coachOpen && _diffOpen) DrawDiff();
+                else if (_coachOpen) DrawCoach();
+                else DrawSetup();
                 _canvas.End();
                 return;
             }
@@ -468,6 +476,7 @@ namespace Coachbots.Viewer
             DrawPickups();
             for (int i = 0; i < 2; i++) DrawRadar(_match.Robots[i]);
             for (int i = 0; i < 2; i++) DrawTrail(i);
+            DrawGhosts();
             DrawDistance();
             for (int i = 0; i < 2; i++) DrawRobotWithData(_match.Robots[i]);
             DrawProjectiles();
@@ -821,7 +830,7 @@ namespace Coachbots.Viewer
             // Top strip.
             _canvas.Line(new Vector2(0f, top), new Vector2(w, top), 1f, NeonPalette.GridMajor, 0f);
             string status = _paused ? "PAUSED" : $"X{playbackSpeed:0.###}";
-            _canvas.Text($"{_arenas[_arenaPicked].Name.ToUpperInvariant()}{(_arenaSel == 0 ? " (RANDOM)" : "")}  ·  {FormatTime(_match.Time)}  ·  TICK {_match.Tick}  ·  SEED {seed}{(_cfg.RadarSeesThroughCover ? "" : "  ·  RADAR BLOCKED BY COVER")}  ·  {status}", new Vector2(w * 0.5f, top + 14f), 12f, NeonPalette.Text, TextAlign.Center, 0.4f);
+            _canvas.Text($"{_arenas[_arenaPicked].Name.ToUpperInvariant()}{(_arenaSel == 0 ? " (RANDOM)" : "")}  ·  {FormatTime(_match.Time)}  ·  TICK {_match.Tick}  ·  SEED {seed}{SeriesTag}{(_cfg.RadarSeesThroughCover ? "" : "  ·  RADAR BLOCKED BY COVER")}  ·  {status}", new Vector2(w * 0.5f, top + 14f), 12f, NeonPalette.Text, TextAlign.Center, 0.4f);
             for (int i = 0; i < 2; i++)
             {
                 Robot r = _match.Robots[i];
@@ -841,7 +850,8 @@ namespace Coachbots.Viewer
                 _canvas.Text(_feed[i], new Vector2(14f, 14f + (_feed.Count - 1 - i) * 16f), 9f, c, TextAlign.Left, 0.3f);
             }
 
-            _canvas.Text("C COACH  ·  SPACE PAUSE  ·  ←/→ SPEED  ·  . STEP  ·  R RESTART  ·  N NEXT SEED  ·  ESC SETUP", new Vector2(w - 12f, 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            DrawGhostHud(w);
+            _canvas.Text((_ghosts[0] != null || _ghosts[1] != null ? "G GHOST  ·  " : "") + "C COACH  ·  SPACE PAUSE  ·  ←/→ SPEED  ·  . STEP  ·  R RESTART  ·  N NEXT SEED  ·  ESC SETUP", new Vector2(w - 12f, 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
 
             if (_match.IsOver)
             {
@@ -849,11 +859,21 @@ namespace Coachbots.Viewer
                 string headline = res.Winner < 0 ? "DRAW" : $"{_match.Robots[res.Winner].Name.ToUpperInvariant()} WINS";
                 Color c = res.Winner < 0 ? NeonPalette.Bright : NeonPalette.Teams[res.Winner];
                 Vector2 center = new Vector2(w * 0.5f, _cfg.ArenaHeight * 0.5f);
-                _canvas.FillRect(center + new Vector2(-330f, -60f), center + new Vector2(330f, 70f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.6f));
-                _canvas.Rect(center + new Vector2(-330f, -60f), center + new Vector2(330f, 70f), 2f, c, 1.2f);
+                int ghostLines = (_ghosts[0] != null ? 1 : 0) + (_ghosts[1] != null ? 1 : 0);
+                float bottom = -60f - ghostLines * 18f - SeriesCardExtra;
+                _canvas.FillRect(center + new Vector2(-330f, bottom), center + new Vector2(330f, 70f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.6f));
+                _canvas.Rect(center + new Vector2(-330f, bottom), center + new Vector2(330f, 70f), 2f, c, 1.2f);
+                float gy = -62f;
+                foreach (GhostRun g in _ghosts)
+                {
+                    if (g == null) continue;
+                    _canvas.Text("BEFORE COACHING  ·  " + GhostSummary(g), center + new Vector2(0f, gy), 8.5f, NeonPalette.WithAlpha(NeonPalette.Teams[g.Side], 0.8f), TextAlign.Center, 0.2f);
+                    gy -= 18f;
+                }
+                DrawSeriesCard(center, gy - 4f);
                 _canvas.Text(headline, center + new Vector2(0f, 18f), 34f, c, TextAlign.Center, 1.4f);
                 _canvas.Text(res.Reason.ToUpperInvariant(), center + new Vector2(0f, -16f), 11f, NeonPalette.Text, TextAlign.Center, 0.4f);
-                _canvas.Text(autoNextMatch ? "C COACH THE ROBOTS  ·  R REPLAY  ·  NEXT MATCH SOON" : "C COACH THE ROBOTS  ·  R REPLAY  ·  N NEXT SEED", center + new Vector2(0f, -40f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+                _canvas.Text(InSeries ? (SeriesDecided ? "C COACH  ·  R REPLAY THE LAST ROUND" : "COACHING BREAK IN A MOMENT  ·  C NOW  ·  N SKIP TO NEXT ROUND") : autoNextMatch ? "C COACH THE ROBOTS  ·  R REPLAY  ·  NEXT MATCH SOON" : "C COACH THE ROBOTS  ·  R REPLAY  ·  N NEXT SEED", center + new Vector2(0f, -40f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
             }
         }
 

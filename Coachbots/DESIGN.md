@@ -63,6 +63,12 @@ Robots locked in close must keep maneuvering instead of parking and trading shot
 - Bots see `ISensors.StillUpCloseSeconds` / `ISensors.SittingDuck` and the numbers in `BotInfo`. The AI's instructions tell it to keep maneuvering when locked in, unless the coach explicitly accepts the penalty. Sample bots slide sideways and back out after 0.3 s.
 - Viewer: an amber arc fills around the robot during the grace period, then a pulsing red ring, a SITTING DUCK card and a feed line. Hit cards on a duck show "(x1.5 DUCK)".
 
+## Before/after and series (decided 2026-12-15)
+- **Ghost overlay:** when a robot fields a coached version, the version it was coached from replays on the same seed, arena and opponent in the background. Its path shows as a faint dashed trail and outline, with a "PATHS SPLIT" marker where the new version first leaves the old route, and an X where the old one was knocked out. The HUD and the result card say how the old version did. **G** toggles it.
+- **Code changes:** the coach screen keeps the AI's plain-English change list. **F2** (or the button) opens a side-by-side diff: removed lines red on the left, added lines green on the right, long unchanged runs folded. Up/Down/wheel scroll, PgUp/PgDn, N/P jump between changes, Esc back.
+- **Version history:** each coach column shows the bot line's versions as chips (V1, V2...). Clicking one fields that version, to roll back or forward again.
+- **Series:** the setup screen picks Single match, Best of 3, 5 or 7. The robots stay fixed for the series; each round moves to the next arena (starting from the picked or rolled one) with a new seed. Draws don't count. After each round that doesn't settle it, the coach screen opens for a coaching break; "START ROUND N" continues. R replays the current round (its result is replaced).
+
 ## Starting numbers *(proposed)*
 Arena 1600 × 900 units. Robot body 60 long × 56 wide (treads are the outer 11 units each side).
 

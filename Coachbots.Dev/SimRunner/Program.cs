@@ -19,6 +19,7 @@ namespace Coachbots.Dev
             RunChecks();
             RuleChecks.Run(Check);
             SandboxChecks.Run(Check);
+            ViewerLogicChecks.Run(Check);
             if (args.Length > 0 && args[0] == "sandbox") return Done();
 
             int seed = args.Length > 0 && int.TryParse(args[0], out int s) ? s : 1;

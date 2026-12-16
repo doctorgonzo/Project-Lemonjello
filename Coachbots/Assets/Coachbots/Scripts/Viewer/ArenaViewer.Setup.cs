@@ -27,8 +27,8 @@ namespace Coachbots.Viewer
         // What this match actually uses after random picks are resolved.
         private readonly int[] _botPicked = { 0, 1 };
         private int _arenaPicked;
-        private int _focus = 4;   // 0 cyan robot, 1 arena, 2 magenta robot, 3 radar toggle, 4 start button
-        private const int FocusCount = 5;
+        private int _focus = 4;   // 0 cyan robot, 1 arena, 2 magenta robot, 3 radar toggle, 4 start button, 5 format
+        private const int FocusCount = 6;
         /// <summary>Radar sees through cover (default) or is blocked by it.</summary>
         private bool _radarThroughCover = true;
         private Match _previewMatch;
@@ -58,6 +58,7 @@ namespace Coachbots.Viewer
         private void Change(int column, int delta)
         {
             if (column == 3) _radarThroughCover = !_radarThroughCover;
+            else if (column == 5) CycleFormat(delta);
             else if (column == 1) _arenaSel = Wrap(_arenaSel + delta, _arenas.Count + 1);
             else if (column == 0 || column == 2)
             {
@@ -77,7 +78,7 @@ namespace Coachbots.Viewer
                 if (k.upArrowKey.wasPressedThisFrame) _focus = Wrap(_focus - 1, FocusCount);
                 if (k.leftArrowKey.wasPressedThisFrame) Change(_focus, -1);
                 if (k.rightArrowKey.wasPressedThisFrame) Change(_focus, 1);
-                if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame) { NewMatch(seed); return; }
+                if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame) { StartFromSetup(); return; }
                 if (k.escapeKey.wasPressedThisFrame && _match != null) { _inSetup = false; return; }
             }
 
@@ -116,7 +117,10 @@ namespace Coachbots.Viewer
             // Start button.
             Rect start = new Rect(w * 0.5f - 160f, 120f, 320f, 64f);
             // Radar rule toggle.
-            Rect toggle = new Rect(w * 0.5f - 190f, 196f, 380f, 26f);
+            Rect toggle = new Rect(w * 0.5f - 390f, 196f, 380f, 26f);
+            Rect format = new Rect(w * 0.5f + 10f, 196f, 380f, 26f);
+            DrawFormatToggle(format, _focus == 5);
+            _hits.Add((format, () => { _focus = 5; Change(5, 1); }));
             bool tf = _focus == 3;
             Color tc = _radarThroughCover ? NeonPalette.Teams[0] : NeonPalette.Amber;
             _canvas.Rect(toggle.min, toggle.max, tf ? 1.8f : 1f, NeonPalette.WithAlpha(tc, tf ? 0.9f : 0.35f), tf ? 0.8f : 0.2f);
@@ -127,8 +131,8 @@ namespace Coachbots.Viewer
             float pulse = f ? 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 4f) : 0.55f;
             _canvas.FillRect(start.min, start.max, NeonPalette.WithAlpha(NeonPalette.Bright, f ? 0.10f : 0.04f));
             _canvas.Rect(start.min, start.max, f ? 2.4f : 1.4f, NeonPalette.WithAlpha(NeonPalette.Bright, pulse), f ? 1.4f : 0.4f);
-            _canvas.Text("START MATCH", new Vector2(start.center.x, start.center.y - 9f), 18f, NeonPalette.WithAlpha(NeonPalette.Bright, pulse + 0.2f), TextAlign.Center, f ? 1.2f : 0.5f);
-            _hits.Add((start, () => NewMatch(seed)));
+            _canvas.Text(_seriesBestOf > 1 ? "START SERIES" : "START MATCH", new Vector2(start.center.x, start.center.y - 9f), 18f, NeonPalette.WithAlpha(NeonPalette.Bright, pulse + 0.2f), TextAlign.Center, f ? 1.2f : 0.5f);
+            _hits.Add((start, StartFromSetup));
 
             _canvas.Text($"SEED {seed}", new Vector2(w * 0.5f, 92f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
             _canvas.Text("UP/DOWN OR TAB CHOOSE  ·  LEFT/RIGHT CHANGE  ·  ENTER START  ·  CLICKING WORKS TOO", new Vector2(w * 0.5f, 40f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.1f);

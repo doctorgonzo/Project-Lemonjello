@@ -81,7 +81,7 @@ namespace Coachbots.Viewer
 
         private void OnTextInput(char ch)
         {
-            if (!_coachOpen) return;
+            if (!_coachOpen || _diffOpen) return;
             CoachSlot s = _slots[_coachSide];
             if (s.State == CoachState.Waiting) return;
             if (ch == '\b') { if (s.Note.Length > 0) s.Note.Length--; Retype(s); return; }
@@ -106,6 +106,7 @@ namespace Coachbots.Viewer
                 if (k.tabKey.wasPressedThisFrame) _coachSide = 1 - _coachSide;
                 if (k.escapeKey.wasPressedThisFrame) { CloseCoach(); return; }
                 if (k.f5Key.wasPressedThisFrame) { Rematch(); return; }
+                if (k.f2Key.wasPressedThisFrame) { OpenDiff(_coachSide); return; }
                 if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)
                 {
                     CoachSlot s = _slots[_coachSide];
@@ -130,9 +131,15 @@ namespace Coachbots.Viewer
 
         private void Rematch()
         {
+            if (InSeries && _roundRecorded && !SeriesDecided) { NextRound(); return; }
             _coachOpen = false;
+            _paused = false;
+            if (SeriesDecided && _roundRecorded) { EnterSetup(); return; }
             NewMatch(seed);
         }
+
+        private string RematchLabel =>
+            InSeries && _roundRecorded ? (SeriesDecided ? "SERIES OVER  ·  NEW SERIES" : $"START ROUND {_seriesRound + 1}  ·  F5") : "REMATCH  ·  F5";
 
         // ------------------------------------------------------------ the AI round trip
 
@@ -228,9 +235,10 @@ namespace Coachbots.Viewer
             // Buttons.
             bool anyWaiting = _slots[0].State == CoachState.Waiting || _slots[1].State == CoachState.Waiting;
             Rect rematch = new Rect(w * 0.5f - 330f, 60f, 320f, 56f), back = new Rect(w * 0.5f + 10f, 60f, 320f, 56f);
-            Button(rematch, anyWaiting ? "REMATCH (AI STILL WORKING)" : "REMATCH  ·  F5", NeonPalette.Bright, Rematch);
+            Button(rematch, anyWaiting ? RematchLabel.Split('·')[0].Trim() + " (AI STILL WORKING)" : RematchLabel, NeonPalette.Bright, Rematch);
+            DrawSeriesCoachBanner(w);
             Button(back, "BACK TO MATCH  ·  ESC", NeonPalette.TextDim, CloseCoach);
-            _canvas.Text("TAB SWITCH ROBOT  ·  TYPE A NOTE  ·  ENTER SEND TO AI  ·  SHIFT+ENTER NEW LINE  ·  REMATCH REPLAYS THE SAME SEED", new Vector2(w * 0.5f, 24f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            _canvas.Text("TAB SWITCH ROBOT  ·  TYPE A NOTE  ·  ENTER SEND TO AI  ·  SHIFT+ENTER NEW LINE  ·  " + (InSeries ? "NEXT ROUND MOVES TO THE NEXT ARENA" : "REMATCH REPLAYS THE SAME SEED"), new Vector2(w * 0.5f, 24f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
         }
 
         private void Button(Rect r, string label, Color c, Action action)
@@ -262,6 +270,16 @@ namespace Coachbots.Viewer
                 Robot rb = _match.Robots[side];
                 string line = $"LAST MATCH: INTEGRITY {rb.Integrity * 100f:0}%  ·  ENERGY {rb.Energy:0}" + (rb.BudgetOverruns > 0 ? $"  ·  {rb.BudgetOverruns} TICKS OVER BUDGET" : "");
                 _canvas.Text(line, new Vector2(x0, top - 62f), 9f, rb.BudgetOverruns > 0 ? NeonPalette.Amber : NeonPalette.Text, TextAlign.Left, 0.2f);
+            }
+
+            DrawVersionChips(side, bot, new Vector2(r.xMax - 24f, top - 64f));
+            if (Library.ParentOf(bot) != null)
+            {
+                Rect diff = new Rect(r.xMax - 300f, r.yMin + 12f, 280f, 32f);
+                _canvas.FillRect(diff.min, diff.max, NeonPalette.WithAlpha(team, 0.05f));
+                _canvas.Rect(diff.min, diff.max, 1.3f, NeonPalette.WithAlpha(team, focused ? 0.8f : 0.4f), 0.4f);
+                _canvas.Text("VIEW CODE CHANGES  ·  F2", new Vector2(diff.center.x, diff.center.y - 5f), 10f, NeonPalette.WithAlpha(team, focused ? 1f : 0.6f), TextAlign.Center, 0.4f);
+                _coachHits.Insert(0, (diff, () => { _coachSide = side; OpenDiff(side); }));
             }
 
             // Note box.
@@ -319,6 +337,42 @@ namespace Coachbots.Viewer
                     _canvas.Text("EDIT THE NOTE AND PRESS ENTER TO TRY AGAIN", new Vector2(r.xMin + 24f, r.yMin + 16f), 8f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
                     break;
             }
+        }
+
+        /// <summary>
+        /// Every version of this bot line as clickable chips; clicking one fields that version on this side
+        /// (roll back, or forward again). The current one is highlighted.
+        /// </summary>
+        private void DrawVersionChips(int side, BotRecord current, Vector2 topRight)
+        {
+            List<BotRecord> versions = Library.VersionsOf(current.BaseName);
+            if (versions.Count < 2) return;
+            Color team = NeonPalette.Teams[side];
+            float x = topRight.x;
+            const float chipW = 46f, chipH = 20f;
+            int shown = 0;
+            for (int i = versions.Count - 1; i >= 0 && shown < 5; i--, shown++)
+            {
+                BotRecord v = versions[i];
+                bool cur = v == current;
+                Rect chip = new Rect(x - chipW, topRight.y - chipH * 0.5f, chipW, chipH);
+                _canvas.FillRect(chip.min, chip.max, NeonPalette.WithAlpha(team, cur ? 0.18f : 0.03f));
+                _canvas.Rect(chip.min, chip.max, cur ? 1.6f : 1f, NeonPalette.WithAlpha(team, cur ? 0.95f : 0.35f), cur ? 0.7f : 0.1f);
+                _canvas.Text(v.IsSample ? "V1" : $"V{v.Version}", new Vector2(chip.center.x, chip.yMin + 6f), 8f, NeonPalette.WithAlpha(team, cur ? 1f : 0.6f), TextAlign.Center, cur ? 0.6f : 0.1f);
+                BotRecord pick = v;
+                _coachHits.Insert(0, (chip, () => PickVersion(side, pick)));
+                x -= chipW + 6f;
+            }
+            _canvas.Text("VERSIONS", new Vector2(x - 4f, topRight.y - 4f), 7.5f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+        }
+
+        private void PickVersion(int side, BotRecord v)
+        {
+            int idx = Library.IndexOf(v);
+            if (idx < 0 || _slots[side].State == CoachState.Waiting) return;
+            _botPicked[side] = idx;
+            _botSel[side] = idx + 1;
+            _coachSide = side;
         }
 
         private void DrawChanges(string title, string changes, Rect r, float y, Color color)

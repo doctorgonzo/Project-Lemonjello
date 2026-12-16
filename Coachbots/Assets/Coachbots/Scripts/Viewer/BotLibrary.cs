@@ -17,6 +17,8 @@ namespace Coachbots.Viewer
         /// <summary>The sample this line of bots started from.</summary>
         public string BaseName;
         public int Version = 1;
+        /// <summary>Id of the version this one was coached from. Null for samples.</summary>
+        public string ParentId;
         public bool IsSample;
         /// <summary>Full source. Null for samples until fetched from the coach helper.</summary>
         public string Source;
@@ -39,7 +41,7 @@ namespace Coachbots.Viewer
         [Serializable]
         private sealed class BotMeta
         {
-            public string id, name, blurb, baseName, typeName, changes;
+            public string id, name, blurb, baseName, typeName, changes, parentId;
             public int version;
             public List<string> notes = new List<string>();
         }
@@ -56,6 +58,19 @@ namespace Coachbots.Viewer
 
         public int IndexOf(BotRecord b) => Bots.IndexOf(b);
 
+        public BotRecord Find(string id) => id == null ? null : Bots.Find(b => b.Id == id);
+
+        /// <summary>The version this one was coached from, or null.</summary>
+        public BotRecord ParentOf(BotRecord b) => b == null ? null : Find(b.ParentId);
+
+        /// <summary>Every version of a bot line (the sample first, then v2, v3...).</summary>
+        public List<BotRecord> VersionsOf(string baseName)
+        {
+            var list = Bots.FindAll(b => b.BaseName == baseName);
+            list.Sort((a, b) => a.IsSample != b.IsSample ? (a.IsSample ? -1 : 1) : a.Version.CompareTo(b.Version));
+            return list;
+        }
+
         /// <summary>Adds a freshly coached version and saves it. Returns the new record.</summary>
         public BotRecord AddCoached(BotRecord parent, string note, string source, string changes, byte[] dll, string typeName)
         {
@@ -67,6 +82,7 @@ namespace Coachbots.Viewer
                 Name = $"{parent.BaseName} v{version}",
                 BaseName = parent.BaseName,
                 Version = version,
+                ParentId = parent.Id,
                 Source = source,
                 Changes = changes,
                 Make = loaded.Create,
@@ -100,7 +116,7 @@ namespace Coachbots.Viewer
                 Directory.CreateDirectory(dir);
                 File.WriteAllText(Path.Combine(dir, "bot.cs"), r.Source ?? "");
                 File.WriteAllBytes(Path.Combine(dir, "bot.dll"), dll);
-                var meta = new BotMeta { id = r.Id, name = r.Name, blurb = r.Blurb, baseName = r.BaseName, version = r.Version, typeName = typeName, changes = r.Changes, notes = r.Notes };
+                var meta = new BotMeta { id = r.Id, name = r.Name, blurb = r.Blurb, baseName = r.BaseName, version = r.Version, typeName = typeName, changes = r.Changes, parentId = r.ParentId, notes = r.Notes };
                 File.WriteAllText(Path.Combine(dir, "meta.json"), JsonUtility.ToJson(meta, true));
             }
             catch (Exception e) { Debug.LogWarning($"Couldn't save bot {r.Name}: {e.Message}"); }
@@ -120,12 +136,20 @@ namespace Coachbots.Viewer
                     {
                         Id = meta.id, Name = meta.name, Blurb = meta.blurb, BaseName = meta.baseName, Version = meta.version,
                         Changes = meta.changes, Notes = meta.notes ?? new List<string>(),
+                        // Bots saved before parents were recorded: assume the previous version of the same line.
+                        ParentId = string.IsNullOrEmpty(meta.parentId) ? null : meta.parentId,
                         Source = File.ReadAllText(Path.Combine(dir, "bot.cs")), Make = lb.Create,
                     });
                 }
                 catch (Exception e) { Debug.LogWarning($"Skipped saved bot in {dir}: {e.Message}"); }
             }
             loaded.Sort((a, b) => a.BaseName != b.BaseName ? string.CompareOrdinal(a.BaseName, b.BaseName) : a.Version.CompareTo(b.Version));
+            for (int i = 0; i < loaded.Count; i++)
+            {
+                if (loaded[i].ParentId != null) continue;
+                BotRecord prev = i > 0 && loaded[i - 1].BaseName == loaded[i].BaseName ? loaded[i - 1] : null;
+                loaded[i].ParentId = prev != null ? prev.Id : "sample:" + loaded[i].BaseName;
+            }
             Bots.AddRange(loaded);
         }
     }
