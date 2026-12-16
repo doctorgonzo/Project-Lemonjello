@@ -91,7 +91,7 @@ namespace Coachbots.Sim
             }
 
             sb.AppendLine("Stats (you / enemy):");
-            sb.AppendLine($"  Main gun: fired {stats[me].Fired[0]} / {stats[foe].Fired[0]}, hits {stats[me].Hits[0]} / {stats[foe].Hits[0]}");
+            sb.AppendLine($"  Main gun(s): fired {stats[me].Fired[0]} / {stats[foe].Fired[0]}, hits {stats[me].Hits[0]} / {stats[foe].Hits[0]}");
             sb.AppendLine($"  Machine gun: fired {stats[me].Fired[1]} / {stats[foe].Fired[1]}, hits {stats[me].Hits[1]} / {stats[foe].Hits[1]}");
             sb.AppendLine($"  Ricochets off enemy armor: {stats[me].Ricochets} / {stats[foe].Ricochets}");
             sb.AppendLine($"  Health damage dealt: {stats[me].DamageDealt:0} / {stats[foe].DamageDealt:0}");
@@ -102,16 +102,19 @@ namespace Coachbots.Sim
             sb.AppendLine($"  Energy left: {rMe.Energy:0} / {rFoe.Energy:0}");
             sb.AppendLine();
 
+            sb.AppendLine($"Chassis: yours {rMe.Loadout.Name}, enemy {rFoe.Loadout.Name}.");
             sb.AppendLine("Your parts at the end (health/max, armor/max, health damage taken):");
             for (int i = 0; i < Robot.PartCount; i++)
             {
                 PartState p = rMe.Parts[i];
+                if (!p.Mounted) continue;
                 sb.AppendLine($"  {(PartId)i}: {p.Health:0}/{p.MaxHealth:0}, armor {p.Armor:0}/{p.MaxArmor:0}, took {stats[me].DamageTaken[i]:0}{(p.Destroyed ? "  DESTROYED" : "")}");
             }
             sb.AppendLine("Enemy parts at the end:");
             for (int i = 0; i < Robot.PartCount; i++)
             {
                 PartState p = rFoe.Parts[i];
+                if (!p.Mounted) continue;
                 sb.AppendLine($"  {(PartId)i}: {p.Health:0}/{p.MaxHealth:0}, armor {p.Armor:0}/{p.MaxArmor:0}{(p.Destroyed ? "  DESTROYED" : "")}");
             }
             sb.AppendLine();

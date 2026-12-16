@@ -25,7 +25,7 @@ namespace Coachbots.Api
         float Speed { get; }
         /// <summary>Absolute hull heading in degrees.</summary>
         float Heading { get; }
-        /// <summary>Absolute turret heading in degrees. Both guns fire along it.</summary>
+        /// <summary>Absolute turret heading in degrees. All guns fire along it.</summary>
         float TurretHeading { get; }
         /// <summary>Absolute direction the radar cone points, in degrees.</summary>
         float RadarHeading { get; }
@@ -38,18 +38,22 @@ namespace Coachbots.Api
 
         float Energy { get; }
 
-        /// <summary>All seven parts, indexed by (int)PartId.</summary>
+        /// <summary>Every part slot, indexed by (int)PartId. Slots your chassis doesn't mount have Mounted == false.</summary>
         IReadOnlyList<PartStatus> Parts { get; }
         PartStatus GetPart(PartId id);
         /// <summary>False once both treads are destroyed.</summary>
         bool CanMove { get; }
 
-        /// <summary>True when the main gun can fire right now (ready, intact, front hull intact, enough energy, not repairing).</summary>
+        /// <summary>True when the main gun can fire right now (mounted, ready, intact, front hull intact, enough energy, not repairing).</summary>
         bool MainGunReady { get; }
         /// <summary>Seconds until the main gun has reloaded.</summary>
         float MainGunCooldown { get; }
         bool MachineGunReady { get; }
         float MachineGunCooldown { get; }
+        /// <summary>Titan only: true when the second main gun can fire right now. Always false on other chassis.</summary>
+        bool SecondMainGunReady { get; }
+        /// <summary>Seconds until the second main gun has reloaded.</summary>
+        float SecondMainGunCooldown { get; }
 
         /// <summary>The part being repaired, or null. While repairing you can't fire and move at half speed.</summary>
         PartId? Repairing { get; }
@@ -77,7 +81,7 @@ namespace Coachbots.Api
 
     /// <summary>
     /// What your robot does. Throttle, turns and Repair keep their values until you change them.
-    /// FireMainGun and FireMachineGun reset to false after every tick.
+    /// The Fire triggers reset to false after every tick. Firing a gun your chassis doesn't mount does nothing.
     /// </summary>
     public interface IControls
     {
@@ -93,6 +97,8 @@ namespace Coachbots.Api
         bool FireMainGun { get; set; }
         /// <summary>Fire the machine gun this tick if it's ready.</summary>
         bool FireMachineGun { get; set; }
+        /// <summary>Titan only: fire the second main gun this tick if it's ready. It has its own reload and costs main-gun energy.</summary>
+        bool FireSecondMainGun { get; set; }
         /// <summary>
         /// The part to repair, or null to stop. Only damaged (not destroyed) parts can be repaired. Costs energy.
         /// While repairing, the robot can't fire and moves at half speed.

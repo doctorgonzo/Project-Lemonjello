@@ -173,7 +173,7 @@ namespace Coachbots.Viewer
             else
             {
                 // Both previews face the middle of the screen, like they're squaring off.
-                Robot preview = _previewMatch.Robots[side];
+                Robot preview = PreviewRobot(side, Library.Bots[sel - 1]);
                 DrawRobot(preview, c, preview.Heading + Mathf.Sin(Time.unscaledTime * 0.8f + side) * 6f, 3.2f, team, true);
                 DrawWrapped(Library.Bots[sel - 1].Blurb, new Vector2(r.center.x, r.yMin + 78f), r.width - 50f, 9f, NeonPalette.Text);
             }
