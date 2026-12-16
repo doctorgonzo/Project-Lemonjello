@@ -237,7 +237,8 @@ namespace Coachbots.Sim
         public float DroneEnergyDrop = 25f;
         public WeaponSpec DroneGun = new WeaponSpec
         {
-            Damage = 4f, ProjectileSpeed = 550f, FireInterval = 0.2f, ArmorWear = 0.08f, SpreadDeg = 4f, EnergyCost = 0f, MaxRange = 400f,
+            // Fire interval doubled from 0.2 s (designer 2026-12-16: "they hit too hard").
+            Damage = 4f, ProjectileSpeed = 550f, FireInterval = 0.4f, ArmorWear = 0.08f, SpreadDeg = 4f, EnergyCost = 0f, MaxRange = 400f,
         };
 
         // --- Ramming ---

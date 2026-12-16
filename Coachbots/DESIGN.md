@@ -88,7 +88,7 @@ Getting around cover is a built-in game service, so AI-written code spends its e
 
 ## Drones (decided 2026-12-16)
 - Hostile drones: small red X-frame quad-rotors with spinning rotor rings and a faint range circle.
-- They fly over cover, drift slowly toward the nearest robot (**35 u/s** *(proposed)*, holding at 200 u) and shoot any robot within **350 u** *(proposed)* with a **light gun** (4 damage every 0.2 s, wears armor slowly *(proposed)*). Robots only: drones never shoot each other.
+- They fly over cover, drift slowly toward the nearest robot (**35 u/s** *(proposed)*, holding at 200 u) and shoot any robot within **350 u** *(proposed)* with a **light gun** (4 damage every **0.4 s**, halved from 0.2 s on 2026-12-16, wears armor slowly). Robots only: drones never shoot each other.
 - **Destroyable** (40 health, no armor *(proposed)*); shot down, a drone **drops an energy pickup** (+25) where it fell and a new one appears at a random spot away from robots **20 s** later.
 - Count: **setup screen slider, 0-6** (default 0). Their shots stop at cover. Bots see them in `ISensors.Drones`.
 - Sample bots shoot the nearest drone when no enemy robot is close (or a drone is right on top of them).
