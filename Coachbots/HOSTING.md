@@ -84,7 +84,7 @@ To stop hosting, press Ctrl-C in both terminals. Your PC must stay awake while f
 
 ## Giving friends the game
 
-In Unity: **Coachbots → Build Friend Build (Windows)...**, enter `https://play.example.com`, and build. Zip the output folder and send it. Friends unzip it and run `Coachbots.exe`; Windows may show a "protected your PC" prompt for an unsigned game (**More info → Run anyway**).
+In Unity: **Coachbots → Build Friend Build (Windows)...**, enter `https://play.example.com`, and build. It makes one file to send: `Coachbots/Builds/Coachbots.zip` (about 40 MB). Friends extract it and run `Coachbots.exe` in the `Coachbots` folder inside; Windows may show a "protected your PC" prompt for an unsigned game (**More info → Run anyway**).
 
 The address is baked into the build, and friends can change it on the PLAY ONLINE screen if yours ever changes. Friends need nothing else: no Unity, no .NET, no API key. Every AI call happens on your server.
 

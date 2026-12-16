@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using Coachbots.Net;
 using Coachbots.Viewer;
@@ -28,6 +29,8 @@ namespace Coachbots.BuildTools
         private static string ProjectFolder => Directory.GetParent(Application.dataPath).FullName;
         /// <summary>Where the build goes: the Unity project's Builds folder, which .gitignore leaves out.</summary>
         public static string OutputFolder => Path.Combine(ProjectFolder, "Builds", "CoachbotsFriends");
+        /// <summary>The one file to send (designer 2026-12-16): the whole build, zipped, with a single Coachbots folder inside.</summary>
+        public static string ZipPath => Path.Combine(ProjectFolder, "Builds", BuildName + ".zip");
 
         private string _url = "";
         private string _problem = "";
@@ -49,7 +52,7 @@ namespace Coachbots.BuildTools
             bool ok = NetClient.TryHttpBase(_url, out string address);
             EditorGUILayout.LabelField(ok ? "Friends will connect to  " + address + "  (" + NetClient.WsUrl(address) + ")"
                 : string.IsNullOrWhiteSpace(_url) ? "For example https://play.example.com" : "That isn't a server address.", EditorStyles.miniLabel);
-            EditorGUILayout.LabelField("Builds into  " + OutputFolder, EditorStyles.miniLabel);
+            EditorGUILayout.LabelField("Makes one file to send:  " + ZipPath, EditorStyles.miniLabel);
             if (_problem.Length > 0) EditorGUILayout.HelpBox(_problem, MessageType.Warning);
             GUILayout.FlexibleSpace();
             using (new EditorGUILayout.HorizontalScope())
@@ -77,8 +80,9 @@ namespace Coachbots.BuildTools
             string error = Build(address, out string exe);
             if (error == null)
             {
-                EditorUtility.DisplayDialog("Friend build", "Built for " + address + ".\n\nSend friends the whole folder (zipped):\n" + OutputFolder, "Show folder");
-                EditorUtility.RevealInFinder(exe);
+                EditorUtility.DisplayDialog("Friend build", "Built for " + address + ".\n\nSend friends this one file:\n" + ZipPath
+                    + "\n\nThey extract it and run Coachbots.exe in the Coachbots folder.", "Show file");
+                EditorUtility.RevealInFinder(ZipPath);
             }
             else EditorUtility.DisplayDialog("Friend build failed", error, "OK");
         }
@@ -94,7 +98,7 @@ namespace Coachbots.BuildTools
             string error = given == null ? "Give the server address: -serverUrl https://play.example.com"
                 : !NetClient.TryHttpBase(given, out string address) ? "Not a server address: " + given
                 : Build(address, out _);
-            if (error == null) Debug.Log("Friend build: done, in " + OutputFolder);
+            if (error == null) Debug.Log("Friend build: done. Send " + ZipPath);
             else Debug.LogError("Friend build failed: " + error);
             if (Application.isBatchMode) EditorApplication.Exit(error == null ? 0 : 1);
             else if (error != null) throw new InvalidOperationException(error);
@@ -121,6 +125,8 @@ namespace Coachbots.BuildTools
                 File.WriteAllText(AssetPath, address + "\n");
                 AssetDatabase.ImportAsset(AssetPath, ImportAssetOptions.ForceUpdate);
 
+                // Start from an empty folder, so nothing from an older build ends up in the zip.
+                if (Directory.Exists(OutputFolder)) Directory.Delete(OutputFolder, true);
                 Directory.CreateDirectory(OutputFolder);
                 var options = new BuildPlayerOptions
                 {
@@ -140,6 +146,23 @@ namespace Coachbots.BuildTools
                 {
                     string dir = Path.Combine(OutputFolder, extra);
                     if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                }
+
+                // One file to send: the folder zipped, as a single "Coachbots" folder inside.
+                string staging = Path.Combine(ProjectFolder, "Builds", "zip-staging");
+                if (Directory.Exists(staging)) Directory.Delete(staging, true);
+                Directory.CreateDirectory(staging);
+                try
+                {
+                    Directory.Move(OutputFolder, Path.Combine(staging, BuildName));
+                    if (File.Exists(ZipPath)) File.Delete(ZipPath);
+                    ZipFile.CreateFromDirectory(staging, ZipPath, System.IO.Compression.CompressionLevel.Optimal, false);
+                }
+                finally
+                {
+                    string moved = Path.Combine(staging, BuildName);
+                    if (Directory.Exists(moved) && !Directory.Exists(OutputFolder)) Directory.Move(moved, OutputFolder);
+                    if (Directory.Exists(staging)) Directory.Delete(staging, true);
                 }
                 return null;
             }
