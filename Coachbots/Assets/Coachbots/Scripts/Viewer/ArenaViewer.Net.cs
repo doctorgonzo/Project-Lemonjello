@@ -17,7 +17,7 @@ namespace Coachbots.Viewer
     public sealed partial class ArenaViewer
     {
         [Header("Multiplayer")]
-        [Tooltip("The game server's WebSocket address.")]
+        [Tooltip("The game server's address when the build has none baked in and the player hasn't chosen one (see ArenaViewer.Server.cs).")]
         [SerializeField] private string serverUrl = "ws://127.0.0.1:5280/ws";
 
         private enum NetScreen { None, Title, SignIn, Lobby, Room }
@@ -35,6 +35,9 @@ namespace Coachbots.Viewer
 
         // Title: what plays behind the menu.
         private int _titleFocus;
+        /// <summary>A build has a QUIT entry on the title menu (it runs full screen); the editor has its own stop button.</summary>
+        private static bool TitleHasQuit => !Application.isEditor;
+        private static int TitleEntries => TitleHasQuit ? 3 : 2;
         private string _titleLiveRoom;      // room being watched behind the title, if any
         private string _titleLiveLabel = "";
         private float _titleNextList, _titleRetryAt, _titleWatchSince, _titleOverSince = -1f;
@@ -47,6 +50,7 @@ namespace Coachbots.Viewer
 
         private void EnterTitle()
         {
+            _serverEditOpen = false;
             StopOnline();
             CloseSignIn();
             _screen = NetScreen.Title;
@@ -106,8 +110,15 @@ namespace Coachbots.Viewer
             Keyboard k = Keyboard.current;
             if (k != null)
             {
-                if (k.upArrowKey.wasPressedThisFrame || k.downArrowKey.wasPressedThisFrame || k.tabKey.wasPressedThisFrame) _titleFocus = 1 - _titleFocus;
-                if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame) { if (_titleFocus == 0) PlayLocal(); else PlayOnline(); return; }
+                if (k.downArrowKey.wasPressedThisFrame || k.tabKey.wasPressedThisFrame) _titleFocus = (_titleFocus + 1) % TitleEntries;
+                if (k.upArrowKey.wasPressedThisFrame) _titleFocus = (_titleFocus + TitleEntries - 1) % TitleEntries;
+                if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)
+                {
+                    if (_titleFocus == 0) PlayLocal(); else if (_titleFocus == 1) PlayOnline(); else QuitGame();
+                    return;
+                }
+                // Esc on the title only moves to QUIT: leaving takes Enter (or a click) as well.
+                if (TitleHasQuit && k.escapeKey.wasPressedThisFrame) _titleFocus = 2;
                 if (k.lKey.wasPressedThisFrame) { PlayLocal(); return; }
                 if (k.oKey.wasPressedThisFrame) { PlayOnline(); return; }
             }
@@ -121,6 +132,12 @@ namespace Coachbots.Viewer
             _titleNextList = Time.unscaledTime + 5f;
             if (_mirror != null && _match == _mirror.Match) StartDemo();
             _mirror = null;
+        }
+
+        private void QuitGame()
+        {
+            StopOnline();
+            Application.Quit();
         }
 
         private void PlayLocal()
@@ -163,13 +180,15 @@ namespace Coachbots.Viewer
             }
             _netHits.Clear();
             Vector2 c = new Vector2(w * 0.5f, h * 0.5f);
-            _canvas.FillRect(c + new Vector2(-300f, -150f), c + new Vector2(300f, 190f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.75f));
-            _canvas.Rect(c + new Vector2(-300f, -150f), c + new Vector2(300f, 190f), 2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.9f), 1f);
+            float bottom = TitleHasQuit ? -230f : -150f;
+            _canvas.FillRect(c + new Vector2(-300f, bottom), c + new Vector2(300f, 190f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.75f));
+            _canvas.Rect(c + new Vector2(-300f, bottom), c + new Vector2(300f, 190f), 2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.9f), 1f);
             _canvas.Text("COACHBOTS", c + new Vector2(0f, 110f), 52f, NeonPalette.Bright, TextAlign.Center, 1.6f, 0.15f);
             _canvas.Text("COACH THE AI THAT CODES YOUR ROBOT", c + new Vector2(0f, 76f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
             NetButton(new Rect(c.x - 160f, c.y - 10f, 320f, 58f), "PLAY LOCAL", NeonPalette.Teams[0], true, PlayLocal, _titleFocus == 0);
             NetButton(new Rect(c.x - 160f, c.y - 90f, 320f, 58f), "PLAY ONLINE", NeonPalette.Teams[1], true, PlayOnline, _titleFocus == 1);
-            _canvas.Text("UP/DOWN CHOOSE  ·  ENTER  ·  L LOCAL  ·  O ONLINE", c + new Vector2(0f, -130f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            if (TitleHasQuit) NetButton(new Rect(c.x - 160f, c.y - 170f, 320f, 58f), "QUIT", NeonPalette.TextDim, true, QuitGame, _titleFocus == 2);
+            _canvas.Text("UP/DOWN CHOOSE  ·  ENTER  ·  L LOCAL  ·  O ONLINE" + (TitleHasQuit ? "  ·  ESC + ENTER QUIT" : ""), c + new Vector2(0f, bottom + 20f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
 
             string live = _titleLiveLabel.Length > 0 ? "LIVE  ·  " + _titleLiveLabel : "DEMO  ·  SAMPLE BOTS";
             _canvas.Text(live, new Vector2(w - 16f, 18f), 9f, _titleLiveLabel.Length > 0 ? NeonPalette.Energy : NeonPalette.TextDim, TextAlign.Right, 0.3f);
@@ -182,7 +201,7 @@ namespace Coachbots.Viewer
         private void Connect(string token)
         {
             StopOnline();
-            _net = new NetClient(serverUrl, token);
+            _net = new NetClient(ServerBase, token);
             _welcomed = false;
             _myUserId = null; _myName = null;
             _playClock = new PlaybackClock();
@@ -343,7 +362,7 @@ namespace Coachbots.Viewer
             _reconnectAttempt++;
             // A fresh connection that leaves the picture, the room and who we are in place.
             _net?.Dispose();
-            _net = new NetClient(serverUrl, _sessionToken);
+            _net = new NetClient(ServerBase, _sessionToken);
             _welcomed = false;
             return true;
         }
@@ -447,6 +466,7 @@ namespace Coachbots.Viewer
 
         private void UpdateNetScreen()
         {
+            if (_serverEditOpen) { UpdateServerEdit(); return; }
             switch (_screen)
             {
                 case NetScreen.Title: UpdateTitle(); break;
@@ -458,6 +478,7 @@ namespace Coachbots.Viewer
 
         private void DrawNetScreen()
         {
+            if (_serverEditOpen) { DrawGrid(); DrawServerEdit(); return; }
             switch (_screen)
             {
                 case NetScreen.Title: DrawTitle(); break;
@@ -500,52 +521,6 @@ namespace Coachbots.Viewer
                 action();
                 return;
             }
-        }
-
-        // ============================================================ saved session
-
-        /// <summary>
-        /// The session token lives in the project's Library folder in the editor and in the player's data folder in builds,
-        /// never in Assets (that is in the repo). Multiplayer Play Mode's extra players share the main editor's Library, so
-        /// each gets its own file from the -name it's launched with ("Player 2" ...) and signs in as someone different.
-        /// </summary>
-        private static string SessionFile => Application.isEditor
-            ? Path.Combine(Application.dataPath, "..", "Library", "CoachbotsSession" + EditorPlayerSuffix + ".txt")
-            : Path.Combine(Application.persistentDataPath, "session.txt");
-
-        /// <summary>"" in the main editor; "-Player2" and so on in a Multiplayer Play Mode player.</summary>
-        private static string EditorPlayerSuffix
-        {
-            get
-            {
-                string[] args = Environment.GetCommandLineArgs();
-                int i = Array.IndexOf(args, "-name");
-                if (i < 0 || i + 1 >= args.Length) return "";
-                var sb = new System.Text.StringBuilder("-");
-                foreach (char ch in args[i + 1]) if (char.IsLetterOrDigit(ch)) sb.Append(ch);
-                return sb.Length > 1 ? sb.ToString() : "";
-            }
-        }
-
-        private static (string token, string name) LoadSession()
-        {
-            try
-            {
-                if (!File.Exists(SessionFile)) return (null, null);
-                string[] lines = File.ReadAllLines(SessionFile);
-                return lines.Length >= 1 && lines[0].Length > 0 ? (lines[0], lines.Length > 1 ? lines[1] : "") : (null, null);
-            }
-            catch (Exception) { return (null, null); }
-        }
-
-        private static void SaveSession(string token, string name)
-        {
-            try
-            {
-                if (token == null) { if (File.Exists(SessionFile)) File.Delete(SessionFile); return; }
-                File.WriteAllLines(SessionFile, new[] { token, name ?? "" });
-            }
-            catch (Exception e) { Debug.LogWarning("Couldn't save the sign-in session: " + e.Message); }
         }
     }
 }

@@ -34,7 +34,7 @@ namespace Coachbots.Dev
             if (server == null) return;
             try
             {
-                RunServerChecks(check, server).GetAwaiter().GetResult();
+                RunServerChecks(check, server, oauth).GetAwaiter().GetResult();
             }
             catch (Exception e)
             {
@@ -47,7 +47,7 @@ namespace Coachbots.Dev
             }
         }
 
-        private static async Task RunServerChecks(Action<string, bool> check, ServerProcess server)
+        private static async Task RunServerChecks(Action<string, bool> check, ServerProcess server, FakeOAuth oauth)
         {
             string url = server.WsUrl;
             using var auth = new AuthClient(server.HttpBase);
@@ -63,12 +63,17 @@ namespace Coachbots.Dev
             await OrderChecks(check, url, auth);
             await CoachChecks(check, url, auth);
             await RematchChecks(check, url, auth);
+            await HostingChecks(check, server, auth, oauth);
         }
+
+        /// <summary>Every session token handed out in this run, so the hosting checks can prove none reached a log file.</summary>
+        private static readonly List<string> IssuedTokens = new List<string>();
 
         private static async Task<string> Dev(AuthClient auth, string name)
         {
             SignInResult r = await auth.DevSignIn(name);
             if (!r.Ok) throw new InvalidOperationException("dev sign-in failed: " + r.Error);
+            lock (IssuedTokens) IssuedTokens.Add(r.Token);
             return r.Token;
         }
 
@@ -92,6 +97,7 @@ namespace Coachbots.Dev
                 if (!page.Contains("Signed in as")) r.Error = (r.Error ?? "") + " (no confirmation page)";
             }
             SignInResult g = results[0], d = results[1];
+            lock (IssuedTokens) IssuedTokens.AddRange(results.Where(r => r.Ok).Select(r => r.Token));
             check($"Google sign-in completes in the browser and returns to the game (\"{g.Name}\", {g.UserId})", g.Ok && g.UserId == "google:123" && g.Name == "Grace" && g.Error == null);
             check($"Discord sign-in completes the same way (\"{d.Name}\", {d.UserId})", d.Ok && d.UserId == "discord:456" && d.Name == "Ada" && d.Error == null);
 
@@ -521,17 +527,18 @@ namespace Coachbots.Dev
             public Codec.WelcomeInfo Welcome;
 
             /// <summary>Connects without saying hello (for the "hello first" check).</summary>
-            public static async Task<TestClient> ConnectRaw(string url)
+            public static async Task<TestClient> ConnectRaw(string url, params (string name, string value)[] headers)
             {
                 var c = new TestClient();
+                foreach ((string name, string value) in headers) c._ws.Options.SetRequestHeader(name, value);
                 await c._ws.ConnectAsync(new Uri(url), CancellationToken.None);
                 c._reader = c.ReadLoop();
                 return c;
             }
 
-            public static async Task<TestClient> Connect(string url, string token)
+            public static async Task<TestClient> Connect(string url, string token, params (string name, string value)[] headers)
             {
-                TestClient c = await ConnectRaw(url);
+                TestClient c = await ConnectRaw(url, headers);
                 c.Send(Codec.Hello(token));
                 c.Welcome = Codec.ReadWelcome(Codec.Body(await c.Expect(MsgType.Welcome)));
                 return c;
@@ -675,6 +682,9 @@ namespace Coachbots.Dev
             private readonly TcpListener _listener = new TcpListener(IPAddress.Loopback, 0);
             private readonly CancellationTokenSource _cts = new CancellationTokenSource();
             public int Port { get; }
+            /// <summary>The redirect_uri the server last sent to a token endpoint (what it believes its public address is).</summary>
+            public static string LastTokenRedirect => _lastTokenRedirect;
+            private static volatile string _lastTokenRedirect = "";
             public string Base => $"http://127.0.0.1:{Port}";
 
             public FakeOAuth()
@@ -739,6 +749,7 @@ namespace Coachbots.Dev
                         case "/discord/token":
                         {
                             string who = path.Split('/')[1];
+                            _lastTokenRedirect = f.GetValueOrDefault("redirect_uri", "");
                             bool good = f.GetValueOrDefault("client_secret") == "secret-" + who && f.GetValueOrDefault("code") == "code-" + who
                                 && f.GetValueOrDefault("grant_type") == "authorization_code" && f.GetValueOrDefault("redirect_uri", "").EndsWith("/auth/callback/" + who);
                             if (good) content = "{\"access_token\":\"at-" + who + "\",\"token_type\":\"Bearer\"}";
@@ -793,7 +804,14 @@ namespace Coachbots.Dev
             public string HttpBase { get; private set; }
             public string DataDir { get; private set; }
 
-            public static ServerProcess Start(FakeOAuth oauth, string dataDir, out string why)
+            /// <summary>
+            /// The shared test server's flags. The hosting limits are raised because these checks open many connections and
+            /// rooms from one machine, and make many (fake) AI calls; the limits themselves are checked on servers of their own.
+            /// </summary>
+            public static string SharedFlags =>
+                $"--dev-auth --fake-orders --orders-per-hour {TestOrdersPerHour} {CoachFlags} --daily-cap 1000 --max-connections-per-ip 150 --rooms-per-user-hour 500";
+
+            public static ServerProcess Start(FakeOAuth oauth, string dataDir, out string why, string flags = null, string publicUrl = null)
             {
                 why = "";
                 string dll = FindServer();
@@ -804,12 +822,15 @@ namespace Coachbots.Dev
                     $"--Auth:{who}:ClientId=test-{who} --Auth:{who}:ClientSecret=secret-{who} " +
                     $"--Auth:{who}:AuthorizeUrl={oauth.Base}/{who}/authorize --Auth:{who}:TokenUrl={oauth.Base}/{who}/token --Auth:{who}:UserUrl={oauth.Base}/{who}/user";
                 var psi = new ProcessStartInfo("dotnet",
-                    $"\"{dll}\" --urls {http} --public-url {http} --data \"{dataDir}\" --dev-auth --fake-orders --orders-per-hour {TestOrdersPerHour} {CoachFlags} {Provider("google")} {Provider("discord")}")
+                    $"\"{dll}\" --urls {http} --public-url {publicUrl ?? http} --data \"{dataDir}\" {flags ?? SharedFlags} {Provider("google")} {Provider("discord")}")
                 {
                     UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true,
                 };
                 // Real provider credentials from the environment must not leak into the test server.
                 foreach (string v in new[] { "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET" }) psi.Environment.Remove(v);
+                // Nor the API key: test servers only ever run the fake order translator and the fake coach.
+                psi.Environment.Remove("ANTHROPIC_API_KEY");
+                psi.Environment.Remove("ANTHROPIC_AUTH_TOKEN");
                 var sp = new ServerProcess { _p = Process.Start(psi), WsUrl = $"ws://127.0.0.1:{port}/ws", HttpBase = http, DataDir = dataDir };
                 sp._p.OutputDataReceived += (_, __) => { };
                 sp._p.ErrorDataReceived += (_, __) => { };

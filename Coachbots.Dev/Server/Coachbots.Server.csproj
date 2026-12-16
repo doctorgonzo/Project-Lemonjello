@@ -11,6 +11,10 @@
     <AssemblyName>Coachbots.Server</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The data folder holds players' saved bots (bot.cs files) and logs: never part of the server's own build. -->
+    <Compile Remove="data\**" />
+    <Content Remove="data\**" />
+    <None Remove="data\**" />
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Sim\**\*.cs" />
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Bots\**\*.cs" />
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Net\**\*.cs" />

@@ -54,11 +54,12 @@ namespace Coachbots.Viewer
                 if (_myRobot < 0) return;
                 side = _myRobot; // online you order only your own robot
             }
+            // Offline orders go through the coach helper (warmed up here while the coach types); without it, say so and stop.
+            if (!Online && !Link.EnsureRunning()) { Flash((Link.Problem ?? "COACH HELPER NOT RUNNING").ToUpperInvariant(), 5f); return; }
             _orderOpen = true;
             _orderSide = side;
             _orderText.Length = 0;
-            if (Online) { if (slowMo) StartOnlineSlowMo(); }
-            else Link.EnsureRunning(); // warm the helper up while the coach types
+            if (Online && slowMo) StartOnlineSlowMo();
         }
 
         private void CloseOrderLine()

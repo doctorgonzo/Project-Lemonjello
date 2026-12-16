@@ -96,8 +96,11 @@ namespace Coachbots.Server
         private DateTime _phaseEnds;
         private string[] _aiBots = new string[MaxSeats];
         private string[] _roundBots, _prevRoundBots;
-        private Match _lastRoundMatch;
-        private string _lastArenaName = "";
+        // The last round from each seat's point of view, for coaching in the break. Kept as text rather than the match
+        // itself, so nothing holds on to the match's bots once it is over and their assemblies can be unloaded.
+        private string[] _lastSummaries;
+        // The library bot assemblies loaded for the running match; unloaded when it ends.
+        private BotLoads _botLoads;
         // For people who join or come back between rounds or after the series: the last round's code reveal (null when
         // nothing changed) and its orders.
         private RoundRevealInfo _lastReveal;
@@ -401,7 +404,7 @@ namespace Coachbots.Server
         private void ClearSeries()
         {
             _phase = SeriesPhase.None; _round = 0; _seriesBestOf = _config.BestOf; _wins = Array.Empty<int>(); _roundWinners.Clear(); _seriesWinner = -1;
-            _roundBots = null; _prevRoundBots = null; _lastRoundMatch = null; _lastReveal = null; _lastOrders = null;
+            _roundBots = null; _prevRoundBots = null; _lastSummaries = null; _lastReveal = null; _lastOrders = null;
         }
 
         /// <summary>Under the lock: builds this round's match from the seats and starts it running.</summary>
@@ -420,12 +423,15 @@ namespace Coachbots.Server
                 if (used[i].Coach != CoachPhase.Rewriting) used[i].ResetCoach();
             }
             MatchSettings settings = MatchSetup.FromRoom(_config, bots, _rng);
-            try { _match = MatchSetup.Build(settings, names, _lobby.Library.CreateBot); }
+            var loads = new BotLoads();
+            try { _match = MatchSetup.Build(settings, names, id => _lobby.Library.CreateBot(id, loads)); }
             catch (Exception e)
             {
+                loads.Unload();
                 _log.LogError(e, "Room {Id} couldn't build its match", Id);
                 return "a bot couldn't be loaded";
             }
+            _botLoads = loads;
             _start = new MatchStartInfo
             {
                 RoomId = Id, Settings = settings, Names = names, Owners = owners,
@@ -455,6 +461,7 @@ namespace Coachbots.Server
         private async Task RunLoop()
         {
             Match m = _match;
+            BotLoads loads = _botLoads;
             float speed = _start.Settings.Speed;
             int sentEvents = m.Events.Count;
             double dt = m.Config.Dt;
@@ -509,8 +516,14 @@ namespace Coachbots.Server
                 _lastWinner = r?.Winner ?? -1;
                 _lastReason = error ?? r?.Reason ?? "";
                 _lastWinnerName = r == null || r.Winner < 0 ? "" : m.Teams ? (r.Winner == 0 ? "CYAN TEAM" : "MAGENTA TEAM") : _start.Names[r.Winner];
-                _lastRoundMatch = m;
-                _lastArenaName = ArenaLayouts.All[_start.Settings.Arena].Name;
+                string arenaName = ArenaLayouts.All[_start.Settings.Arena].Name;
+                _lastSummaries = new string[m.Robots.Count];
+                for (int i = 0; i < _lastSummaries.Length; i++)
+                {
+                    if (_start.Owners[i] == null) continue; // only players coach
+                    try { _lastSummaries[i] = MatchSummary.Build(m, i, arenaName); }
+                    catch (Exception e) { _log.LogWarning(e, "Room {Id}: no match summary for robot {Robot}", Id, i); }
+                }
 
                 // The series: count the round, reveal the code changes that fought in it.
                 int side = r?.Winner ?? -1;
@@ -527,7 +540,7 @@ namespace Coachbots.Server
                 }
                 int majority = _seriesBestOf / 2 + 1;
                 bool over = error != null || _wins.Any(w => w >= majority) || _round >= _seriesBestOf;
-                _match = null; _start = null;
+                _match = null; _start = null; _botLoads = null;
                 close = _members.Count == 0;
                 if (over || close)
                 {
@@ -554,6 +567,8 @@ namespace Coachbots.Server
                 }
                 if (close) { _closed = true; _seriesId++; } else Changed();
             }
+            // The match is over and no longer referenced from here: its library bots can leave memory.
+            loads?.Unload();
             if (close) _lobby.Close(this);
         }
 
@@ -715,6 +730,9 @@ namespace Coachbots.Server
 
         private void Free(int robot) { lock (_lock) _orderBusy[robot] = false; }
 
+        /// <summary>A player for the log: name and account id.</summary>
+        private string WhoIs(string uid) { lock (_lock) return $"{NameOf(uid)} ({uid})"; }
+
         /// <summary>On the match thread: cooldown and limit checks, then the translator call (off the thread).</summary>
         private void BeginOrder(Match m, string uid, int robot, string words)
         {
@@ -727,18 +745,29 @@ namespace Coachbots.Server
                 return;
             }
             if (wait > 0f) { Free(robot); Reply(uid, new OrderReplyInfo { Robot = robot, Words = words, Cooldown = wait, Error = $"next order in {wait:0.0} s" }); return; }
+            // The server's daily AI budget comes before the player's own hourly count, so a refusal here doesn't use one up.
+            string who = WhoIs(uid);
+            if (!_lobby.Spend.TryBegin(SpendTracker.Order, who, out decimal held))
+            {
+                Free(robot);
+                Reply(uid, new OrderReplyInfo { Robot = robot, Words = words, Error = SpendTracker.UsedUp });
+                return;
+            }
             if (!_lobby.Limiter.TryTake(uid, out _, out int minutes))
             {
+                _lobby.Spend.Cancel(held);
                 Free(robot);
                 Reply(uid, new OrderReplyInfo { Robot = robot, Words = words, Error = $"out of orders this hour, back in {minutes} min" });
                 return;
             }
+            _log.LogInformation("Room {Id}: {User} orders \"{Words}\"", Id, who, HostInfo.Clip(words));
             Robot r = m.Robots[robot];
             string line = OrderKeys.RobotLine(r), situation = OrderKeys.Situation(m, robot);
             CoachOrders current = r.Orders;
             _ = Task.Run(async () =>
             {
                 OrderOutcome o;
+                var clock = Stopwatch.StartNew();
                 try
                 {
                     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -749,6 +778,8 @@ namespace Coachbots.Server
                     _log.LogWarning(e, "Order translation failed in room {Id}", Id);
                     o = new OrderOutcome { Ok = false, Error = "the order couldn't be translated" };
                 }
+                _lobby.Spend.Finish(SpendTracker.Order, held, o.Model, o.InputTokens, o.OutputTokens, o.CacheReadTokens, o.CacheWriteTokens,
+                    who, Id, clock.ElapsedMilliseconds, o.Ok);
                 if (!o.Ok)
                 {
                     Free(robot);
@@ -838,7 +869,8 @@ namespace Coachbots.Server
             int seat, job;
             CoachRequest req;
             LibraryBot parent;
-            string parentSample, baseName;
+            string parentSample, baseName, who;
+            decimal held;
             CancellationTokenSource cts;
             lock (_lock)
             {
@@ -858,13 +890,20 @@ namespace Coachbots.Server
                 if (parent == null && MatchSetup.MakeSample(parentSample) == null) return "this seat has no bot to coach";
                 string code = parent != null ? _lobby.Library.Code(parent) : BotSources.Sample(parentSample);
                 baseName = parent != null ? parent.BaseName : parentSample;
-                if (!_lobby.Rewrites.TryTake(uid, out _, out int minutes)) return $"out of rewrites this hour, back in {minutes} min";
+                // The server's daily AI budget comes before the player's own hourly count, so a refusal here doesn't use one up.
+                who = WhoIs(uid);
+                if (!_lobby.Spend.TryBegin(SpendTracker.Rewrite, who, out held)) return SpendTracker.UsedUp;
+                if (!_lobby.Rewrites.TryTake(uid, out _, out int minutes))
+                {
+                    _lobby.Spend.Cancel(held);
+                    return $"out of rewrites this hour, back in {minutes} min";
+                }
 
                 req = new CoachRequest
                 {
                     BotName = parent != null ? parent.Name : parentSample, Code = code, CoachNote = note,
                     PreviousNotes = parent != null ? parent.Notes.ToList() : new List<string>(),
-                    MatchSummary = _lastRoundMatch != null && seat < _lastRoundMatch.Robots.Count ? MatchSummary.Build(_lastRoundMatch, seat, _lastArenaName) : "",
+                    MatchSummary = _lastSummaries != null && seat < _lastSummaries.Length ? _lastSummaries[seat] ?? "" : "",
                     Model = OnlineCoaching.Model, Effort = OnlineCoaching.Effort,
                 };
                 cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
@@ -874,13 +913,14 @@ namespace Coachbots.Server
                 s.CoachStarted = DateTime.UtcNow; s.CoachSeconds = 0f; s.CoachCts = cts;
                 SendTo(uid, Codec.CoachStatus(CoachStatusOf(s, uid)));
                 Changed();
-                _log.LogInformation("Room {Id}: {User} coaches {Bot}", Id, NameOf(uid), req.BotName);
+                _log.LogInformation("Room {Id}: {User} coaches {Bot}: \"{Note}\"", Id, who, req.BotName, HostInfo.Clip(note));
             }
-            _ = Task.Run(() => RunRewrite(uid, seat, job, req, parent, parentSample, baseName, cts));
+            _ = Task.Run(() => RunRewrite(uid, seat, job, req, parent, parentSample, baseName, cts, who, held));
             return null;
         }
 
-        private async Task RunRewrite(string uid, int seat, int job, CoachRequest req, LibraryBot parent, string parentSample, string baseName, CancellationTokenSource cts)
+        private async Task RunRewrite(string uid, int seat, int job, CoachRequest req, LibraryBot parent, string parentSample, string baseName, CancellationTokenSource cts,
+            string who, decimal held)
         {
             var clock = Stopwatch.StartNew();
             CoachResult res;
@@ -902,6 +942,8 @@ namespace Coachbots.Server
                 _log.LogWarning(e, "Rewrite failed in room {Id}", Id);
                 res = new CoachResult { Error = "the rewrite failed on the server" };
             }
+            _lobby.Spend.Finish(SpendTracker.Rewrite, held, req.Model, res.InputTokens, res.OutputTokens, res.CacheReadTokens, res.CacheWriteTokens,
+                who, Id, clock.ElapsedMilliseconds, res.Success);
 
             LibraryBot saved = null;
             string error = null;

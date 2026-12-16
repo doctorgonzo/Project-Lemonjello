@@ -87,9 +87,15 @@ namespace Coachbots.Sim
         public IBot Create() => new GuardedBot((IBot)Activator.CreateInstance(_botType), this);
 
         /// <summary>Loads a sandbox-compiled bot assembly. Throws if it isn't one.</summary>
-        public static LoadedBot Load(byte[] assemblyBytes, string botTypeName)
+        public static LoadedBot Load(byte[] assemblyBytes, string botTypeName) => FromAssembly(Assembly.Load(assemblyBytes), botTypeName);
+
+        /// <summary>
+        /// Wraps a sandbox-compiled bot assembly the caller loaded itself (the game server loads each match's bots into a
+        /// context it can unload afterwards). Throws if it isn't one.
+        /// </summary>
+        public static LoadedBot FromAssembly(Assembly asm, string botTypeName)
         {
-            Assembly asm = Assembly.Load(assemblyBytes);
+            if (asm == null) throw new ArgumentNullException(nameof(asm));
             Type botType = asm.GetType(botTypeName, true);
             if (!typeof(IBot).IsAssignableFrom(botType)) throw new InvalidOperationException($"{botTypeName} is not an IBot.");
             Type budget = asm.GetType(BudgetTypeName, true);

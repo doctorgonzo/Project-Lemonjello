@@ -36,10 +36,17 @@ namespace Coachbots.Server
         public float BreakSeconds { get; }
         public float LateSeconds { get; }
 
+        /// <summary>Today's AI spending and the daily cap for all players together (phase 8).</summary>
+        public SpendTracker Spend { get; }
+        /// <summary>Rooms open at once, and rooms one player may create per hour (my calls: 50 and 20).</summary>
+        public int MaxRooms { get; set; } = 50;
+        public OrderLimiter RoomsMade { get; set; } = new OrderLimiter(20);
+        public const string NoMoreRooms = "the server has no space for another room right now: join one from the list, or try again in a few minutes";
+
         public Lobby(ILogger log, bool testMode, IOrderService orders, OrderLimiter limiter, ICoachService coach, BotLibrary library,
-            OrderLimiter rewrites, float breakSeconds, float lateSeconds)
+            OrderLimiter rewrites, float breakSeconds, float lateSeconds, SpendTracker spend)
         {
-            _log = log; TestMode = testMode; Orders = orders; Limiter = limiter;
+            _log = log; TestMode = testMode; Orders = orders; Limiter = limiter; Spend = spend;
             Coach = coach; Library = library; Rewrites = rewrites; BreakSeconds = breakSeconds; LateSeconds = lateSeconds;
         }
 
@@ -114,8 +121,22 @@ namespace Coachbots.Server
             if (owner.User == null) return "sign in to create a room";
             string bad = MatchSetup.Validate(config, TestMode);
             if (bad != null) return bad;
-            Leave(owner);
             Room room;
+            lock (_rng)
+            {
+                // The room the creator is leaving frees a place only if it would close; plainest is to count it as open.
+                if (_rooms.Count >= MaxRooms)
+                {
+                    _log.LogInformation("Room refused for {User}: {Count} rooms are open (the limit)", owner.User.Name, _rooms.Count);
+                    return NoMoreRooms;
+                }
+                if (!RoomsMade.TryTake(owner.User.Id, out _, out int minutes))
+                {
+                    _log.LogInformation("Room refused for {User}: {PerHour} rooms created this hour (the limit)", owner.User.Name, RoomsMade.PerHour);
+                    return $"you've created a lot of rooms this hour, try again in {minutes} min";
+                }
+            }
+            Leave(owner);
             lock (_rng)
             {
                 string id;

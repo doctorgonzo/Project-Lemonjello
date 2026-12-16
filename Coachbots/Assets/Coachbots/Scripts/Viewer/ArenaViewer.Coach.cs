@@ -246,6 +246,8 @@ namespace Coachbots.Viewer
             Button(rematch, anyWaiting ? RematchLabel.Split('·')[0].Trim() + " (AI STILL WORKING)" : RematchLabel, NeonPalette.Bright, Rematch);
             DrawSeriesCoachBanner(w);
             Button(back, "BACK TO MATCH  ·  ESC", NeonPalette.TextDim, CloseCoach);
+            if (_link != null && !_link.Running && _link.Problem != null)
+                _canvas.Text(_link.Problem.ToUpperInvariant(), new Vector2(w * 0.5f, 42f), 9f, NeonPalette.Amber, TextAlign.Center, 0.4f);
             _canvas.Text("TAB SWITCH ROBOT  ·  TYPE A NOTE  ·  ENTER SEND TO AI  ·  SHIFT+ENTER NEW LINE  ·  " + (InSeries ? "NEXT ROUND MOVES TO THE NEXT ARENA" : "REMATCH REPLAYS THE SAME SEED"), new Vector2(w * 0.5f, 24f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
         }
 

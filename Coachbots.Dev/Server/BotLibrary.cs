@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -44,10 +45,67 @@ namespace Coachbots.Server
     }
 
     /// <summary>
+    /// The library bot assemblies loaded for one match (multiplayer phase 8). Each copy goes into its own collectible
+    /// AssemblyLoadContext; the bot's reference to Coachbots.Api falls through to the server's own copy, and the injected
+    /// budget class is inside the bot assembly. <see cref="Unload"/> after the match lets the runtime free them once the
+    /// match itself is no longer referenced. Counters (for /admin/status and the checks) are for the whole server.
+    /// </summary>
+    public sealed class BotLoads
+    {
+        private static readonly object CountLock = new object();
+        private static readonly List<WeakReference> Contexts = new List<WeakReference>();
+        private static long _loaded;
+
+        private readonly List<AssemblyLoadContext> _mine = new List<AssemblyLoadContext>();
+        private bool _unloaded;
+
+        /// <summary>Bot assemblies loaded since the server started.</summary>
+        public static long LoadedEver { get { lock (CountLock) return _loaded; } }
+
+        /// <summary>Bot assemblies still in memory. <paramref name="collect"/> runs the garbage collector first, so only those really in use are counted.</summary>
+        public static int Alive(bool collect)
+        {
+            if (collect)
+                for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+            lock (CountLock)
+            {
+                Contexts.RemoveAll(w => !w.IsAlive);
+                return Contexts.Count;
+            }
+        }
+
+        public IBot Create(byte[] assembly, string botTypeName)
+        {
+            var context = new AssemblyLoadContext("bot", isCollectible: true);
+            lock (_mine)
+            {
+                if (_unloaded) throw new InvalidOperationException("this match's bots were already unloaded");
+                _mine.Add(context);
+            }
+            lock (CountLock) { _loaded++; Contexts.Add(new WeakReference(context)); }
+            using var bytes = new MemoryStream(assembly, false);
+            return LoadedBot.FromAssembly(context.LoadFromStream(bytes), botTypeName).Create();
+        }
+
+        /// <summary>The match is over: every copy loaded for it may go.</summary>
+        public void Unload()
+        {
+            lock (_mine)
+            {
+                _unloaded = true;
+                foreach (AssemblyLoadContext c in _mine)
+                    try { c.Unload(); } catch (InvalidOperationException) { }
+                _mine.Clear();
+            }
+        }
+    }
+
+    /// <summary>
     /// Players' online bot libraries (multiplayer phase 5), kept in the server's data folder: bots/&lt;user&gt;/&lt;bot id&gt;/
     /// with bot.cs (the source), bot.dll (the sandbox-compiled assembly, rebuilt from bot.cs if missing) and meta.json.
-    /// Library bots travel in rooms and matches as "lib:" + id. Each match loads a fresh copy of the assembly (the budget
-    /// class in it is static, so rooms running at once must not share one); loaded assemblies are never unloaded.
+    /// Library bots travel in rooms and matches as "lib:" + id. Each robot of each match gets a fresh copy of the assembly
+    /// (the budget class in it is static, so rooms running at once must not share one), loaded through <see cref="BotLoads"/>
+    /// and unloaded when the match is over.
     /// </summary>
     public sealed class BotLibrary
     {
@@ -176,11 +234,14 @@ namespace Coachbots.Server
             return asm;
         }
 
-        /// <summary>A fresh robot brain for a library bot: its own loaded copy of the assembly, under the operation budget.</summary>
-        public IBot CreateBot(string id)
+        /// <summary>
+        /// A fresh robot brain for a library bot: its own loaded copy of the assembly, under the operation budget. The copy
+        /// lives in <paramref name="loads"/>, which the match's room unloads when the match is over.
+        /// </summary>
+        public IBot CreateBot(string id, BotLoads loads)
         {
             LibraryBot b = Find(id) ?? throw new InvalidOperationException($"no library bot '{id}'");
-            return LoadedBot.Load(AssemblyOf(b), b.BotTypeName).Create();
+            return loads.Create(AssemblyOf(b), b.BotTypeName);
         }
 
         /// <summary>The chassis a bot's source declares.</summary>

@@ -17,6 +17,9 @@ namespace Coachbots.Server
         public CoachOrders Orders;
         public string Reply = "";
         public int Milliseconds;
+        /// <summary>What the call used, for the server's daily AI budget (SpendTracker).</summary>
+        public string Model = AiPricing.FallbackModel;
+        public long InputTokens, OutputTokens, CacheReadTokens, CacheWriteTokens;
     }
 
     /// <summary>Turns a player's words into live orders for their robot.</summary>
@@ -47,7 +50,11 @@ namespace Coachbots.Server
                 },
             };
             OrderResult r = await _translator.TranslateAsync(req, ct);
-            var o = new OrderOutcome { Ok = r.Success, Error = r.Error ?? "", Reply = r.Reply ?? "", Milliseconds = (int)r.Milliseconds };
+            var o = new OrderOutcome
+            {
+                Ok = r.Success, Error = r.Error ?? "", Reply = r.Reply ?? "", Milliseconds = (int)r.Milliseconds, Model = r.Model ?? req.Model,
+                InputTokens = r.InputTokens, OutputTokens = r.OutputTokens, CacheReadTokens = r.CacheReadTokens, CacheWriteTokens = r.CacheWriteTokens,
+            };
             if (r.Success)
             {
                 OrderSet s = r.Orders;
@@ -60,23 +67,35 @@ namespace Coachbots.Server
     /// <summary>
     /// A stand-in for tests (--fake-orders, only with --dev-auth): reads a few keywords instead of calling Claude, so the
     /// checks never spend money. "aggressive", "cautious", "balanced", "left", "right", "cover", "open", "chase",
-    /// "ignore"; "fail" fails; "slow" takes 1.5 s.
+    /// "ignore"; "fail" fails; "slow" takes 1.5 s. Every call reports the same made-up token use (worth $0.005 at Sonnet
+    /// prices), failed ones too, so the daily budget can be checked without spending anything.
     /// </summary>
     public sealed class FakeOrders : IOrderService
     {
+        public const long FakeInputTokens = 1000, FakeOutputTokens = 300;
+
         public async Task<OrderOutcome> Translate(string robot, string words, CoachOrders current, string situation, CancellationToken ct)
         {
             var sw = Stopwatch.StartNew();
             string w = (words ?? "").ToLowerInvariant();
             await Task.Delay(w.Contains("slow") ? 1500 : 60, ct);
-            if (w.Contains("fail")) return new OrderOutcome { Ok = false, Error = "fake translator failed on purpose", Milliseconds = (int)sw.ElapsedMilliseconds };
+            if (w.Contains("fail"))
+                return new OrderOutcome
+                {
+                    Ok = false, Error = "fake translator failed on purpose", Milliseconds = (int)sw.ElapsedMilliseconds,
+                    InputTokens = FakeInputTokens, OutputTokens = FakeOutputTokens,
+                };
             current ??= CoachOrders.None;
             string stance = w.Contains("aggressive") ? "aggressive" : w.Contains("cautious") ? "cautious" : w.Contains("balanced") ? "balanced" : OrderKeys.Stance(current.Stance);
             string flank = w.Contains("left") ? "left" : w.Contains("right") ? "right" : OrderKeys.Flank(current.Flank);
             string cover = w.Contains("cover") ? "hug_cover" : w.Contains("open") ? "fight_in_open" : OrderKeys.Cover(current.Cover);
             string pickups = w.Contains("chase") ? "chase" : w.Contains("ignore") ? "ignore" : OrderKeys.Pickups(current.Pickups);
             CoachOrders o = OrderKeys.Make(stance, current.PreferredRange, flank, cover, current.RetreatBelow, OrderKeys.Part(current.TargetPart), pickups, words);
-            return new OrderOutcome { Ok = true, Orders = o, Reply = "Copy, " + o, Milliseconds = (int)sw.ElapsedMilliseconds };
+            return new OrderOutcome
+            {
+                Ok = true, Orders = o, Reply = "Copy, " + o, Milliseconds = (int)sw.ElapsedMilliseconds,
+                InputTokens = FakeInputTokens, OutputTokens = FakeOutputTokens,
+            };
         }
     }
 

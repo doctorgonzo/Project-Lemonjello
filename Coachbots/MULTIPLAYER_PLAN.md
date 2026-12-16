@@ -161,7 +161,7 @@ Each phase ends in something you can test. Sim-side checks run in SimRunner as n
 | 5 | **Code coaching online** ✅ (2026-12-16, awaiting your Unity test) | Server-side BotAuthor, compiler, sandbox and per-player library; coaching break per D5; diffs per D6; spend limits per D10; the best-of series (pulled forward from phase 6) | A player's note rewrites only their bot, and the new version fights next round |
 | 6 | **Rematch, resilience** ✅ (2026-12-16, awaiting your Unity test) | REMATCH vote (decided 2026-12-16), rematches, reconnect per D11, spectators per D9 | A best-of-3 survives one client dropping and rejoining |
 | ~~7~~ | ~~**Web build**~~ (dropped 2026-12-16) | See §5: browser WebSocket bridge, Web Speech voice, web-safe code paths | The game runs in Chrome against the server |
-| 8 | **Hosting** | Deploy the server (TLS/`wss`), static hosting for the web build, logging, spend caps and alerts | Friends can play from their own machines |
+| 8 | **Hosting** ✅ (2026-12-16, built; tunnel setup and Unity test are yours) | Deploy the server (TLS/`wss`), static hosting for the web build, logging, spend caps and alerts | Friends can play from their own machines |
 
 **Size, roughly:**
 - Phases 1, 3 and 4 are medium.
@@ -315,6 +315,31 @@ Each phase ends in something you can test. Sim-side checks run in SimRunner as n
 - **Known gaps:**
   - If a rematch fails to start (a bot won't load), non-voters have already been moved to watching.
   - Someone joining in the instant a match ends can miss that round's order reveal.
+
+## Phase 8 notes (built 2026-12-16)
+
+- **Your answers:** a Cloudflare named tunnel to your PC; anyone with Google or Discord can play; a $5 daily cap on AI spending for all players together; a friend build with the address baked in and changeable in the game. The setup guide is `HOSTING.md`.
+- **Spend cap:** every Claude call's cost is added up from its token counts and kept per day in `data/spend.json`. At the cap, orders and rewrites are refused ("the server's AI budget for today is used up, back tomorrow") without using the player's hourly count. Warnings are logged at 50%, 80% and 100%. Change it with `--daily-cap`.
+- **Status page:** `http://localhost:5280/admin/status` on the hosting PC only (never through the tunnel): spend, cap, rooms, connections, loaded bots.
+- **Limits (🔧, flags):** 200 connections in total, 8 per network address, 50 rooms, 20 rooms created per player per hour.
+- **Bot memory:** each match's library bots load into their own context and are freed when the match ends.
+- **Logs:** daily files in `data/logs/`. Player words are clipped to 80 characters; no tokens or keys.
+- **Start script:** `Coachbots.Dev/Server/run-public.ps1 -PublicUrl https://...` runs the server with real sign-in only.
+- **Game:**
+  - `https` addresses connect over `wss`.
+  - The sign-in and room list screens show the server address with CHANGE SERVER and RESET TO DEFAULT.
+  - "CAN'T REACH <ADDRESS>" shows with TRY AGAIN when the server is down.
+  - Sign-ins are kept per server.
+- **Friend build:** Coachbots → Build Friend Build (Windows)... builds to `Coachbots/Builds/CoachbotsFriends/`. Single-player coaching is off there ("COACHING OFFLINE NEEDS THE DEVELOPER SETUP · PLAY ONLINE TO COACH"), and the title menu gets QUIT.
+- **Checks:** 33 new ones (spend and cap, restart keeps the day's spend, status page hidden from the tunnel, public sign-in addresses, limits, bot unloading, logs). Full suite: 307 pass.
+- **My calls, flagged (🔧):**
+  - The day rolls over at the server PC's local midnight.
+  - Bare IP addresses and localhost connect without encryption; domain names use it.
+  - The room list stops at CAN'T REACH after a first failed connect; a later drop still reconnects by itself.
+- **Not done or not verified:**
+  - `run-public.ps1` and the friend build have not been run end to end.
+  - The limits per network address don't cover the sign-in pages.
+  - An order still being translated when its match ends can delay freeing that match's bots until the next round.
 
 ## 5. Can it run in a browser?
 

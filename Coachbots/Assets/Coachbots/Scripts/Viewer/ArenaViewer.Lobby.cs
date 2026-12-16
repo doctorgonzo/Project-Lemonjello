@@ -40,6 +40,7 @@ namespace Coachbots.Viewer
 
         private void PlayOnline()
         {
+            _serverEditOpen = false;
             (string token, string name) = LoadSession();
             if (token != null) GoLobby(token);
             else OpenSignIn("");
@@ -54,7 +55,7 @@ namespace Coachbots.Viewer
             _screen = NetScreen.SignIn;
             _match = null; _mirror = null; _room = null;
             _cfg = new ArenaConfig();
-            _auth = new AuthClient(AuthClient.HttpBase(serverUrl));
+            _auth = new AuthClient(ServerBase);
             _providersTask = _auth.GetProviders();
             _signInMsg = message ?? "";
             if (_devName.Length == 0) _devName.Append(LoadSession().name ?? "");
@@ -113,7 +114,9 @@ namespace Coachbots.Viewer
                     else EnterTitle();
                     return;
                 }
-                if ((k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame) && DevSignInOffered) DevSignIn();
+                bool enter = k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame;
+                if (enter && DevSignInOffered) DevSignIn();
+                else if (enter && _providersTask != null && _providersTask.IsCompleted && _providersTask.Status != TaskStatus.RanToCompletion) { OpenSignIn(""); return; }
             }
             ClickNetHits();
         }
@@ -121,6 +124,7 @@ namespace Coachbots.Viewer
         /// <summary>Typing on the sign-in screen goes into the test name box.</summary>
         private bool NetTextInput(char ch)
         {
+            if (ServerEditTextInput(ch)) return true;
             if (OnlineCoachTextInput(ch)) return true;
             if (_screen != NetScreen.SignIn) return false;
             if (!DevSignInOffered || _signInTask != null) return true;
@@ -143,8 +147,10 @@ namespace Coachbots.Viewer
                 _canvas.Text("ASKING THE SERVER HOW TO SIGN IN", new Vector2(cx, y), 12f, NeonPalette.Text, TextAlign.Center, 0.4f);
             else if (_providersTask.Status != TaskStatus.RanToCompletion)
             {
-                _canvas.Text("CAN'T REACH THE SERVER AT " + AuthClient.HttpBase(serverUrl).ToUpperInvariant(), new Vector2(cx, y + 20f), 12f, NeonPalette.Amber, TextAlign.Center, 0.4f);
-                NetButton(new Rect(cx - 120f, y - 60f, 240f, 50f), "TRY AGAIN", NeonPalette.Bright, true, () => OpenSignIn(""));
+                _canvas.Text("CAN'T REACH " + ServerLabel, new Vector2(cx, y + 20f), 14f, NeonPalette.Amber, TextAlign.Center, 0.6f);
+                _canvas.Text("CHECK THE ADDRESS WITH YOUR HOST, OR THE SERVER MAY BE OFF RIGHT NOW", new Vector2(cx, y - 6f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+                NetButton(new Rect(cx - 250f, y - 80f, 240f, 50f), "TRY AGAIN", NeonPalette.Bright, true, () => OpenSignIn(""), true);
+                NetButton(new Rect(cx + 10f, y - 80f, 240f, 50f), "CHANGE SERVER", NeonPalette.Amber, true, OpenServerEdit);
             }
             else
             {
@@ -178,6 +184,7 @@ namespace Coachbots.Viewer
                     _canvas.Text("FINISH SIGNING IN IN YOUR BROWSER  ·  ESC CANCEL", new Vector2(cx, y - 20f), 11f, NeonPalette.Energy, TextAlign.Center, 0.4f);
             }
             if (_signInMsg.Length > 0) _canvas.Text(_signInMsg, new Vector2(cx, 200f), 11f, NeonPalette.Amber, TextAlign.Center, 0.4f);
+            DrawServerBar(40f, _signInTask == null);
             _canvas.Text("ESC BACK", new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
         }
 
@@ -194,7 +201,14 @@ namespace Coachbots.Viewer
             _expectRoom = false;
             Connect(token);
             _everWelcomed = false;
+            _lobbyUnreachable = false;
         }
+
+        /// <summary>
+        /// The first connection to this server failed: the room list says CAN'T REACH with TRY AGAIN and CHANGE SERVER and
+        /// stops there (designer 2026-12-16). A connection that worked and then dropped reconnects by itself instead.
+        /// </summary>
+        private bool _lobbyUnreachable;
 
         private void SignOut()
         {
@@ -203,7 +217,7 @@ namespace Coachbots.Viewer
             _sessionToken = null;
             if (token != null)
             {
-                var a = new AuthClient(AuthClient.HttpBase(serverUrl));
+                var a = new AuthClient(ServerBase);
                 _ = a.SignOut(token).ContinueWith(_ => a.Dispose());
             }
             EnterTitle();
@@ -213,10 +227,18 @@ namespace Coachbots.Viewer
         {
             PumpNet();
             if (_screen != NetScreen.Lobby) return;
+            Keyboard k = Keyboard.current;
+            if (!_everWelcomed && !_reconnecting && (_net == null || _net.Closed)) _lobbyUnreachable = true;
+            if (_lobbyUnreachable)
+            {
+                if (k != null && k.escapeKey.wasPressedThisFrame) { EnterTitle(); return; }
+                if (k != null && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)) { GoLobby(_sessionToken); return; }
+                ClickNetHits();
+                return;
+            }
             KeepConnected(); // ArenaViewer.Net.cs
             if (_screen != NetScreen.Lobby) return;
             if (_welcomed && Time.unscaledTime > _lobbyNextList) { _net.Send(Codec.ListRooms()); _lobbyNextList = Time.unscaledTime + 2f; }
-            Keyboard k = Keyboard.current;
             if (k != null && k.escapeKey.wasPressedThisFrame) { EnterTitle(); return; }
             ClickNetHits();
         }
@@ -250,6 +272,18 @@ namespace Coachbots.Viewer
             float w = _cfg.ArenaWidth;
             float cx = w * 0.5f;
             _canvas.Text("ONLINE ROOMS", new Vector2(cx, 820f), 30f, NeonPalette.Bright, TextAlign.Center, 1.2f);
+            if (_lobbyUnreachable)
+            {
+                _canvas.Text("CAN'T REACH " + ServerLabel, new Vector2(cx, 640f), 14f, NeonPalette.Amber, TextAlign.Center, 0.6f);
+                _canvas.Text("CHECK THE ADDRESS WITH YOUR HOST, OR THE SERVER MAY BE OFF RIGHT NOW", new Vector2(cx, 614f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+                NetButton(new Rect(cx - 250f, 540f, 240f, 50f), "TRY AGAIN", NeonPalette.Bright, true, () => GoLobby(_sessionToken), true);
+                NetButton(new Rect(cx + 10f, 540f, 240f, 50f), "CHANGE SERVER", NeonPalette.Amber, true, OpenServerEdit);
+                NetButton(new Rect(40f, 40f, 180f, 40f), "SIGN OUT", NeonPalette.TextDim, true, SignOut, false, 10f);
+                DrawServerBar(236f, true);
+                _canvas.Text("ENTER TRY AGAIN  ·  ESC TITLE MENU", new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+                DrawNetNote(w);
+                return;
+            }
             string who = _welcomed ? $"SIGNED IN AS {(_myName ?? "").ToUpperInvariant()}" : _net != null && _net.Closed ? (_net.Failure ?? "disconnected").ToUpperInvariant() + "  ·  RETRYING" : "CONNECTING TO THE SERVER";
             _canvas.Text(who, new Vector2(cx, 790f), 10f, _net != null && _net.Closed ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Center, 0.2f);
 
@@ -290,6 +324,7 @@ namespace Coachbots.Viewer
 
             NetButton(new Rect(cx - 160f, 110f, 320f, 58f), "CREATE ROOM", NeonPalette.Bright, _welcomed, CreateRoom, true);
             NetButton(new Rect(40f, 40f, 180f, 40f), "SIGN OUT", NeonPalette.TextDim, true, SignOut, false, 10f);
+            DrawServerBar(236f, true);
             _canvas.Text("CLICK A ROOM TO JOIN OR WATCH  ·  ESC TITLE MENU", new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
             DrawNetNote(w);
         }

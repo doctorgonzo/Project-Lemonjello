@@ -44,7 +44,9 @@ namespace Coachbots.Coach
         public string Reply;
         public string Error;
         public long Milliseconds;
-        public long InputTokens, OutputTokens;
+        public long InputTokens, OutputTokens, CacheReadTokens, CacheWriteTokens;
+        /// <summary>The model that was asked (for pricing the call).</summary>
+        public string Model;
     }
 
     /// <summary>
@@ -65,7 +67,7 @@ namespace Coachbots.Coach
 
         public async Task<OrderResult> TranslateAsync(OrderRequest req, CancellationToken ct = default)
         {
-            var result = new OrderResult();
+            var result = new OrderResult { Model = req.Model };
             var sw = Stopwatch.StartNew();
             string user =
                 $"Robot: {req.Robot}\n" +
@@ -104,7 +106,11 @@ namespace Coachbots.Coach
             }
             finally { result.Milliseconds = sw.ElapsedMilliseconds; }
 
-            if (resp.Usage != null) { result.InputTokens = resp.Usage.InputTokens; result.OutputTokens = resp.Usage.OutputTokens; }
+            if (resp.Usage != null)
+            {
+                result.InputTokens = resp.Usage.InputTokens; result.OutputTokens = resp.Usage.OutputTokens;
+                result.CacheReadTokens = resp.Usage.CacheReadInputTokens ?? 0; result.CacheWriteTokens = resp.Usage.CacheCreationInputTokens ?? 0;
+            }
             if ((resp.StopReason?.ToString() ?? "").Contains("refusal")) { result.Error = "The AI declined that order. Try rewording it."; return result; }
 
             string text = string.Concat(resp.Content.Select(b => b.TryPickText(out BetaTextBlock t) ? t.Text : ""));

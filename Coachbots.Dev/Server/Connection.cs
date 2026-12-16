@@ -33,7 +33,23 @@ namespace Coachbots.Server
         public User User { get; private set; }
         public Room Room { get; internal set; }
 
-        public Connection(WebSocket ws, Lobby lobby, Auth auth, ILogger log) { _ws = ws; _lobby = lobby; _auth = auth; _log = log; }
+        /// <summary>The player's address (the real one when behind the tunnel; see HostInfo.ClientIp).</summary>
+        public string Ip { get; }
+
+        public Connection(WebSocket ws, Lobby lobby, Auth auth, ILogger log, string ip = "") { _ws = ws; _lobby = lobby; _auth = auth; _log = log; Ip = ip; }
+
+        /// <summary>For a connection over a limit: says why in words the game shows, then closes.</summary>
+        public static async Task TurnAway(WebSocket ws, string why)
+        {
+            try
+            {
+                await ws.SendAsync(Codec.Error(why), WebSocketMessageType.Binary, true, CancellationToken.None);
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                await ws.CloseAsync(WebSocketCloseStatus.PolicyViolation, why.Length > 120 ? why.Substring(0, 120) : why, cts.Token);
+            }
+            catch (WebSocketException) { }
+            catch (OperationCanceledException) { }
+        }
 
         public void Send(byte[] message)
         {
@@ -130,6 +146,9 @@ namespace Coachbots.Server
                 if (type != MsgType.Hello) return; // ReceiveLoop refuses
                 User = _auth.UserForToken(Codec.ReadString(body, 128));
                 _greeted = true;
+                // The session token is never logged, only who it belongs to.
+                if (User != null) _log.LogInformation("Client {Id} from {Ip}: signed in as {User} ({UserId})", Id, Ip, User.Name, User.Id);
+                else _log.LogInformation("Client {Id} from {Ip}: not signed in (watching only)", Id, Ip);
                 Send(Codec.Welcome(Id, User != null, User?.Id, User?.Name));
                 return;
             }

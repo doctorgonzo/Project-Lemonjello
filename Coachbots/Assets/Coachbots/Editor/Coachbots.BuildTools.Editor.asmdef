@@ -1,0 +1,17 @@
+{
+    "name": "Coachbots.BuildTools.Editor",
+    "rootNamespace": "Coachbots.BuildTools",
+    "references": [
+        "Coachbots.Net",
+        "Coachbots.Viewer"
+    ],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

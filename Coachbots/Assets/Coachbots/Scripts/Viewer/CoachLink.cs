@@ -49,6 +49,12 @@ namespace Coachbots.Viewer
         private readonly Dictionary<string, Action<CoachHostReply>> _onResult = new Dictionary<string, Action<CoachHostReply>>();
         private int _nextId;
 
+        /// <summary>
+        /// What a build without the developer's tools says where offline coaching would be (designer 2026-12-16): the helper,
+        /// the .NET SDK and the API key live on the developer's machine and are never part of a build.
+        /// </summary>
+        public const string NoHelperMessage = "COACHING OFFLINE NEEDS THE DEVELOPER SETUP  \u00b7  PLAY ONLINE TO COACH";
+
         /// <summary>Why the helper can't run, or null when it's fine.</summary>
         public string Problem { get; private set; }
         public bool Running => _process != null && !_process.HasExited;
@@ -61,7 +67,7 @@ namespace Coachbots.Viewer
             HostPath = FindHost();
             if (HostPath == null)
             {
-                Problem = "The coach helper isn't built. In a terminal run:  dotnet build -c Release Coachbots.Dev/CoachHost";
+                Problem = Application.isEditor ? "The coach helper isn't built. In a terminal run:  dotnet build -c Release Coachbots.Dev/CoachHost" : NoHelperMessage;
                 return false;
             }
             try
@@ -92,7 +98,7 @@ namespace Coachbots.Viewer
             }
             catch (Exception e)
             {
-                Problem = "Couldn't start the coach helper (is the .NET SDK installed and on PATH?): " + e.Message;
+                Problem = Application.isEditor ? "Couldn't start the coach helper (is the .NET SDK installed and on PATH?): " + e.Message : NoHelperMessage;
                 _process = null;
                 return false;
             }
@@ -111,13 +117,20 @@ namespace Coachbots.Viewer
 
         private static string FindHost()
         {
-            string project = Directory.GetParent(Application.dataPath).FullName;
-            string dev = Path.Combine(Directory.GetParent(project).FullName, "Coachbots.Dev", "CoachHost", "bin");
-            foreach (string config in new[] { "Release", "Debug" })
+            // The helper sits beside the Unity project in the repo. A build on a friend's machine has no such folder
+            // (and may sit at the top of a drive, with no folder above it at all): then there is simply no helper.
+            try
             {
-                string p = Path.Combine(dev, config, "net10.0", "CoachHost.dll");
-                if (File.Exists(p)) return p;
+                DirectoryInfo above = Directory.GetParent(Application.dataPath)?.Parent;
+                if (above == null) return null;
+                string dev = Path.Combine(above.FullName, "Coachbots.Dev", "CoachHost", "bin");
+                foreach (string config in new[] { "Release", "Debug" })
+                {
+                    string p = Path.Combine(dev, config, "net10.0", "CoachHost.dll");
+                    if (File.Exists(p)) return p;
+                }
             }
+            catch (Exception) { /* an odd path or no access: no helper */ }
             return null;
         }
 

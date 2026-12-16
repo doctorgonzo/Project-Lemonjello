@@ -63,6 +63,8 @@ namespace Coachbots.Server
         private readonly HttpClient _http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
 
         public bool DevEnabled { get; }
+        /// <summary>Accounts that have ever signed in.</summary>
+        public int AccountCount { get { lock (_lock) return _saved.Users.Count; } }
 
         public Auth(IConfiguration cfg, string dataDir, string publicBase, bool dev, ILogger log)
         {
@@ -81,6 +83,9 @@ namespace Coachbots.Server
             foreach (var p in _providers.Values)
                 _log.LogInformation("Sign-in with {Provider}: {State}", p.Key, p.Configured ? "ready" : "not set up (no client id/secret)");
             if (dev) _log.LogWarning("Dev sign-in is ON: anyone can sign in under any name. Tests only.");
+            _log.LogInformation("Sign-in pages send browsers back to {PublicUrl}", _publicBase);
+            if (!dev && !_publicBase.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !new Uri(_publicBase).IsLoopback)
+                _log.LogWarning("The public address {PublicUrl} is not https: Google and Discord will refuse to send players back to it", _publicBase);
         }
 
         private static string Str(JsonElement e, string name) =>
@@ -225,7 +230,7 @@ namespace Coachbots.Server
                     Provider p = _providers[provider];
                     (string id, string name) = await Exchange(p, code);
                     User u = Upsert($"{p.Key}:{id}", name);
-                    _log.LogInformation("{User} signed in with {Provider}", u.Name, p.Key);
+                    _log.LogInformation("{User} ({UserId}) signed in with {Provider} from {Ip}", u.Name, u.Id, p.Key, HostInfo.ClientIp(ctx));
                     return Results.Redirect($"{back}?ticket={IssueTicket(u.Id, pending.Challenge)}");
                 }
                 catch (Exception e)
@@ -255,6 +260,7 @@ namespace Coachbots.Server
                 string name = CleanName(f["name"]), challenge = f["challenge"];
                 if (!ValidChallenge(challenge)) return LinesStatus(400, "bad challenge");
                 User u = Upsert("dev:" + name.ToLowerInvariant(), name);
+                _log.LogInformation("{User} signed in with the dev sign-in from {Ip}", u.Name, HostInfo.ClientIp(ctx));
                 return Lines(("ticket", IssueTicket(u.Id, challenge)));
             });
 

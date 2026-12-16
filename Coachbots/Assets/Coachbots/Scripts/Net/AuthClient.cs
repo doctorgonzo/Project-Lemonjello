@@ -37,15 +37,11 @@ namespace Coachbots.Net
         private TcpListener _listener;
         private CancellationTokenSource _cts;
 
-        public AuthClient(string httpBase) { _base = httpBase.TrimEnd('/'); }
+        /// <param name="httpBase">The server's address, in any form <see cref="NetClient.TryHttpBase"/> takes.</param>
+        public AuthClient(string httpBase) { _base = NetClient.TryHttpBase(httpBase, out string b) ? b : (httpBase ?? "").TrimEnd('/'); }
 
-        /// <summary>http(s) base of a server from its WebSocket address: ws://host:port/ws becomes http://host:port.</summary>
-        public static string HttpBase(string wsUrl)
-        {
-            var u = new Uri(wsUrl);
-            string scheme = u.Scheme == "wss" ? "https" : "http";
-            return $"{scheme}://{u.Host}:{u.Port}";
-        }
+        /// <summary>http(s) base of a server from any form of its address: wss://host/ws becomes https://host, ws://host:port/ws becomes http://host:port.</summary>
+        public static string HttpBase(string wsUrl) => NetClient.HttpBase(wsUrl);
 
         /// <summary>Which sign-in methods the server offers: google, discord, and dev on a test server.</summary>
         public async Task<string[]> GetProviders()

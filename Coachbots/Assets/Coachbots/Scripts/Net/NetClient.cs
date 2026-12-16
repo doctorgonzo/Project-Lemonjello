@@ -28,10 +28,58 @@ namespace Coachbots.Net
         public string Failure => _failure;
 
         /// <param name="token">Session token from signing in, or null to only list and watch rooms.</param>
+        /// <param name="url">The server's address in any form <see cref="TryHttpBase"/> takes: https://host, ws://host:port/ws, a bare domain...</param>
         public NetClient(string url, string token)
         {
-            _ = Run(new Uri(url), token);
+            _ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(20); // a tunnel or proxy in between drops quiet connections
+            _ = Run(new Uri(WsUrl(url)), token);
         }
+
+        // ------------------------------------------------------------------ server addresses
+
+        /// <summary>
+        /// The one place a server address is tidied up. Takes what a person might type or paste (https://play.example.com/,
+        /// play.example.com, localhost:5280, ws://127.0.0.1:5280/ws) and gives the server's web address without a path or
+        /// trailing slash: https://play.example.com, http://localhost:5280. With no scheme it assumes https, or http for
+        /// this machine and plain IP addresses. False when it isn't an address.
+        /// </summary>
+        public static bool TryHttpBase(string address, out string httpBase)
+        {
+            httpBase = null;
+            string a = (address ?? "").Trim();
+            if (a.Length == 0 || a.IndexOfAny(new[] { ' ', '\t', '\r', '\n', '@', '?', '#' }) >= 0) return false;
+            string scheme, rest;
+            int sep = a.IndexOf("://", StringComparison.Ordinal);
+            if (sep >= 0)
+            {
+                string given = a.Substring(0, sep).ToLowerInvariant();
+                if (given == "https" || given == "wss") scheme = "https";
+                else if (given == "http" || given == "ws") scheme = "http";
+                else return false;
+                rest = a.Substring(sep + 3);
+            }
+            else { scheme = null; rest = a; }
+            int slash = rest.IndexOf('/');
+            if (slash >= 0) rest = rest.Substring(0, slash);
+            if (rest.Length == 0) return false;
+            if (!Uri.TryCreate("http://" + rest, UriKind.Absolute, out Uri u) || string.IsNullOrEmpty(u.Host)) return false;
+            if (u.HostNameType != UriHostNameType.Dns && u.HostNameType != UriHostNameType.IPv4 && u.HostNameType != UriHostNameType.IPv6) return false;
+            string host = u.Host.ToLowerInvariant();
+            if (u.HostNameType == UriHostNameType.IPv6 && !host.StartsWith("[", StringComparison.Ordinal)) host = "[" + host + "]";
+            if (scheme == null) scheme = host == "localhost" || u.HostNameType != UriHostNameType.Dns ? "http" : "https";
+            // A port is kept only when one was written and it isn't the scheme's own.
+            bool portWritten = rest.LastIndexOf(':') > rest.LastIndexOf(']');
+            bool keepPort = portWritten && u.Port != (scheme == "https" ? 443 : 80);
+            httpBase = scheme + "://" + host + (keepPort ? ":" + u.Port : "");
+            return true;
+        }
+
+        /// <summary>As <see cref="TryHttpBase"/>; throws <see cref="UriFormatException"/> when it isn't an address.</summary>
+        public static string HttpBase(string address) =>
+            TryHttpBase(address, out string b) ? b : throw new UriFormatException("Not a server address: " + address);
+
+        /// <summary>The WebSocket address of a server: https://host becomes wss://host/ws, http://host:port becomes ws://host:port/ws.</summary>
+        public static string WsUrl(string address) => "ws" + HttpBase(address).Substring(4) + "/ws";
 
         public void Send(byte[] message)
         {
