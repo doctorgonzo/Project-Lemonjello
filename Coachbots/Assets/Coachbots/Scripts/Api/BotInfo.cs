@@ -28,6 +28,7 @@ namespace Coachbots.Api
 
         /// <summary>Your top speed, chassis included.</summary>
         public float TopSpeed { get; }
+        /// <summary>Your acceleration, units per second per second, chassis included.</summary>
         public float Acceleration { get; }
         /// <summary>Hull turn rate, degrees per second, with healthy treads.</summary>
         public float TurnRate { get; }
@@ -50,7 +51,7 @@ namespace Coachbots.Api
 
         /// <summary>Main gun stats (EnergyCost includes your chassis). Present even if your chassis has no main gun: check Loadout.HasMainGun.</summary>
         public WeaponSpecs MainGun { get; }
-        /// <summary>Machine gun stats. Present even if your chassis has no machine gun: check Loadout.HasMachineGun.</summary>
+        /// <summary>Machine gun stats (ArmorWear includes your chassis). Present even if your chassis has no machine gun: check Loadout.HasMachineGun.</summary>
         public WeaponSpecs MachineGun { get; }
         /// <summary>Second main gun stats (Titan). Same as MainGun. Check Loadout.HasSecondMainGun.</summary>
         public WeaponSpecs SecondMainGun { get; }
@@ -78,7 +79,7 @@ namespace Coachbots.Api
             float sittingDuckRange = 120f, float sittingDuckStillSpeed = 15f, float sittingDuckGraceSeconds = 0.75f, float sittingDuckDamageMultiplier = 1.5f,
             Loadout loadout = null, IReadOnlyList<Loadout> loadouts = null)
         {
-            Loadout = loadout ?? new Loadout(ChassisType.Standard, "Standard", true, true, false, 1f, 1f, 1f, 1f, 1f, 1f);
+            Loadout = loadout ?? new Loadout(ChassisType.Standard, "Standard", true, true, false, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f);
             Loadouts = loadouts ?? new[] { Loadout };
             SecondMainGun = mainGun;
             SittingDuckRange = sittingDuckRange; SittingDuckStillSpeed = sittingDuckStillSpeed;

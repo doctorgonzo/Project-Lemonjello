@@ -53,14 +53,16 @@ namespace Coachbots.Sim
         public bool HasMachineGun = true;
         public bool HasSecondMainGun;
         public float SpeedMultiplier = 1f;
+        public float AccelerationMultiplier = 1f;
         public float TurnMultiplier = 1f;
         public float ArmorMultiplier = 1f;
         public float RadarRangeMultiplier = 1f;
         public float MainGunEnergyMultiplier = 1f;
         public float MachineGunEnergyMultiplier = 1f;
+        public float MachineGunArmorWearMultiplier = 1f;
 
         public Loadout ToLoadout(ChassisType chassis) => new Loadout(chassis, Name, HasMainGun, HasMachineGun, HasSecondMainGun,
-            SpeedMultiplier, TurnMultiplier, ArmorMultiplier, RadarRangeMultiplier, MainGunEnergyMultiplier, MachineGunEnergyMultiplier);
+            SpeedMultiplier, AccelerationMultiplier, TurnMultiplier, ArmorMultiplier, RadarRangeMultiplier, MainGunEnergyMultiplier, MachineGunEnergyMultiplier, MachineGunArmorWearMultiplier);
     }
 
     /// <summary>
@@ -195,15 +197,22 @@ namespace Coachbots.Sim
 
         // --- Loadouts (chassis), set by the designer 2026-12-15 ---
         public LoadoutSpec StandardChassis = new LoadoutSpec();
-        /// <summary>Glass cannon: machine gun only, 40% faster and quicker to turn, 40% thinner armor.</summary>
+        /// <summary>
+        /// Glass cannon: machine gun only, 40% more speed, acceleration and turn rate, 40% thinner armor.
+        /// Its machine gun wears armor 4x as fast (designer's balance pick after the first round-robin).
+        /// </summary>
         public LoadoutSpec DartChassis = new LoadoutSpec
         {
-            Name = "Dart", HasMainGun = false, SpeedMultiplier = 1.4f, TurnMultiplier = 1.4f, ArmorMultiplier = 0.6f,
+            Name = "Dart", HasMainGun = false, SpeedMultiplier = 1.4f, AccelerationMultiplier = 1.4f, TurnMultiplier = 1.4f, ArmorMultiplier = 0.6f,
+            MachineGunArmorWearMultiplier = 4f,
         };
-        /// <summary>Two main guns on one turret (separate triggers and reloads), no machine gun; main-gun shots cost 50% more.</summary>
+        /// <summary>
+        /// Two main guns on one turret (separate triggers and reloads), no machine gun; main-gun shots cost 50% more.
+        /// Armor 25% thicker (designer's balance pick after the first round-robin).
+        /// </summary>
         public LoadoutSpec TitanChassis = new LoadoutSpec
         {
-            Name = "Titan", HasMachineGun = false, HasSecondMainGun = true, MainGunEnergyMultiplier = 1.5f,
+            Name = "Titan", HasMachineGun = false, HasSecondMainGun = true, MainGunEnergyMultiplier = 1.5f, ArmorMultiplier = 1.25f,
         };
         /// <summary>Cautious long-range shooter: 60% more radar range, 15% thinner armor.</summary>
         public LoadoutSpec SniperChassis = new LoadoutSpec

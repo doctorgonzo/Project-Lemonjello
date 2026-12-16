@@ -135,15 +135,15 @@ namespace Coachbots.Sim
             ArenaConfig c = Config;
             Robot r = _robots[robotIndex];
             return new BotInfo(robotIndex, c.ArenaWidth, c.ArenaHeight, _cover, c.TickRate, c.MaxMatchSeconds,
-                r.TopSpeed, c.Acceleration, r.TurnRate, c.TurretTurnRate, c.RadarSweepRate, r.BaseRadarRange, c.RadarArcDeg,
-                ToSpecs(c.MainGun, r.MainGunEnergyCost), ToSpecs(c.MachineGun, r.MachineGunEnergyCost), c.MaxEnergy, c.RepairRate, c.RepairEnergyPerHealth,
+                r.TopSpeed, r.Acceleration, r.TurnRate, c.TurretTurnRate, c.RadarSweepRate, r.BaseRadarRange, c.RadarArcDeg,
+                ToSpecs(c.MainGun, r.MainGunEnergyCost, c.MainGun.ArmorWear), ToSpecs(c.MachineGun, r.MachineGunEnergyCost, r.MachineGunArmorWear), c.MaxEnergy, c.RepairRate, c.RepairEnergyPerHealth,
                 c.RadarStillRangeMultiplier, c.RadarMovingRangeMultiplier, c.OpeningRadarSeconds, c.OpeningRadarMultiplier, c.RadarSeesThroughCover,
                 c.SittingDuckRange, c.SittingDuckStillSpeed, c.SittingDuckGraceSeconds, c.SittingDuckDamageMultiplier,
                 r.Loadout, c.AllLoadouts());
         }
 
-        private static WeaponSpecs ToSpecs(WeaponSpec w, float energyCost) =>
-            new WeaponSpecs(w.Damage, w.ProjectileSpeed, w.FireInterval, w.ArmorWear, w.SpreadDeg, energyCost);
+        private static WeaponSpecs ToSpecs(WeaponSpec w, float energyCost, float armorWear) =>
+            new WeaponSpecs(w.Damage, w.ProjectileSpeed, w.FireInterval, armorWear, w.SpreadDeg, energyCost);
 
         public MatchResult RunToEnd()
         {
@@ -216,7 +216,7 @@ namespace Coachbots.Sim
             r.GetMobility(c, out float speedMult, out float turnMult, out float pullDeg);
             if (r.Repairing != null) speedMult *= c.RepairSpeedMultiplier;
             float target = r.Controls.Throttle * r.TopSpeed * speedMult;
-            float maxDelta = c.Acceleration * dt;
+            float maxDelta = r.Acceleration * dt;
             r.Speed += ArenaMath.Clamp(target - r.Speed, -maxDelta, maxDelta);
 
             float speedFraction = MathF.Abs(r.Speed) / r.TopSpeed;
@@ -392,7 +392,7 @@ namespace Coachbots.Sim
             if (r.Controls.FireMachineGun && r.MachineGunCanFire(c))
             {
                 r.Energy -= r.MachineGunEnergyCost;
-                Shoot(r, WeaponType.MachineGun, c.MachineGun, r.Part(PartId.MachineGun), 0f);
+                Shoot(r, WeaponType.MachineGun, c.MachineGun, r.Part(PartId.MachineGun), 0f, r.MachineGunArmorWear);
                 r.MachineGunCooldown = WeaponInterval(c.MachineGun, r.Part(PartId.MachineGun));
             }
         }
@@ -404,7 +404,7 @@ namespace Coachbots.Sim
             w.FireInterval * ArenaMath.Lerp(w.DamagedIntervalMultiplier, 1f, gun.Fraction);
 
         /// <param name="lateral">Sideways offset of the barrel, positive to the turret's left.</param>
-        private void Shoot(Robot r, WeaponType type, WeaponSpec w, PartState gun, float lateral)
+        private void Shoot(Robot r, WeaponType type, WeaponSpec w, PartState gun, float lateral, float armorWear = -1f)
         {
             float spread = w.SpreadDeg + w.DamagedExtraSpreadDeg * (1f - gun.Fraction);
             float angle = r.TurretHeading + _rng.NextSigned() * spread;
@@ -418,7 +418,7 @@ namespace Coachbots.Sim
                 Position = muzzle,
                 Velocity = dir * w.ProjectileSpeed,
                 Damage = w.Damage,
-                ArmorWear = w.ArmorWear,
+                ArmorWear = armorWear >= 0f ? armorWear : w.ArmorWear,
                 RangeLeft = w.MaxRange,
                 FiredTick = Tick,
             });

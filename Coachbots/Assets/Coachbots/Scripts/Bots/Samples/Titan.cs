@@ -13,7 +13,7 @@ namespace Coachbots.Bots.Samples
     {
         public ChassisType Chassis => ChassisType.Titan;
 
-        private const float PreferredRange = 380f;
+        private const float PreferredRange = 520f;
 
         private enum Mode { Plant, Shift }
 
@@ -29,7 +29,8 @@ namespace Coachbots.Bots.Samples
             if (_mode == Mode.Plant) foreach (HitReport h in s.HitsTaken) if (h.Weapon == WeaponType.MainGun) _hitsWhilePlanted++;
 
             float shotCost = Info.MainGun.EnergyCost;
-            ManageRepairs(s, c, 0.6f, shotCost * 4f, PartId.FrontHull, PartId.RearHull, PartId.TreadLeft, PartId.TreadRight,
+            // Energy is ammunition: only repair with plenty to spare.
+            ManageRepairs(s, c, 0.5f, shotCost * 12f, PartId.FrontHull, PartId.RearHull, PartId.TreadLeft, PartId.TreadRight,
                 PartId.MainGun, PartId.SecondMainGun, PartId.Radar);
 
             bool fresh = HasTarget && SecondsSinceSeen(s) < 0.6f;
@@ -45,9 +46,9 @@ namespace Coachbots.Bots.Samples
             Vec2 seen = PredictedTarget(s);
             float dist = Vec2.Distance(s.Position, seen);
             bool lost = !HasTarget || SecondsSinceSeen(s) > 4f;
-            bool needEnergy = s.Energy < shotCost * 3f && NearestPickup(s, out _);
+            bool needEnergy = s.Energy < shotCost * 5f && NearestPickup(s, out _);
 
-            if (needEnergy && (!fresh || dist > 300f))
+            if (needEnergy && (!fresh || dist > 250f || s.Energy < shotCost))
             {
                 NearestPickup(s, out Vec2 pickup);
                 Steer(s, c, Navigate(s, ArenaMath.AngleTo(s.Position, pickup)));

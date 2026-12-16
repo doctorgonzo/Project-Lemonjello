@@ -43,12 +43,14 @@ namespace Coachbots.Sim
         internal readonly LoadoutSpec Spec;
         /// <summary>Top speed with healthy treads, chassis included.</summary>
         public float TopSpeed { get; }
+        public float Acceleration { get; }
         /// <summary>Hull turn rate with healthy treads, chassis included.</summary>
         public float TurnRate { get; }
         /// <summary>Radar range before damage and motion multipliers, chassis included.</summary>
         public float BaseRadarRange { get; }
         public float MainGunEnergyCost { get; }
         public float MachineGunEnergyCost { get; }
+        public float MachineGunArmorWear { get; }
 
         public Vec2 Position { get; internal set; }
         public float Heading { get; internal set; }
@@ -96,9 +98,11 @@ namespace Coachbots.Sim
             Loadout = Spec.ToLoadout(chassis);
             TopSpeed = config.TopSpeed * Spec.SpeedMultiplier;
             TurnRate = config.TurnRate * Spec.TurnMultiplier;
+            Acceleration = config.Acceleration * Spec.AccelerationMultiplier;
             BaseRadarRange = config.RadarRange * Spec.RadarRangeMultiplier;
             MainGunEnergyCost = config.MainGun.EnergyCost * Spec.MainGunEnergyMultiplier;
             MachineGunEnergyCost = config.MachineGun.EnergyCost * Spec.MachineGunEnergyMultiplier;
+            MachineGunArmorWear = config.MachineGun.ArmorWear * Spec.MachineGunArmorWearMultiplier;
             for (int i = 0; i < PartCount; i++)
                 _parts[i] = new PartState((PartId)i, config.SpecFor((PartId)i), Loadout.Mounts((PartId)i), Spec.ArmorMultiplier);
             Energy = config.StartEnergy;

@@ -20,6 +20,8 @@ namespace Coachbots.Api
 
         /// <summary>Top speed compared with Standard. 1.4 = 40% faster.</summary>
         public float SpeedMultiplier { get; }
+        /// <summary>Acceleration compared with Standard.</summary>
+        public float AccelerationMultiplier { get; }
         /// <summary>Hull turn rate compared with Standard.</summary>
         public float TurnMultiplier { get; }
         /// <summary>Armor on every part compared with Standard. Health is the same for every chassis.</summary>
@@ -30,16 +32,19 @@ namespace Coachbots.Api
         public float MainGunEnergyMultiplier { get; }
         /// <summary>Energy per machine-gun shot compared with Standard.</summary>
         public float MachineGunEnergyMultiplier { get; }
+        /// <summary>Armor each machine-gun hit wears off compared with Standard. 4 = strips armor four times as fast.</summary>
+        public float MachineGunArmorWearMultiplier { get; }
 
         public Loadout(ChassisType chassis, string name, bool hasMainGun, bool hasMachineGun, bool hasSecondMainGun,
-            float speedMultiplier, float turnMultiplier, float armorMultiplier, float radarRangeMultiplier,
-            float mainGunEnergyMultiplier, float machineGunEnergyMultiplier)
+            float speedMultiplier, float accelerationMultiplier, float turnMultiplier, float armorMultiplier, float radarRangeMultiplier,
+            float mainGunEnergyMultiplier, float machineGunEnergyMultiplier, float machineGunArmorWearMultiplier)
         {
             Chassis = chassis; Name = name;
             HasMainGun = hasMainGun; HasMachineGun = hasMachineGun; HasSecondMainGun = hasSecondMainGun;
-            SpeedMultiplier = speedMultiplier; TurnMultiplier = turnMultiplier; ArmorMultiplier = armorMultiplier;
+            SpeedMultiplier = speedMultiplier; AccelerationMultiplier = accelerationMultiplier; TurnMultiplier = turnMultiplier; ArmorMultiplier = armorMultiplier;
             RadarRangeMultiplier = radarRangeMultiplier;
             MainGunEnergyMultiplier = mainGunEnergyMultiplier; MachineGunEnergyMultiplier = machineGunEnergyMultiplier;
+            MachineGunArmorWearMultiplier = machineGunArmorWearMultiplier;
         }
 
         /// <summary>True if this chassis has the part. Hulls, treads and radar are always mounted.</summary>

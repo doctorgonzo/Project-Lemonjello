@@ -4,15 +4,16 @@ using Coachbots.Api;
 namespace Coachbots.Bots.Samples
 {
     /// <summary>
-    /// Dart chassis: machine gun only, fast, thin armor. Never stops in a fight: circles the enemy at
-    /// close range, jinking in and out so main-gun shots aimed at it miss, and grinds down the enemy's
-    /// treads and sides with the machine gun. Repairs treads first, because speed is its armor.
+    /// Dart chassis: machine gun only, fast, thin armor, armor-stripping rounds. Never stops in a fight:
+    /// circles the enemy at long machine-gun range, jinking in and out and reversing now and then so shots
+    /// aimed at it miss, while its machine gun strips armor and then chews through. Never repairs
+    /// mid-fight (half speed, no firing); out of the fight it repairs treads first, because speed is its armor.
     /// </summary>
     public sealed class Dart : SampleBotBase, IChassisChoice
     {
         public ChassisType Chassis => ChassisType.Dart;
 
-        private const float OrbitRadius = 190f;
+        private const float OrbitRadius = 500f;
 
         private int _orbit = 1;
         private float _jink;
@@ -24,7 +25,9 @@ namespace Coachbots.Bots.Samples
         {
             if (s.Bumped) _orbit = -_orbit;
 
-            ManageRepairs(s, c, 0.6f, 6f, PartId.TreadLeft, PartId.TreadRight, PartId.RearHull, PartId.FrontHull,
+            // Repairing means half speed and no shooting: deadly for a Dart, so only repair out of the fight.
+            if (HasTarget && SecondsSinceSeen(s) < 3f) c.Repair = null;
+            else ManageRepairs(s, c, 0.7f, 4f, PartId.TreadLeft, PartId.TreadRight, PartId.RearHull, PartId.FrontHull,
                 PartId.MachineGun, PartId.Radar);
 
             bool lost = !HasTarget || SecondsSinceSeen(s) > 3f;
@@ -67,7 +70,7 @@ namespace Coachbots.Bots.Samples
             else
             {
                 // Circle at OrbitRadius: steer inward when far, outward when close.
-                float bend = ArenaMath.Clamp((dist - OrbitRadius) / 100f, -1f, 1f) * 55f;
+                float bend = ArenaMath.Clamp((dist - OrbitRadius) / 100f, -1f, 1f) * (dist > OrbitRadius ? 80f : 45f);
                 Steer(s, c, Navigate(s, bearing + _orbit * (90f - bend) + _jink));
             }
             c.Throttle = 1f;
@@ -76,8 +79,8 @@ namespace Coachbots.Bots.Samples
 
             ArenaMath.LeadAngle(s.Position, target, TargetVel, Info.MachineGun.ProjectileSpeed, out float lead);
             float off = Aim(s, c, lead);
-            bool fresh = SecondsSinceSeen(s) < 0.4f;
-            if (fresh && dist < 480f && MathF.Abs(off) < 7f && ClearLine(s.Position, target)) c.FireMachineGun = true;
+            bool fresh = SecondsSinceSeen(s) < 0.6f;
+            if (fresh && dist < 650f && MathF.Abs(off) < 9f && ClearLine(s.Position, target)) c.FireMachineGun = true;
         }
 
         /// <summary>A tiny seeded generator, so matches stay deterministic.</summary>
