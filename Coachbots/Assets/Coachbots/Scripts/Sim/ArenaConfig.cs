@@ -212,6 +212,34 @@ namespace Coachbots.Sim
         /// <summary>If false, robots only know about pickups inside their radar cone.</summary>
         public bool PickupsAlwaysVisible = false;
 
+        // --- Robots and teams (designer 2026-12-16) ---
+        /// <summary>With 4 robots: 2v2, robots 0 and 2 (cyan, lime) against 1 and 3 (magenta, white). Otherwise every robot for itself.</summary>
+        public bool TeamMode;
+        /// <summary>False: shots and rams pass through teammates harmlessly.</summary>
+        public bool FriendlyFire = false;
+
+        // --- Drones (designer 2026-12-16: destroyable, drop energy, respawn after 20 s, light gun, robots only) ---
+        /// <summary>Drones at the start of a match (setup screen slider, 0-6).</summary>
+        public int DroneCount = 0;
+        public float DroneHealth = 40f;
+        /// <summary>Drift speed toward the nearest robot (robots' top speed is 120).</summary>
+        public float DroneSpeed = 35f;
+        /// <summary>Drones shoot any robot this close.</summary>
+        public float DroneRange = 350f;
+        /// <summary>Drones stop closing in once this near their target.</summary>
+        public float DroneHoldDistance = 200f;
+        /// <summary>Hit radius of a drone.</summary>
+        public float DroneRadius = 14f;
+        public float DroneRespawnSeconds = 20f;
+        /// <summary>New drones appear at least this far from every robot.</summary>
+        public float DroneSpawnClearance = 400f;
+        /// <summary>Energy in the pickup a destroyed drone drops.</summary>
+        public float DroneEnergyDrop = 25f;
+        public WeaponSpec DroneGun = new WeaponSpec
+        {
+            Damage = 4f, ProjectileSpeed = 550f, FireInterval = 0.2f, ArmorWear = 0.08f, SpreadDeg = 4f, EnergyCost = 0f, MaxRange = 400f,
+        };
+
         // --- Ramming ---
         /// <summary>Health damage to an unarmored part from a collision at full closing speed (TopSpeed). Armor is never damaged.</summary>
         public float RamDamageAtTopSpeed = 4f;

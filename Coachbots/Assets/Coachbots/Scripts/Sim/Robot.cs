@@ -35,6 +35,8 @@ namespace Coachbots.Sim
         public const int PartCount = 8;
 
         public int Index { get; }
+        /// <summary>Its team: the robot index in a free-for-all; 0 or 1 in 2v2.</summary>
+        public int Team { get; internal set; }
         public string Name { get; }
         internal IBot Bot { get; }
         /// <summary>This robot's handle on the navigation service. Set by the match after construction.</summary>
@@ -86,6 +88,8 @@ namespace Coachbots.Sim
         internal readonly BotControls Controls = new BotControls();
         internal readonly BotSensors Sensors;
         internal readonly List<RadarContact> ContactsThisTick = new List<RadarContact>();
+        internal readonly List<RadarContact> AlliesThisTick = new List<RadarContact>();
+        internal readonly List<DroneContact> DronesThisTick = new List<DroneContact>();
         internal readonly List<PickupInfo> PickupsThisTick = new List<PickupInfo>();
         internal readonly List<HitReport> HitsPending = new List<HitReport>();
         internal bool BumpedPending;
@@ -100,7 +104,7 @@ namespace Coachbots.Sim
 
         internal Robot(int index, string name, IBot bot, ChassisType chassis, ArenaConfig config, Match match)
         {
-            Index = index; Name = name; Bot = bot; _match = match;
+            Index = index; Team = index; Name = name; Bot = bot; _match = match;
             Chassis = chassis;
             Spec = config.LoadoutFor(chassis);
             Loadout = Spec.ToLoadout(chassis);
@@ -253,6 +257,8 @@ namespace Coachbots.Sim
         public float SecondMainGunCooldown => MathF.Max(0f, _r.SecondMainGunCooldown);
         public PartId? Repairing => _r.Repairing;
         public IReadOnlyList<RadarContact> Contacts => _r.ContactsThisTick;
+        public IReadOnlyList<RadarContact> Allies => _r.AlliesThisTick;
+        public IReadOnlyList<DroneContact> Drones => _r.DronesThisTick;
         public IReadOnlyList<HitReport> HitsTaken => Hits;
         public IReadOnlyList<PickupInfo> Pickups => _r.PickupsThisTick;
         public bool Bumped => BumpedThisTick;

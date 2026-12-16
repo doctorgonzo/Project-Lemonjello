@@ -18,6 +18,7 @@ namespace Coachbots.Dev
                 return CoachTrial.Run(args.Length > 1 ? args[1] : "Stop charging straight in. Circle the enemy at medium range and aim for its side armor.").GetAwaiter().GetResult();
             if (args.Length > 0 && args[0] == "nav") { NavChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "orders") { OrderChecks.Run(Check); return Done(); }
+            if (args.Length > 0 && args[0] == "multi") { MultiChecks.Run(Check); return Done(); }
             RunChecks();
             if (args.Length > 0 && args[0] == "robin")
             {
@@ -31,6 +32,7 @@ namespace Coachbots.Dev
             ViewerLogicChecks.Run(Check);
             NavChecks.Run(Check);
             OrderChecks.Run(Check);
+            MultiChecks.Run(Check);
             if (args.Length > 0 && args[0] == "sandbox") return Done();
 
             int seed = args.Length > 0 && int.TryParse(args[0], out int s) ? s : 1;

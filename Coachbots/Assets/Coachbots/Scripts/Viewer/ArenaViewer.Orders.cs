@@ -30,16 +30,17 @@ namespace Coachbots.Viewer
         private readonly StringBuilder _orderText = new StringBuilder();
         private string _orderFlash;
         private float _orderFlashUntil;
-        private readonly string[] _orderPending = new string[2];
-        private readonly string[] _orderReply = new string[2];
-        private readonly float[] _orderReplyAt = { -99f, -99f };
+        private readonly string[] _orderPending = new string[4];
+        private readonly string[] _orderReply = new string[4];
+        private readonly float[] _orderReplyAt = { -99f, -99f, -99f, -99f };
         private Match _orderMatch;
 
         private void ResetOrders()
         {
             _orderOpen = false;
             _orderText.Length = 0;
-            for (int i = 0; i < 2; i++) { _orderPending[i] = null; _orderReply[i] = null; _orderReplyAt[i] = -99f; }
+            for (int i = 0; i < 4; i++) { _orderPending[i] = null; _orderReply[i] = null; _orderReplyAt[i] = -99f; }
+            if (_match != null && _orderSide >= _match.Robots.Count) _orderSide = 0;
             StopVoice(false);
         }
 
@@ -75,7 +76,7 @@ namespace Coachbots.Viewer
             Keyboard k = Keyboard.current;
             if (k == null || _voiceHeld) return;
             if (k.escapeKey.wasPressedThisFrame) { CloseOrderLine(); return; }
-            if (k.tabKey.wasPressedThisFrame) _orderSide = 1 - _orderSide;
+            if (k.tabKey.wasPressedThisFrame) _orderSide = (_orderSide + 1) % _match.Robots.Count;
             if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame) SendOrder(_orderSide, _orderText.ToString());
         }
 
@@ -91,15 +92,24 @@ namespace Coachbots.Viewer
             if (wait > 0f) { Flash($"{Name(side)}: NEXT ORDER IN {wait:0.0} S"); return; }
             if (!Link.EnsureRunning()) { Flash((Link.Problem ?? "COACH HELPER NOT RUNNING").ToUpperInvariant(), 5f); return; }
 
-            Robot r = _match.Robots[side], foe = _match.Robots[1 - side];
+            Robot r = _match.Robots[side];
             CoachOrders cur = r.Orders;
+            // The situation the AI hears about: the nearest living enemy, plus how many robots and drones are around.
+            Robot foe = null;
+            foreach (Robot o in _match.Robots)
+                if (o != r && o.Alive && o.Team != r.Team && (foe == null || Vec2.Distance(r.Position, o.Position) < Vec2.Distance(r.Position, foe.Position))) foe = o;
+            int dronesUp = 0;
+            foreach (Drone d in _match.Drones) if (d.Alive) dronesUp++;
+            string foeText = foe == null ? "No enemy left standing." :
+                $"Nearest enemy: {foe.Name} ({foe.Chassis} chassis), integrity {foe.Integrity * 100f:0}%, {Vec2.Distance(r.Position, foe.Position):0} units away.";
+            string crowd = _match.Robots.Count > 2 ? $" {_match.Robots.Count} robots in the match ({(_match.Teams ? "2v2 teams" : "free-for-all")})." : "";
+            string drones = dronesUp > 0 ? $" {dronesUp} hostile drones are flying (they shoot any robot within {_cfg.DroneRange:0} units)." : "";
             var req = new CoachHostRequest
             {
                 op = "order",
                 botName = $"{r.Name} ({r.Chassis} chassis)",
                 note = words,
-                summary = $"Match time {_match.Time:0.0} s of {_cfg.MaxMatchSeconds:0}. This robot: integrity {r.Integrity * 100f:0}%, energy {r.Energy:0}. " +
-                          $"Enemy: {foe.Name} ({foe.Chassis} chassis), integrity {foe.Integrity * 100f:0}%. Distance between them {Vec2.Distance(r.Position, foe.Position):0} units.",
+                summary = $"Match time {_match.Time:0.0} s of {_cfg.MaxMatchSeconds:0}. This robot: integrity {r.Integrity * 100f:0}%, energy {r.Energy:0}. " + foeText + crowd + drones,
                 stance = StanceKey(cur.Stance), preferredRange = cur.PreferredRange, flank = FlankKey(cur.Flank), cover = CoverKey(cur.Cover),
                 retreatBelow = cur.RetreatBelow, targetPart = PartKey(cur.TargetPart), pickups = PickupKey(cur.Pickups),
             };
@@ -144,7 +154,8 @@ namespace Coachbots.Viewer
         private void DrawOrders()
         {
             float w = _cfg.ArenaWidth;
-            for (int i = 0; i < 2; i++)
+            // With 3-4 robots the compact panels show each robot's orders themselves.
+            for (int i = 0; i < (_match.Robots.Count == 2 ? 2 : 0); i++)
             {
                 Robot r = _match.Robots[i];
                 float x = i == 0 ? 12f : w - 12f;

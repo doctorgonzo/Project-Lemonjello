@@ -14,7 +14,11 @@ namespace Coachbots.Viewer
         {
             new Color(0.243f, 0.949f, 1.000f, 1f), // cyan
             new Color(1.000f, 0.310f, 0.847f, 1f), // magenta
+            new Color(0.714f, 1.000f, 0.231f, 1f), // lime (#B6FF3B), designer 2026-12-16
+            new Color(0.910f, 0.941f, 1.000f, 1f), // ice white (#E8F0FF), designer 2026-12-16
         };
+        /// <summary>Hostile drones: the red hazard color.</summary>
+        public static Color Drone => Red;
         public static readonly Color Amber = new Color(1.00f, 0.706f, 0.243f, 1f);
         public static readonly Color Red = new Color(1.00f, 0.231f, 0.306f, 1f);
         public static readonly Color Dead = new Color(0.29f, 0.32f, 0.41f, 1f);

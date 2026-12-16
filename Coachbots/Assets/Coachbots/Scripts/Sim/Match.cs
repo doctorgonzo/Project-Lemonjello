@@ -22,24 +22,32 @@ namespace Coachbots.Sim
         public float Energy { get; internal set; }
     }
 
-    /// <summary>Where both robots were at one moment.</summary>
+    /// <summary>Where every robot was at one moment, indexed by robot.</summary>
     public readonly struct TrackSample
     {
         public readonly int Tick;
-        public readonly Vec2 Pos0, Pos1;
-        public readonly float Heading0, Heading1, Speed0, Speed1;
-        public readonly bool Alive0, Alive1;
+        public readonly Vec2[] Pos;
+        public readonly float[] Heading, Speed;
+        public readonly bool[] Alive;
 
-        public TrackSample(int tick, Vec2 pos0, float heading0, float speed0, bool alive0, Vec2 pos1, float heading1, float speed1, bool alive1)
+        public TrackSample(int tick, IReadOnlyList<Robot> robots)
         {
-            Tick = tick; Pos0 = pos0; Heading0 = heading0; Speed0 = speed0; Alive0 = alive0;
-            Pos1 = pos1; Heading1 = heading1; Speed1 = speed1; Alive1 = alive1;
+            Tick = tick;
+            int n = robots.Count;
+            Pos = new Vec2[n]; Heading = new float[n]; Speed = new float[n]; Alive = new bool[n];
+            for (int i = 0; i < n; i++)
+            {
+                Pos[i] = robots[i].Position; Heading[i] = robots[i].Heading; Speed[i] = robots[i].Speed; Alive[i] = robots[i].Alive;
+            }
         }
     }
 
     public sealed class MatchResult
     {
-        /// <summary>Winning robot index, or -1 for a draw.</summary>
+        /// <summary>
+        /// The winning team, or -1 for a draw. In a free-for-all every robot is its own team, so this is the
+        /// winning robot's index; in 2v2 it is 0 (robots 0 and 2) or 1 (robots 1 and 3).
+        /// </summary>
         public int Winner;
         public string Reason;
         public int Ticks;
@@ -47,7 +55,7 @@ namespace Coachbots.Sim
     }
 
     /// <summary>
-    /// One round between two bots. Fully deterministic: the same config, seed and bot code
+    /// One round between 2 to 4 bots, with optional hostile drones. Fully deterministic: the same config, seed and bot code
     /// always produce the same match. Call Step() once per tick, or RunToEnd().
     /// </summary>
     public sealed class Match
@@ -65,14 +73,20 @@ namespace Coachbots.Sim
         private readonly List<SimEvent> _events = new List<SimEvent>();
         private readonly ArenaRect[] _cover;
         private readonly DeterministicRandom _rng;
+        /// <summary>Drones draw from their own random stream, so a match with no drones replays exactly as before.</summary>
+        private readonly DeterministicRandom _droneRng;
+        private readonly List<Drone> _drones = new List<Drone>();
         private int _nextPickupTick;
 
         public IReadOnlyList<Robot> Robots => _robots;
+        public IReadOnlyList<Drone> Drones => _drones;
+        /// <summary>True in a 2v2 match (ArenaConfig.TeamMode with 4 robots).</summary>
+        public bool Teams { get; }
         public IReadOnlyList<Projectile> Projectiles => _projectiles;
         public IReadOnlyList<Pickup> Pickups => _pickups;
         public IReadOnlyList<SimEvent> Events => _events;
         public IReadOnlyList<ArenaRect> Cover => _cover;
-        /// <summary>Both robots' positions, sampled every <see cref="TrackInterval"/> ticks. Used for match summaries.</summary>
+        /// <summary>Every robot's position, sampled every <see cref="TrackInterval"/> ticks. Used for match summaries.</summary>
         public IReadOnlyList<TrackSample> Track => _track;
         public const int TrackInterval = 30;
         private readonly List<TrackSample> _track = new List<TrackSample>();
@@ -80,34 +94,40 @@ namespace Coachbots.Sim
         /// <param name="chassis0">Forces robot 0's chassis. Null: the bot picks (IChassisChoice), else Standard.</param>
         public Match(ArenaConfig config, int seed, IBot bot0, IBot bot1, string name0 = "Cyan", string name1 = "Magenta",
             ChassisType? chassis0 = null, ChassisType? chassis1 = null)
+            : this(config, seed, new[] { bot0, bot1 }, new[] { name0, name1 }, new[] { chassis0, chassis1 })
+        {
+        }
+
+        /// <summary>A match for 2 to 4 bots. Names and chassis may be null (defaults: colour names, the bot's own pick).</summary>
+        public Match(ArenaConfig config, int seed, IReadOnlyList<IBot> bots, IReadOnlyList<string> names = null, IReadOnlyList<ChassisType?> chassis = null)
         {
             Config = config ?? throw new ArgumentNullException(nameof(config));
+            if (bots == null || bots.Count < 2 || bots.Count > 4) throw new ArgumentException("A match needs 2 to 4 bots.", nameof(bots));
             Seed = seed;
             _rng = new DeterministicRandom(seed);
+            _droneRng = new DeterministicRandom(unchecked(seed * 31 + 977));
             _cover = new ArenaRect[config.Cover.Count];
             for (int i = 0; i < _cover.Length; i++) _cover[i] = config.Cover[i].ToRect();
 
-            _robots = new[]
+            int n = bots.Count;
+            Teams = config.TeamMode && n == 4;
+            _robots = new Robot[n];
+            for (int i = 0; i < n; i++)
             {
-                new Robot(0, name0, bot0, chassis0 ?? ChassisOf(bot0), config, this),
-                new Robot(1, name1, bot1, chassis1 ?? ChassisOf(bot1), config, this),
-            };
+                string name = names != null && i < names.Count && names[i] != null ? names[i] : DefaultName(i);
+                ChassisType? forced = chassis != null && i < chassis.Count ? chassis[i] : null;
+                _robots[i] = new Robot(i, name, bots[i], forced ?? ChassisOf(bots[i]), config, this) { Team = Teams ? i % 2 : i };
+            }
             // Each robot plans on its own copy of the route map, varied a little by the seed (see NavGraph).
             foreach (Robot r in _robots)
                 r.Nav = new Navigator(new NavGraph(config, _cover, seed * 7919 + 101 * (r.Index + 1)), r, this) { Spend = (r.Bot as GuardedBot)?.Spend };
-            if (config.CustomSpawns)
+            PlaceSpawns();
+
+            for (int i = 0; i < config.DroneCount; i++)
             {
-                _robots[0].Position = new Vec2(config.Spawn0X, config.Spawn0Y);
-                _robots[0].Heading = config.Spawn0Heading;
-                _robots[1].Position = new Vec2(config.Spawn1X, config.Spawn1Y);
-                _robots[1].Heading = config.Spawn1Heading;
-            }
-            else
-            {
-                _robots[0].Position = new Vec2(config.SpawnInsetX, config.ArenaHeight * 0.5f);
-                _robots[0].Heading = 0f;
-                _robots[1].Position = new Vec2(config.ArenaWidth - config.SpawnInsetX, config.ArenaHeight * 0.5f);
-                _robots[1].Heading = 180f;
+                var d = new Drone { Id = i };
+                _drones.Add(d);
+                SpawnDrone(d);
             }
 
             ScheduleNextPickup();
@@ -118,6 +138,86 @@ namespace Coachbots.Sim
                 catch (BotBudgetExceededException e) { BudgetOverrun(r, "OnStart", e); }
                 catch (Exception e) { BotError(r, "OnStart", e); }
             }
+        }
+
+        public static string DefaultName(int index) =>
+            index == 0 ? "Cyan" : index == 1 ? "Magenta" : index == 2 ? "Lime" : index == 3 ? "White" : "Robot " + index;
+
+        /// <summary>
+        /// Robots 0 and 1 use the arena's spawns. With 4, each pair is split across the line between the spawns, so
+        /// robots 0 and 2 (a team in 2v2) start on one side and 1 and 3 on the other, mirrored through the centre.
+        /// With 3, the third starts off to the side of the centre. Spots are nudged clear of cover.
+        /// </summary>
+        private void PlaceSpawns()
+        {
+            ArenaConfig c = Config;
+            Vec2 s0, s1;
+            float h0, h1;
+            if (c.CustomSpawns)
+            {
+                s0 = new Vec2(c.Spawn0X, c.Spawn0Y); h0 = c.Spawn0Heading;
+                s1 = new Vec2(c.Spawn1X, c.Spawn1Y); h1 = c.Spawn1Heading;
+            }
+            else
+            {
+                s0 = new Vec2(c.SpawnInsetX, c.ArenaHeight * 0.5f); h0 = 0f;
+                s1 = new Vec2(c.ArenaWidth - c.SpawnInsetX, c.ArenaHeight * 0.5f); h1 = 180f;
+            }
+            int n = _robots.Length;
+            if (n == 2)
+            {
+                Place(0, s0, h0, false);
+                Place(1, s1, h1, false);
+                return;
+            }
+
+            Vec2 centre = new Vec2(c.ArenaWidth * 0.5f, c.ArenaHeight * 0.5f);
+            Vec2 along = (s1 - s0).Length > 1f ? (s1 - s0).Normalized : new Vec2(1f, 0f);
+            Vec2 side = new Vec2(-along.Y, along.X);
+            if (n == 3)
+            {
+                Place(0, s0 - side * 120f, 0f, true);
+                Place(1, s1 - side * 120f, 0f, true);
+                Place(2, centre + side * (c.ArenaHeight * 0.33f), 0f, true);
+                return;
+            }
+            float off = MathF.Min(250f, c.ArenaHeight * 0.28f);
+            Place(0, s0 + side * off, 0f, true);
+            Place(1, s1 - side * off, 0f, true);
+            Place(2, s0 - side * off, 0f, true);
+            Place(3, s1 + side * off, 0f, true);
+        }
+
+        private void Place(int i, Vec2 want, float heading, bool faceCentre)
+        {
+            Robot r = _robots[i];
+            r.Position = faceCentre ? FreeSpotNear(want, i) : want;
+            r.Heading = faceCentre ? ArenaMath.NormalizeAngle((new Vec2(Config.ArenaWidth * 0.5f, Config.ArenaHeight * 0.5f) - r.Position).Angle) : heading;
+        }
+
+        /// <summary>The nearest point to <paramref name="want"/> clear of walls, cover and the robots placed before this one.</summary>
+        private Vec2 FreeSpotNear(Vec2 want, int placedBefore)
+        {
+            ArenaConfig c = Config;
+            float m = c.CollisionRadius + 20f;
+            bool Free(Vec2 p)
+            {
+                if (p.X < m || p.Y < m || p.X > c.ArenaWidth - m || p.Y > c.ArenaHeight - m) return false;
+                foreach (ArenaRect b in _cover)
+                    if (p.X > b.MinX - m && p.X < b.MaxX + m && p.Y > b.MinY - m && p.Y < b.MaxY + m) return false;
+                for (int j = 0; j < placedBefore; j++)
+                    if (Vec2.Distance(p, _robots[j].Position) < c.CollisionRadius * 2f + 40f) return false;
+                return true;
+            }
+            want = new Vec2(ArenaMath.Clamp(want.X, m, c.ArenaWidth - m), ArenaMath.Clamp(want.Y, m, c.ArenaHeight - m));
+            if (Free(want)) return want;
+            for (float rad = 20f; rad <= 500f; rad += 20f)
+                for (int a = 0; a < 16; a++)
+                {
+                    Vec2 p = want + Vec2.FromAngle(a * 22.5f, rad);
+                    if (Free(p)) return p;
+                }
+            return want;
         }
 
         /// <summary>The chassis a bot asks for, or Standard if it doesn't say (or its answer is broken).</summary>
@@ -142,8 +242,19 @@ namespace Coachbots.Sim
                 ToSpecs(c.MainGun, r.MainGunEnergyCost, c.MainGun.ArmorWear), ToSpecs(c.MachineGun, r.MachineGunEnergyCost, r.MachineGunArmorWear), c.MaxEnergy, c.RepairRate, c.RepairEnergyPerHealth,
                 c.RadarStillRangeMultiplier, c.RadarMovingRangeMultiplier, c.OpeningRadarSeconds, c.OpeningRadarMultiplier, c.RadarSeesThroughCover,
                 c.SittingDuckRange, c.SittingDuckStillSpeed, c.SittingDuckGraceSeconds, c.SittingDuckDamageMultiplier,
-                r.Loadout, c.AllLoadouts(), c.NavPlanCost, c.NavQueryCost, c.NavCheckCost);
+                r.Loadout, c.AllLoadouts(), c.NavPlanCost, c.NavQueryCost, c.NavCheckCost,
+                _robots.Length, r.Team, TeammatesOf(r), c.FriendlyFire, c.DroneCount, c.DroneRange, c.DroneSpeed, c.DroneHealth);
         }
+
+        private int[] TeammatesOf(Robot r)
+        {
+            var list = new List<int>();
+            foreach (Robot o in _robots) if (o != r && o.Team == r.Team) list.Add(o.Index);
+            return list.ToArray();
+        }
+
+        /// <summary>True if <paramref name="a"/>'s shots and rams can hurt <paramref name="b"/>.</summary>
+        private bool CanHurt(Robot a, Robot b) => a != b && (a.Team != b.Team || Config.FriendlyFire);
 
         private static WeaponSpecs ToSpecs(WeaponSpec w, float energyCost, float armorWear) =>
             new WeaponSpecs(w.Damage, w.ProjectileSpeed, w.FireInterval, armorWear, w.SpreadDeg, energyCost);
@@ -222,8 +333,9 @@ namespace Coachbots.Sim
                 Fire(r, dt);
                 r.Controls.ResetTriggers();
             }
-            ResolveRobotCollision();
+            ResolveRobotCollisions();
             UpdateSittingDucks(dt);
+            StepDrones(dt);
 
             // 3. Shots fly.
             StepProjectiles(dt);
@@ -305,9 +417,15 @@ namespace Coachbots.Sim
             return hit;
         }
 
-        private void ResolveRobotCollision()
+        private void ResolveRobotCollisions()
         {
-            Robot a = _robots[0], b = _robots[1];
+            for (int i = 0; i < _robots.Length; i++)
+                for (int j = i + 1; j < _robots.Length; j++)
+                    ResolveRobotCollision(_robots[i], _robots[j]);
+        }
+
+        private void ResolveRobotCollision(Robot a, Robot b)
+        {
             if (!a.Alive || !b.Alive) return;
             Vec2 d = b.Position - a.Position;
             float dist = d.Length;
@@ -317,7 +435,7 @@ namespace Coachbots.Sim
 
             // Ramming: only unarmored parts take (small) health damage; armor is never touched.
             float closing = Vec2.Dot(a.Velocity - b.Velocity, n);
-            if (closing >= Config.RamMinClosingSpeed)
+            if (closing >= Config.RamMinClosingSpeed && CanHurt(a, b))
             {
                 float dmg = Config.RamDamageAtTopSpeed * closing / Config.TopSpeed;
                 Vec2 contact = a.Position + n * (dist * 0.5f);
@@ -359,15 +477,29 @@ namespace Coachbots.Sim
             ArenaConfig c = Config;
             foreach (Robot r in _robots)
             {
-                Robot foe = _robots[1 - r.Index];
-                bool close = r.Alive && foe.Alive && Vec2.Distance(r.Position, foe.Position) <= c.SittingDuckRange;
+                Robot foe = NearestEnemy(r);
+                bool close = r.Alive && foe != null && Vec2.Distance(r.Position, foe.Position) <= c.SittingDuckRange;
                 bool still = MathF.Abs(r.Speed) < c.SittingDuckStillSpeed;
                 r.StillUpCloseSeconds = close && still ? r.StillUpCloseSeconds + dt : 0f;
                 bool duck = r.StillUpCloseSeconds >= c.SittingDuckGraceSeconds;
                 if (duck && !r.SittingDuck)
-                    Emit(new SimEvent { Type = SimEventType.SittingDuck, Robot = r.Index, OtherRobot = foe.Index, Value = c.SittingDuckDamageMultiplier, Position = r.Position });
+                    Emit(new SimEvent { Type = SimEventType.SittingDuck, Robot = r.Index, OtherRobot = foe?.Index ?? -1, Value = c.SittingDuckDamageMultiplier, Position = r.Position });
                 r.SittingDuck = duck;
             }
+        }
+
+        /// <summary>The closest living robot on another team, or null.</summary>
+        private Robot NearestEnemy(Robot r)
+        {
+            Robot best = null;
+            float bestD = float.MaxValue;
+            foreach (Robot o in _robots)
+            {
+                if (o == r || !o.Alive || o.Team == r.Team) continue;
+                float d = Vec2.Distance(r.Position, o.Position);
+                if (d < bestD) { bestD = d; best = o; }
+            }
+            return best;
         }
 
         private float DamageTakenMultiplier(Robot r) => r.SittingDuck ? Config.SittingDuckDamageMultiplier : 1f;
@@ -471,7 +603,7 @@ namespace Coachbots.Sim
                 Vec2 delta = p.Velocity * dt;
 
                 float bestT = 1f;
-                int hitRobot = -1;
+                int hitRobot = -1, hitDrone = -1;
                 bool hitSomething = false;
                 Vec2 localNormal = Vec2.Zero, localPoint = Vec2.Zero, localDir = Vec2.Zero;
 
@@ -483,9 +615,10 @@ namespace Coachbots.Sim
                     }
                 }
 
+                Robot shooter = p.Owner >= 0 ? _robots[p.Owner] : null;
                 foreach (Robot r in _robots)
                 {
-                    if (r.Index == p.Owner || !r.Alive) continue;
+                    if (!r.Alive || (shooter != null && !CanHurt(shooter, r))) continue;
                     Vec2 ls = (start - r.Position).Rotated(-r.Heading);
                     Vec2 ld = delta.Rotated(-r.Heading);
                     float hx = Config.RobotLength * 0.5f, hy = Config.RobotWidth * 0.5f;
@@ -496,9 +629,23 @@ namespace Coachbots.Sim
                     }
                 }
 
+                // Robots' shots also hit drones (drones never hit each other).
+                if (shooter != null)
+                {
+                    for (int d = 0; d < _drones.Count; d++)
+                    {
+                        if (!_drones[d].Alive) continue;
+                        if (SegmentVsCircle(start, delta, _drones[d].Position, Config.DroneRadius, out float t) && t <= bestT)
+                        {
+                            bestT = t; hitSomething = true; hitRobot = -1; hitDrone = d;
+                        }
+                    }
+                }
+
                 if (hitSomething)
                 {
                     if (hitRobot >= 0) ApplyHit(_robots[hitRobot], p, start + delta * bestT, localPoint, localNormal, localDir);
+                    else if (hitDrone >= 0) HitDrone(_drones[hitDrone], p, start + delta * bestT);
                     _projectiles.RemoveAt(i);
                     continue;
                 }
@@ -576,6 +723,15 @@ namespace Coachbots.Sim
         {
             r.ContactsThisTick.Clear();
             r.PickupsThisTick.Clear();
+            r.AlliesThisTick.Clear();
+            r.DronesThisTick.Clear();
+            // Teammates are always known, radar or not.
+            foreach (Robot o in _robots)
+            {
+                if (o == r || !o.Alive || o.Team != r.Team) continue;
+                Vec2 d = o.Position - r.Position;
+                r.AlliesThisTick.Add(new RadarContact(o.Index, o.Position, o.Velocity, o.Heading, o.TurretHeading, d.Length, d.Angle, o.Chassis));
+            }
             if (Config.PickupsAlwaysVisible)
                 foreach (Pickup p in _pickups) r.PickupsThisTick.Add(new PickupInfo(p.Position, p.Energy));
 
@@ -583,9 +739,14 @@ namespace Coachbots.Sim
             if (range <= 0f) return;
             foreach (Robot o in _robots)
             {
-                if (o.Index == r.Index || !o.Alive) continue;
+                if (o.Index == r.Index || !o.Alive || o.Team == r.Team) continue;
                 if (!InRadarCone(r, o.Position, range, out float dist, out float bearing)) continue;
                 r.ContactsThisTick.Add(new RadarContact(o.Index, o.Position, o.Velocity, o.Heading, o.TurretHeading, dist, bearing, o.Chassis));
+            }
+            foreach (Drone d in _drones)
+            {
+                if (!d.Alive || !InRadarCone(r, d.Position, range, out float dist, out float bearing)) continue;
+                r.DronesThisTick.Add(new DroneContact(d.Id, d.Position, d.Velocity, dist, bearing, d.Fraction));
             }
             if (!Config.PickupsAlwaysVisible)
             {
@@ -703,19 +864,42 @@ namespace Coachbots.Sim
 
         private void CheckEnd()
         {
-            bool a = _robots[0].Alive, b = _robots[1].Alive;
-            if (a && b && Tick < Config.MaxTicks) return;
+            var aliveTeams = new List<int>();
+            foreach (Robot r in _robots) if (r.Alive && !aliveTeams.Contains(r.Team)) aliveTeams.Add(r.Team);
+            if (aliveTeams.Count >= 2 && Tick < Config.MaxTicks) return;
 
             int winner;
             string reason;
-            if (!a && !b) { winner = -1; reason = "both robots out"; }
-            else if (!a) { winner = 1; reason = $"{_robots[0].Name} is out"; }
-            else if (!b) { winner = 0; reason = $"{_robots[1].Name} is out"; }
+            if (_robots.Length == 2)
+            {
+                bool a = _robots[0].Alive, b = _robots[1].Alive;
+                if (!a && !b) { winner = -1; reason = "both robots out"; }
+                else if (!a) { winner = 1; reason = $"{_robots[0].Name} is out"; }
+                else if (!b) { winner = 0; reason = $"{_robots[1].Name} is out"; }
+                else
+                {
+                    float ia = _robots[0].Integrity, ib = _robots[1].Integrity;
+                    if (MathF.Abs(ia - ib) < 0.005f) { winner = -1; reason = "time up, integrity tied"; }
+                    else { winner = ia > ib ? 0 : 1; reason = $"time up, integrity {ia:P0} vs {ib:P0}"; }
+                }
+            }
+            else if (aliveTeams.Count == 0) { winner = -1; reason = "all robots out"; }
+            else if (aliveTeams.Count == 1) { winner = aliveTeams[0]; reason = $"{TeamLabel(winner)} {(Teams ? "are" : "is")} the last standing"; }
             else
             {
-                float ia = _robots[0].Integrity, ib = _robots[1].Integrity;
-                if (MathF.Abs(ia - ib) < 0.005f) { winner = -1; reason = "time up, integrity tied"; }
-                else { winner = ia > ib ? 0 : 1; reason = $"time up, integrity {ia:P0} vs {ib:P0}"; }
+                // Time up: the best team integrity among teams still standing (a team's average; knocked-out members count 0).
+                float best = -1f, second = -1f;
+                winner = -1;
+                foreach (int t in aliveTeams)
+                {
+                    float sum = 0f; int members = 0;
+                    foreach (Robot r in _robots) if (r.Team == t) { sum += r.Alive ? r.Integrity : 0f; members++; }
+                    float score = sum / Math.Max(1, members);
+                    if (score > best) { second = best; best = score; winner = t; }
+                    else if (score > second) second = score;
+                }
+                if (best - second < 0.005f) { winner = -1; reason = "time up, integrity tied"; }
+                else reason = $"time up, {TeamLabel(winner)} {(Teams ? "have" : "has")} the most integrity ({best:P0})";
             }
 
             IsOver = true;
@@ -723,13 +907,146 @@ namespace Coachbots.Sim
             Emit(new SimEvent { Type = SimEventType.MatchEnded, Robot = winner, Text = reason });
         }
 
+        /// <summary>A team's name for messages: the robot's name, or both members' names in 2v2.</summary>
+        public string TeamLabel(int team)
+        {
+            if (!Teams) return team >= 0 && team < _robots.Length ? _robots[team].Name : "?";
+            var names = new List<string>();
+            foreach (Robot r in _robots) if (r.Team == team) names.Add(r.Name);
+            return string.Join(" and ", names);
+        }
+
+        // ---------------------------------------------------------------- drones
+
+        /// <summary>Puts a drone at a random spot well away from every living robot, at full health.</summary>
+        private void SpawnDrone(Drone d)
+        {
+            ArenaConfig c = Config;
+            float m = 60f;
+            Vec2 best = new Vec2(c.ArenaWidth * 0.5f, c.ArenaHeight * 0.5f);
+            float bestClear = -1f;
+            for (int attempt = 0; attempt < 30; attempt++)
+            {
+                Vec2 p = new Vec2(_droneRng.Range(m, c.ArenaWidth - m), _droneRng.Range(m, c.ArenaHeight - m));
+                float clear = float.MaxValue;
+                foreach (Robot r in _robots) if (r.Alive) clear = MathF.Min(clear, Vec2.Distance(p, r.Position));
+                foreach (Drone o in _drones) if (o != d && o.Alive) clear = MathF.Min(clear, Vec2.Distance(p, o.Position) * 4f);
+                if (clear > bestClear) { bestClear = clear; best = p; }
+                if (clear >= c.DroneSpawnClearance) break;
+            }
+            d.Position = best;
+            d.Velocity = Vec2.Zero;
+            d.MaxHealth = c.DroneHealth;
+            d.Health = c.DroneHealth;
+            d.Cooldown = c.DroneGun.FireInterval * (1f + _droneRng.NextFloat());
+            d.Target = -1;
+            d.RespawnTick = 0;
+            Emit(new SimEvent { Type = SimEventType.DroneSpawned, Value = d.Id, Position = d.Position });
+        }
+
+        /// <summary>Drones drift toward the nearest robot, keep apart from each other and shoot whatever robot is in range.</summary>
+        private void StepDrones(float dt)
+        {
+            ArenaConfig c = Config;
+            foreach (Drone d in _drones)
+            {
+                if (!d.Alive)
+                {
+                    if (d.RespawnTick > 0 && Tick >= d.RespawnTick) SpawnDrone(d);
+                    continue;
+                }
+
+                Robot near = null;
+                float nearD = float.MaxValue;
+                foreach (Robot r in _robots)
+                {
+                    if (!r.Alive) continue;
+                    float dist = Vec2.Distance(d.Position, r.Position);
+                    if (dist < nearD) { nearD = dist; near = r; }
+                }
+
+                Vec2 vel = Vec2.Zero;
+                d.Target = -1;
+                if (near != null)
+                {
+                    Vec2 to = near.Position - d.Position;
+                    if (nearD > c.DroneHoldDistance && nearD > 1e-3f) vel = to / nearD * c.DroneSpeed;
+                    d.GunHeading = to.Angle;
+                    if (nearD <= c.DroneRange) d.Target = near.Index;
+                }
+                foreach (Drone o in _drones)
+                {
+                    if (o == d || !o.Alive) continue;
+                    Vec2 away = d.Position - o.Position;
+                    float dist = away.Length;
+                    if (dist < 60f && dist > 1e-3f) vel += away / dist * c.DroneSpeed;
+                }
+                if (vel.Length > c.DroneSpeed) vel = vel.Normalized * c.DroneSpeed;
+                d.Velocity = vel;
+                Vec2 p = d.Position + vel * dt;
+                float rad = c.DroneRadius;
+                d.Position = new Vec2(ArenaMath.Clamp(p.X, rad, c.ArenaWidth - rad), ArenaMath.Clamp(p.Y, rad, c.ArenaHeight - rad));
+
+                d.Cooldown -= dt;
+                if (d.Target >= 0 && d.Cooldown <= 0f)
+                {
+                    WeaponSpec w = c.DroneGun;
+                    float angle = d.GunHeading + _droneRng.NextSigned() * w.SpreadDeg;
+                    Vec2 dir = Vec2.FromAngle(angle);
+                    _projectiles.Add(new Projectile
+                    {
+                        Owner = -1,
+                        Weapon = WeaponType.DroneGun,
+                        Position = d.Position + dir * (rad + 4f),
+                        Velocity = dir * w.ProjectileSpeed,
+                        Damage = w.Damage,
+                        ArmorWear = w.ArmorWear,
+                        RangeLeft = w.MaxRange,
+                        FiredTick = Tick,
+                    });
+                    d.Cooldown = w.FireInterval;
+                    Emit(new SimEvent { Type = SimEventType.DroneFired, Value = d.Id, Value2 = angle, OtherRobot = d.Target, Position = d.Position, Weapon = WeaponType.DroneGun });
+                }
+            }
+        }
+
+        private void HitDrone(Drone d, Projectile p, Vec2 at)
+        {
+            float dealt = MathF.Min(p.Damage, d.Health);
+            d.Health -= dealt;
+            if (d.Health < 1e-4f) d.Health = 0f;
+            Emit(new SimEvent { Type = SimEventType.DroneHit, Robot = p.Owner, Weapon = p.Weapon, Value = dealt, Value2 = d.Id, Position = at });
+            if (d.Alive) return;
+
+            Emit(new SimEvent { Type = SimEventType.DroneDestroyed, Robot = p.Owner, Value = d.Id, Position = d.Position });
+            d.RespawnTick = Tick + Math.Max(1, (int)MathF.Round(Config.DroneRespawnSeconds * Config.TickRate));
+            d.Target = -1;
+            if (Config.DroneEnergyDrop > 0f)
+            {
+                _pickups.Add(new Pickup { Position = d.Position, Energy = Config.DroneEnergyDrop });
+                Emit(new SimEvent { Type = SimEventType.PickupSpawned, Position = d.Position, Value = Config.DroneEnergyDrop });
+            }
+        }
+
+        /// <summary>First crossing of the segment start..start+delta into a circle, as a fraction of delta.</summary>
+        private static bool SegmentVsCircle(Vec2 start, Vec2 delta, Vec2 centre, float radius, out float t)
+        {
+            t = 0f;
+            Vec2 f = start - centre;
+            float a = Vec2.Dot(delta, delta);
+            float cc = Vec2.Dot(f, f) - radius * radius;
+            if (cc <= 0f) return true;
+            if (a < 1e-8f) return false;
+            float b = 2f * Vec2.Dot(f, delta);
+            float disc = b * b - 4f * a * cc;
+            if (disc < 0f) return false;
+            t = (-b - MathF.Sqrt(disc)) / (2f * a);
+            return t >= 0f && t <= 1f;
+        }
+
         // ---------------------------------------------------------------- helpers
 
-        private void RecordTrack()
-        {
-            Robot a = _robots[0], b = _robots[1];
-            _track.Add(new TrackSample(Tick, a.Position, a.Heading, a.Speed, a.Alive, b.Position, b.Heading, b.Speed, b.Alive));
-        }
+        private void RecordTrack() => _track.Add(new TrackSample(Tick, _robots));
 
         private void Emit(SimEvent e)
         {
@@ -772,6 +1089,7 @@ namespace Coachbots.Sim
                 Mix(r.TurretRelative); Mix(r.RadarRelative);
                 foreach (PartState p in r.Parts) { Mix(p.Health); Mix(p.Armor); }
             }
+            foreach (Drone d in _drones) { Mix(d.Position.X); Mix(d.Position.Y); Mix(d.Health); }
             Mix(Tick); Mix(_events.Count); Mix(_projectiles.Count); Mix(_pickups.Count);
             return h;
         }

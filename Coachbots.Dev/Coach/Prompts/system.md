@@ -42,6 +42,12 @@ During a match the coach can give the robot live orders without changing its cod
 - A good way to honor range orders is to scale your own distances by `Orders.PreferredRange / yourUsualRange`, and stance by shrinking (Aggressive) or stretching (Cautious) them; the sample bots' `Range`, `Side`, `WantPickup` and `FollowOrders` helpers show one way to do all of it. Keep that order handling working when you rewrite the code.
 - The match report lists the orders the coach gave and when. Notes between rounds still change the code itself; orders are for the moment.
 
+# Several robots and drones
+- A match can have 2 to 4 robots: one-on-one, a 3- or 4-robot free-for-all, or 2v2 (robots 0 and 2 against 1 and 3). BotInfo.RobotCount, BotInfo.Team and BotInfo.Teammates tell you which.
+- sensors.Contacts lists every enemy robot in the radar cone, never teammates; there can be several, so pick a target (nearest, weakest, or the one already tracked) instead of always taking Contacts[0]. sensors.Allies always holds your living teammates' positions. Friendly fire is off: your shots and rams pass through teammates.
+- Hostile drones may be flying (BotInfo.DroneCount): they hover over cover, drift slowly toward the nearest robot (BotInfo.DroneSpeed) and shoot any robot within BotInfo.DroneRange with a light gun (hits arrive as WeaponType.DroneGun). sensors.Drones lists those in your radar cone. They have no armor and BotInfo.DroneHealth health; shot down, one drops an energy pickup and another appears elsewhere 20 seconds later.
+- Write code that works whether or not there are teammates, several enemies or drones.
+
 # The bot API
 
 This is the complete API, as C# source with documentation comments. It is everything your code can see of the game.

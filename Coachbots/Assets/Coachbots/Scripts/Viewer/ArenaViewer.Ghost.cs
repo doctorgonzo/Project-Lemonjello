@@ -45,12 +45,16 @@ namespace Coachbots.Viewer
             cfg.RadarSeesThroughCover = _radarThroughCover;
             cfg.RadarMovingRangeMultiplier = _radarMoving;
             cfg.RadarStillRangeMultiplier = _radarStill;
+            cfg.TeamMode = _mode == ModeTeams;
+            cfg.DroneCount = _droneCount;
             return cfg;
         }
 
         /// <summary>Sets up a ghost for each side whose bot was coached from an earlier version.</summary>
         private void StartGhosts()
         {
+            _ghosts[0] = null; _ghosts[1] = null;
+            if (RobotCount != 2) return; // before/after ghosts are for one-on-one matches only
             for (int side = 0; side < 2; side++)
             {
                 _ghosts[side] = null;

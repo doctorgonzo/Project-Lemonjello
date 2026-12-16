@@ -86,6 +86,22 @@ Getting around cover is a built-in game service, so AI-written code spends its e
 - **Sample bots** use it through a shared `GoTo` helper (re-plans when the goal moves 40+ units or every 0.5 s); the old look-ahead steering is now only a fallback for heading-based moves (orbits, dodges).
 - **Measured:** on random goals across all arenas, planned routes reach 147 goals vs 106 with the old steering, and stuck time falls from 2.0% to 0.6% (The Wall: 28 vs 4).
 
+## Drones (decided 2026-12-16)
+- Hostile drones: small red X-frame quad-rotors with spinning rotor rings and a faint range circle.
+- They fly over cover, drift slowly toward the nearest robot (**35 u/s** *(proposed)*, holding at 200 u) and shoot any robot within **350 u** *(proposed)* with a **light gun** (4 damage every 0.2 s, wears armor slowly *(proposed)*). Robots only: drones never shoot each other.
+- **Destroyable** (40 health, no armor *(proposed)*); shot down, a drone **drops an energy pickup** (+25) where it fell and a new one appears at a random spot away from robots **20 s** later.
+- Count: **setup screen slider, 0-6** (default 0). Their shots stop at cover. Bots see them in `ISensors.Drones`.
+- Sample bots shoot the nearest drone when no enemy robot is close (or a drone is right on top of them).
+
+## 3-4 robots (decided 2026-12-16)
+- Setup **MODE**: 1v1, 3-robot free-for-all, 4-robot free-for-all, or **2v2 teams** (cyan + lime against magenta + white *(proposed pairing)*).
+- Robot colors 3 and 4: **lime (#B6FF3B)** and **ice white (#E8F0FF)**.
+- Friendly fire off *(proposed)*: shots and rams pass through teammates. Teammates always know each other's positions (`ISensors.Allies`); `Contacts` lists enemies only.
+- Spawns: robots 0 and 1 on the arena's spawns; with 4, each spawn splits into a pair (teammates together in 2v2); with 3, the third starts off to the side of the centre.
+- Winning: last robot (or team) standing; at time-up the best integrity among those still standing (a team's average, knocked-out members count 0).
+- Live orders: **any robot**, Tab cycles through all of them. Code coaching works for every robot (Tab pages through them). Series and before/after ghosts stay one-on-one.
+- HUD: compact panels, two stacked in each top corner.
+
 ## Before/after and series (decided 2026-12-15)
 - **Ghost overlay:** when a robot fields a coached version, the version it was coached from replays on the same seed, arena and opponent in the background. Its path shows as a faint dashed trail and outline, with a "PATHS SPLIT" marker where the new version first leaves the old route, and an X where the old one was knocked out. The HUD and the result card say how the old version did. **G** toggles it.
 - **Code changes:** the coach screen keeps the AI's plain-English change list. **F2** (or the button) opens a side-by-side diff: removed lines red on the left, added lines green on the right, long unchanged runs folded. Up/Down/wheel scroll, PgUp/PgDn, N/P jump between changes, Esc back.

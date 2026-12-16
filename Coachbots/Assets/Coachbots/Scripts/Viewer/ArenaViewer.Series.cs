@@ -170,6 +170,7 @@ namespace Coachbots.Viewer
 
         private void CycleFormat(int delta)
         {
+            if (RobotCount != 2) { _seriesBestOf = 1; return; } // series are one-on-one only
             int i = System.Array.IndexOf(SeriesFormats, _seriesBestOf);
             _seriesBestOf = SeriesFormats[Wrap(i + delta, SeriesFormats.Length)];
         }

@@ -58,8 +58,12 @@ namespace Coachbots.Api
         /// <summary>The part being repaired, or null. While repairing you can't fire and move at half speed.</summary>
         PartId? Repairing { get; }
 
-        /// <summary>Enemies inside the radar cone this tick.</summary>
+        /// <summary>Enemy robots inside the radar cone this tick (with 3-4 robots there can be several). Never teammates.</summary>
         IReadOnlyList<RadarContact> Contacts { get; }
+        /// <summary>Your living teammates, always known wherever they are (empty in a free-for-all). See BotInfo.Teammates.</summary>
+        IReadOnlyList<RadarContact> Allies { get; }
+        /// <summary>Hostile drones inside the radar cone this tick. Shooting one down leaves an energy pickup where it fell.</summary>
+        IReadOnlyList<DroneContact> Drones { get; }
         /// <summary>Hits taken this tick, including rams.</summary>
         IReadOnlyList<HitReport> HitsTaken { get; }
         /// <summary>Energy pickups inside the radar cone this tick. Remember them yourself if you need to.</summary>

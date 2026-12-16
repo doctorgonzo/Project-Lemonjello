@@ -120,7 +120,7 @@ namespace Coachbots.Viewer
                 m = new Match(new ArenaConfig(), 0, new Skirmisher(), new Brawler(), "Preview", "Preview", t, t);
                 _previewByChassis[t] = m;
             }
-            return m.Robots[side];
+            return m.Robots[side % 2];
         }
 
         /// <summary>Reload status for the data panel, per chassis.</summary>

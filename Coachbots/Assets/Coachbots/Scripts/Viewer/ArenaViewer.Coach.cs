@@ -41,7 +41,9 @@ namespace Coachbots.Viewer
         private CoachLink _link;
         private bool _coachOpen;
         private int _coachSide;
-        private readonly CoachSlot[] _slots = { new CoachSlot(), new CoachSlot() };
+        private readonly CoachSlot[] _slots = { new CoachSlot(), new CoachSlot(), new CoachSlot(), new CoachSlot() };
+        /// <summary>Robots that can be coached: the ones in the last match.</summary>
+        private int CoachCount => _match != null ? _match.Robots.Count : 2;
         private readonly List<(Rect rect, Action action)> _coachHits = new List<(Rect, Action)>();
 
         private BotLibrary Library => _library ??= new BotLibrary();
@@ -65,7 +67,7 @@ namespace Coachbots.Viewer
             _coachOpen = true;
             _coachSide = side;
             _paused = true;
-            for (int i = 0; i < 2; i++)
+            for (int i = 0; i < _slots.Length; i++)
                 if (_slots[i].State != CoachState.Waiting) { _slots[i].State = CoachState.Editing; }
             Link.EnsureRunning(); // warm up the helper while the coach types
         }
@@ -104,7 +106,7 @@ namespace Coachbots.Viewer
             if (k != null)
             {
                 bool shift = k.leftShiftKey.isPressed || k.rightShiftKey.isPressed;
-                if (k.tabKey.wasPressedThisFrame) _coachSide = 1 - _coachSide;
+                if (k.tabKey.wasPressedThisFrame) _coachSide = (_coachSide + 1) % CoachCount;
                 if (k.escapeKey.wasPressedThisFrame) { CloseCoach(); return; }
                 if (k.f5Key.wasPressedThisFrame) { Rematch(); return; }
                 if (k.f2Key.wasPressedThisFrame) { OpenDiff(_coachSide); return; }
@@ -224,17 +226,21 @@ namespace Coachbots.Viewer
             if (_match?.Result != null)
             {
                 MatchResult res = _match.Result;
-                string head = res.Winner < 0 ? "LAST MATCH: DRAW" : $"LAST MATCH: {_match.Robots[res.Winner].Name.ToUpperInvariant()} WON";
+                string head = res.Winner < 0 ? "LAST MATCH: DRAW" : $"LAST MATCH: {WinnerName(res.Winner)} WON";
                 _canvas.Text($"{head}  ·  {res.Reason.ToUpperInvariant()}  ·  {_arenas[_arenaPicked].Name.ToUpperInvariant()}", new Vector2(w * 0.5f, 818f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
             }
             else if (_match != null)
                 _canvas.Text($"MATCH STOPPED AT {FormatTime(_match.Time)}", new Vector2(w * 0.5f, 818f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
 
-            DrawCoachColumn(0, new Rect(40f, 150f, 740f, 640f));
-            DrawCoachColumn(1, new Rect(820f, 150f, 740f, 640f));
+            // Two columns at a time; with 3-4 robots, Tab pages to the pair holding the robot being coached.
+            int first = (_coachSide / 2) * 2;
+            DrawCoachColumn(first, new Rect(40f, 150f, 740f, 640f));
+            if (first + 1 < CoachCount) DrawCoachColumn(first + 1, new Rect(820f, 150f, 740f, 640f));
+            if (CoachCount > 2)
+                _canvas.Text($"ROBOTS {first + 1}-{Mathf.Min(first + 2, CoachCount)} OF {CoachCount}  ·  TAB FOR THE NEXT ROBOT", new Vector2(w * 0.5f, 800f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
 
             // Buttons.
-            bool anyWaiting = _slots[0].State == CoachState.Waiting || _slots[1].State == CoachState.Waiting;
+            bool anyWaiting = Array.Exists(_slots, s => s.State == CoachState.Waiting);
             Rect rematch = new Rect(w * 0.5f - 330f, 60f, 320f, 56f), back = new Rect(w * 0.5f + 10f, 60f, 320f, 56f);
             Button(rematch, anyWaiting ? RematchLabel.Split('·')[0].Trim() + " (AI STILL WORKING)" : RematchLabel, NeonPalette.Bright, Rematch);
             DrawSeriesCoachBanner(w);

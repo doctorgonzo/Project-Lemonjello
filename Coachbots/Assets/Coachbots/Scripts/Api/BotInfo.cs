@@ -78,6 +78,20 @@ namespace Coachbots.Api
         /// <summary>Operations a Nav.IsFree or Nav.ClearShot call takes from your tick budget.</summary>
         public int NavCheckCost { get; }
 
+        /// <summary>Robots in the match, 2 to 4.</summary>
+        public int RobotCount { get; }
+        /// <summary>Your team. In a free-for-all every robot is its own team (team = robot index); in 2v2, robots 0 and 2 are team 0, robots 1 and 3 team 1.</summary>
+        public int Team { get; }
+        /// <summary>Robot indexes of your teammates (empty in a free-for-all). Their positions are always in ISensors.Allies.</summary>
+        public IReadOnlyList<int> Teammates { get; }
+        /// <summary>False: your shots and rams pass through and never hurt teammates.</summary>
+        public bool FriendlyFire { get; }
+        /// <summary>Hostile drones at the start (see ISensors.Drones). They shoot any robot within DroneRange.</summary>
+        public int DroneCount { get; }
+        public float DroneRange { get; }
+        public float DroneSpeed { get; }
+        public float DroneHealth { get; }
+
         public BotInfo(int robotIndex, float arenaWidth, float arenaHeight, IReadOnlyList<ArenaRect> cover, int tickRate,
             float maxMatchSeconds, float topSpeed, float acceleration, float turnRate, float turretTurnRate,
             float radarSweepRate, float radarRange, float radarArc, WeaponSpecs mainGun, WeaponSpecs machineGun,
@@ -85,8 +99,12 @@ namespace Coachbots.Api
             float openingRadarSeconds, float openingRadarMultiplier, bool radarSeesThroughCover = true,
             float sittingDuckRange = 120f, float sittingDuckStillSpeed = 15f, float sittingDuckGraceSeconds = 0.75f, float sittingDuckDamageMultiplier = 1.5f,
             Loadout loadout = null, IReadOnlyList<Loadout> loadouts = null,
-            int navPlanCost = 2000, int navQueryCost = 6000, int navCheckCost = 50)
+            int navPlanCost = 2000, int navQueryCost = 6000, int navCheckCost = 50,
+            int robotCount = 2, int team = -1, IReadOnlyList<int> teammates = null, bool friendlyFire = false,
+            int droneCount = 0, float droneRange = 0f, float droneSpeed = 0f, float droneHealth = 0f)
         {
+            RobotCount = robotCount; Team = team >= 0 ? team : robotIndex; Teammates = teammates ?? System.Array.Empty<int>();
+            FriendlyFire = friendlyFire; DroneCount = droneCount; DroneRange = droneRange; DroneSpeed = droneSpeed; DroneHealth = droneHealth;
             NavPlanCost = navPlanCost; NavQueryCost = navQueryCost; NavCheckCost = navCheckCost;
             Loadout = loadout ?? new Loadout(ChassisType.Standard, "Standard", true, true, false, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f);
             Loadouts = loadouts ?? new[] { Loadout };

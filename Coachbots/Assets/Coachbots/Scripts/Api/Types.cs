@@ -50,6 +50,8 @@ namespace Coachbots.Api
         MachineGun = 1,
         /// <summary>A collision with another robot. Damages only parts with no armor left, and never wears armor.</summary>
         Ram = 2,
+        /// <summary>A hostile drone's gun.</summary>
+        DroneGun = 3,
     }
 
     /// <summary>The state of one part, as the robot sees it.</summary>
@@ -75,7 +77,25 @@ namespace Coachbots.Api
         public bool Damaged => !Destroyed && Health < MaxHealth;
     }
 
-    /// <summary>An enemy robot seen by radar this tick.</summary>
+    /// <summary>A hostile drone seen by radar this tick. Drones fly over cover, chase slowly and shoot any robot in range.</summary>
+    public readonly struct DroneContact
+    {
+        public readonly int Id;
+        public readonly Vec2 Position;
+        public readonly Vec2 Velocity;
+        public readonly float Distance;
+        /// <summary>Absolute angle from you to the drone.</summary>
+        public readonly float Bearing;
+        /// <summary>Health left, 0..1.</summary>
+        public readonly float Health;
+
+        public DroneContact(int id, Vec2 position, Vec2 velocity, float distance, float bearing, float health)
+        {
+            Id = id; Position = position; Velocity = velocity; Distance = distance; Bearing = bearing; Health = health;
+        }
+    }
+
+    /// <summary>An enemy robot seen by radar this tick (or, in ISensors.Allies, a teammate).</summary>
     public readonly struct RadarContact
     {
         public readonly int RobotIndex;

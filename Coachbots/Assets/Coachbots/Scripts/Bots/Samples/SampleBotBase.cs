@@ -14,6 +14,8 @@ namespace Coachbots.Bots.Samples
         protected Vec2 TargetVel;
         protected float TargetHeading;
         protected float LastSeenTime = -999f;
+        /// <summary>Robot index of the enemy being tracked, or -1. With several enemies it sticks to one while it can see it.</summary>
+        protected int TargetIndex = -1;
 
         public virtual void OnStart(BotInfo info) { Info = info; }
 
@@ -27,6 +29,7 @@ namespace Coachbots.Bots.Samples
             _orders = s.Orders;
             Think(s, c);
             FollowOrders(s, c);
+            ShootDrones(s, c);
             BreakAway(s, c);
             Unstick(s, c);
         }
@@ -417,10 +420,17 @@ namespace Coachbots.Bots.Samples
         {
             if (s.Contacts.Count > 0)
             {
-                RadarContact t = s.Contacts[0];
-                HasTarget = true; TargetPos = t.Position; TargetVel = t.Velocity; TargetHeading = t.Heading; LastSeenTime = s.Time;
+                // Keep the enemy already tracked if it's in view, otherwise switch to the nearest one.
+                int pick = 0;
+                for (int i = 0; i < s.Contacts.Count; i++)
+                {
+                    if (s.Contacts[i].RobotIndex == TargetIndex) { pick = i; break; }
+                    if (s.Contacts[i].Distance < s.Contacts[pick].Distance) pick = i;
+                }
+                RadarContact t = s.Contacts[pick];
+                HasTarget = true; TargetIndex = t.RobotIndex; TargetPos = t.Position; TargetVel = t.Velocity; TargetHeading = t.Heading; LastSeenTime = s.Time;
             }
-            else if (s.HitsTaken.Count > 0 && SecondsSinceSeen(s) > 1f)
+            else if (s.HitsTaken.Count > 0 && SecondsSinceSeen(s) > 1f && s.HitsTaken[0].Weapon != WeaponType.DroneGun)
             {
                 // Can't see the shooter: guess it's 400 units back along the shot.
                 HasTarget = true;
@@ -446,6 +456,29 @@ namespace Coachbots.Bots.Samples
             {
                 c.RadarTurn = 1f;
             }
+        }
+
+        /// <summary>
+        /// Drones: when no enemy robot is close (or a drone is right on top of the robot), turn the turret on the
+        /// nearest drone in range and shoot it down, for the energy it drops. Main guns only on chassis without a machine gun.
+        /// </summary>
+        private void ShootDrones(ISensors s, IControls c)
+        {
+            if (s.Drones.Count == 0) return;
+            DroneContact d = s.Drones[0];
+            for (int i = 1; i < s.Drones.Count; i++) if (s.Drones[i].Distance < d.Distance) d = s.Drones[i];
+            bool enemyClose = HasTarget && SecondsSinceSeen(s) < 1.5f && Vec2.Distance(s.Position, TargetPos) < 650f;
+            if (enemyClose && d.Distance > 220f) return;
+            if (d.Distance > Info.DroneRange + 80f) return;
+
+            bool mg = Info.Loadout.HasMachineGun;
+            float shotSpeed = mg ? Info.MachineGun.ProjectileSpeed : Info.MainGun.ProjectileSpeed;
+            Vec2 aim = d.Position + d.Velocity * (d.Distance / shotSpeed);
+            float bearing = ArenaMath.AngleTo(s.Position, aim);
+            c.TurretTurn = ArenaMath.TurnToward(s.TurretHeading, bearing, PerTick(Info.TurretTurnRate));
+            if (System.MathF.Abs(ArenaMath.AngleDelta(s.TurretHeading, bearing)) > 6f) return;
+            if (mg) c.FireMachineGun = true;
+            else { c.FireMainGun = true; c.FireSecondMainGun = true; }
         }
 
         /// <summary>Repairs the most damaged part below the threshold, if there's energy to spare.</summary>

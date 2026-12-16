@@ -70,16 +70,16 @@ namespace Coachbots.Viewer
         public static readonly float[] DepthAlpha = { 1f, 0.55f, 0.38f, 0.27f, 0.2f };
 
         private readonly List<Popup> _all = new List<Popup>();
-        private readonly float[] _lastShow = new float[2];
-        private readonly float[] _lastHide = new float[2];
-        private readonly float[] _side = { 1f, -1f };
+        private const int MaxOwners = 4;
+        private readonly float[] _lastShow = new float[MaxOwners];
+        private readonly float[] _lastHide = new float[MaxOwners];
+        private readonly float[] _side = { 1f, -1f, 1f, -1f };
         private readonly List<Popup> _scratch = new List<Popup>();
 
         public void Clear()
         {
             _all.Clear();
-            for (int i = 0; i < 2; i++) { _lastShow[i] = 0f; _lastHide[i] = 0f; }
-            _side[0] = 1f; _side[1] = -1f;
+            for (int i = 0; i < MaxOwners; i++) { _lastShow[i] = 0f; _lastHide[i] = 0f; _side[i] = i % 2 == 0 ? 1f : -1f; }
         }
 
         /// <summary>Finds a live card with this key, or null.</summary>
@@ -131,7 +131,7 @@ namespace Coachbots.Viewer
             _all.RemoveAll(p => now > p.HideAt + FadeOut);
             CardRects.Clear();
 
-            for (int owner = 0; owner < 2; owner++)
+            for (int owner = 0; owner < Mathf.Min(MaxOwners, robotPos.Length); owner++)
             {
                 _scratch.Clear();
                 foreach (Popup p in _all) if (p.Owner == owner && now >= p.ShowAt) _scratch.Add(p);
@@ -139,7 +139,16 @@ namespace Coachbots.Viewer
                 // Newest (most recently touched) in front.
                 _scratch.Sort((a, b) => b.Touched.CompareTo(a.Touched));
 
-                Vector2 me = robotPos[owner], other = robotPos[1 - owner];
+                // The nearest other living robot: cards go on the far side from it.
+                Vector2 me = robotPos[owner], other = me;
+                bool otherAlive = false;
+                float nearest = float.MaxValue;
+                for (int j = 0; j < robotPos.Length; j++)
+                {
+                    if (j == owner || !alive[j]) continue;
+                    float d = (robotPos[j] - me).sqrMagnitude;
+                    if (d < nearest) { nearest = d; other = robotPos[j]; otherAlive = true; }
+                }
 
                 // Measure cards and the column they make.
                 float maxW = 0f, totalH = 0f;
@@ -154,7 +163,7 @@ namespace Coachbots.Viewer
 
                 // Side: the column sits beside the robot, away from the opponent (with hysteresis so it doesn't flap).
                 float dx = me.x - other.x;
-                if (!alive[1 - owner]) _side[owner] = me.x < arenaSize.x * 0.5f ? 1f : -1f;
+                if (!otherAlive) _side[owner] = me.x < arenaSize.x * 0.5f ? 1f : -1f;
                 else if (Mathf.Abs(dx) > 24f) _side[owner] = Mathf.Sign(dx);
                 float side = _side[owner];
                 if (side > 0f && me.x + SideOffset + maxW > arenaSize.x - 6f) side = -1f;

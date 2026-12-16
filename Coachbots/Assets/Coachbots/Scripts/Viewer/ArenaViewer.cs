@@ -39,12 +39,12 @@ namespace Coachbots.Viewer
         private readonly List<Fx> _fx = new List<Fx>();
         private readonly NeonParticles _particles = new NeonParticles();
         private float _lastParticleTime;
-        private readonly List<Vector2>[] _trails = { new List<Vector2>(), new List<Vector2>() };
+        private readonly List<Vector2>[] _trails = { new List<Vector2>(), new List<Vector2>(), new List<Vector2>(), new List<Vector2>() };
         private readonly PopupStack _popups = new PopupStack();
         private readonly LabelLayout _labels = new LabelLayout();
         private readonly List<Rect> _labelObstacles = new List<Rect>();
-        private readonly Vector2[] _popupPos = new Vector2[2];
-        private readonly bool[] _popupAlive = new bool[2];
+        private readonly Vector2[] _popupPos = new Vector2[4];
+        private readonly bool[] _popupAlive = new bool[4];
         private readonly List<string> _feed = new List<string>();
         private readonly List<Color> _feedColors = new List<Color>();
 
@@ -108,7 +108,11 @@ namespace Coachbots.Viewer
             ResolvePicks(seed);
             ApplySeriesPicks(kept);
             _cfg = BuildMatchConfig();
-            _match = new Match(_cfg, seed, MakeBot(_botPicked[0]), MakeBot(_botPicked[1]), Library.Bots[_botPicked[0]].Name, Library.Bots[_botPicked[1]].Name);
+            int n = RobotCount;
+            var bots = new IBot[n];
+            var names = new string[n];
+            for (int i = 0; i < n; i++) { bots[i] = MakeBot(_botPicked[i]); names[i] = Library.Bots[_botPicked[i]].Name; }
+            _match = new Match(_cfg, seed, bots, names);
             _accumulator = 0f;
             _eventCursor = 0;
             _overSince = -1f;
@@ -175,7 +179,7 @@ namespace Coachbots.Viewer
             TrackGhostSplit();
             if (_match.Tick % 4 == 0)
             {
-                for (int i = 0; i < 2; i++)
+                for (int i = 0; i < _match.Robots.Count; i++)
                 {
                     Robot r = _match.Robots[i];
                     if (!r.Alive) continue;
@@ -200,7 +204,7 @@ namespace Coachbots.Viewer
             if (SeriesDecided && _match != null && _match.IsOver && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)) EnterSetup();
             if (k.cKey.wasPressedThisFrame) OpenCoach(0);
             if (k.gKey.wasPressedThisFrame) _showGhosts = !_showGhosts;
-            if (k.tKey.wasPressedThisFrame) OpenOrderLine(_orderSide);
+            if (k.tKey.wasPressedThisFrame) OpenOrderLine(_match != null && _orderSide < _match.Robots.Count ? _orderSide : 0);
         }
 
         private void FitCamera()
@@ -301,7 +305,26 @@ namespace Coachbots.Viewer
                         AddFeed(e, $"{Name(e.Robot)} ORDERS: {e.Text}", NeonPalette.Teams[e.Robot]);
                         break;
                     case SimEventType.MatchEnded:
-                        AddFeed(e, e.Robot < 0 ? "DRAW" : $"{Name(e.Robot)} WINS", NeonPalette.Bright);
+                        AddFeed(e, e.Robot < 0 ? "DRAW" : $"{WinnerName(e.Robot)} {(_match.Teams ? "WIN" : "WINS")}", NeonPalette.Bright);
+                        break;
+                    case SimEventType.DroneSpawned:
+                        _fx.Add(new Fx(FxType.Ring, p, Now, 0.8f) { Color = NeonPalette.Drone });
+                        break;
+                    case SimEventType.DroneFired:
+                        _fx.Add(new Fx(FxType.Muzzle, p + NeonCanvas.Dir(e.Value2) * (_cfg.DroneRadius + 4f), Now, 0.05f) { Angle = e.Value2, Robot = -1 });
+                        break;
+                    case SimEventType.DroneHit:
+                        _fx.Add(new Fx(FxType.Spark, p, Now, 0.18f) { Big = e.Weapon == WeaponType.MainGun });
+                        break;
+                    case SimEventType.DroneDestroyed:
+                        _fx.Add(new Fx(FxType.Ring, p, Now, 0.7f) { Color = NeonPalette.Drone });
+                        _fx.Add(new Fx(FxType.Ring, p, Now, 1.0f) { Color = NeonPalette.Energy });
+                        if (e.Robot >= 0)
+                        {
+                            Popup card = _popups.Push(e.Robot, null, 1.4f, Now, 2);
+                            if (card != null) { card.Accent = NeonPalette.Drone; card.Lines.Add(new PopupLine("DRONE DOWN", 11f, NeonPalette.Drone)); }
+                        }
+                        AddFeed(e, $"{Name(e.Robot)} SHOT DOWN A DRONE", NeonPalette.Drone);
                         break;
                 }
             }
@@ -335,7 +358,7 @@ namespace Coachbots.Viewer
                         if (e.Value > 0f) _particles.Burst(p, 22f, 22, NeonPalette.Amber);
                         _particles.ArmorFlakes(p, back, e.Value > 0f ? 8 : 5, partColor);
                     }
-                    else if (e.Weapon == WeaponType.MachineGun)
+                    else if (e.Weapon == WeaponType.MachineGun || e.Weapon == WeaponType.DroneGun)
                     {
                         _particles.HitSparks(p, back, e.Value > 0f ? 4 : 2, 240f, NeonPalette.Spark);
                         if (Random.value < 0.6f) _particles.ArmorFlakes(p, back, 1, partColor);
@@ -361,6 +384,16 @@ namespace Coachbots.Viewer
                     break;
                 case SimEventType.PickupCollected:
                     _particles.EnergyBurst(p);
+                    break;
+                case SimEventType.DroneFired:
+                    _particles.Muzzle(p + NeonCanvas.Dir(e.Value2) * (_cfg.DroneRadius + 4f), e.Value2, false, NeonPalette.Drone);
+                    break;
+                case SimEventType.DroneHit:
+                    _particles.HitSparks(p, Random.Range(0f, 360f), 3, 200f, NeonPalette.Spark);
+                    break;
+                case SimEventType.DroneDestroyed:
+                    _particles.PartBlowout(p, NeonPalette.Drone);
+                    _particles.Burst(p, 26f, 26, NeonPalette.Amber);
                     break;
             }
         }
@@ -395,7 +428,7 @@ namespace Coachbots.Viewer
             }
             foreach (Projectile pr in _match.Projectiles)
             {
-                if (pr.Weapon == WeaponType.MainGun && Random.value < 90f * dt)
+                if (pr.Weapon == WeaponType.MainGun && pr.Owner >= 0 && Random.value < 90f * dt)
                     _particles.ShellEmber(V(pr.Position), V(pr.Velocity), NeonPalette.Teams[pr.Owner]);
             }
         }
@@ -491,15 +524,22 @@ namespace Coachbots.Viewer
             _canvas.Begin();
             DrawArena();
             DrawPickups();
-            for (int i = 0; i < 2; i++) DrawRadar(_match.Robots[i]);
-            for (int i = 0; i < 2; i++) DrawTrail(i);
+            int count = _match.Robots.Count;
+            for (int i = 0; i < count; i++) DrawRadar(_match.Robots[i]);
+            for (int i = 0; i < count; i++) DrawTrail(i);
             DrawGhosts();
             DrawDistance();
-            for (int i = 0; i < 2; i++) DrawRobotWithData(_match.Robots[i]);
+            for (int i = 0; i < count; i++) DrawRobotWithData(_match.Robots[i]);
+            DrawDrones();
             DrawProjectiles();
             _particles.Draw(_canvas);
             DrawFx();
-            for (int i = 0; i < 2; i++) { _popupPos[i] = V(_match.Robots[i].Position); _popupAlive[i] = _match.Robots[i].Alive; }
+            for (int i = 0; i < 4; i++)
+            {
+                bool has = i < count;
+                _popupPos[i] = has ? V(_match.Robots[i].Position) : Vector2.zero;
+                _popupAlive[i] = has && _match.Robots[i].Alive;
+            }
             _popups.Draw(_canvas, Now, Time.unscaledDeltaTime, _popupPos, _popupAlive, new Vector2(_cfg.ArenaWidth, _cfg.ArenaHeight));
 
             // Persistent labels dodge popup cards, the corner panels, robot bodies and each other.
@@ -508,6 +548,8 @@ namespace Coachbots.Viewer
             _labelObstacles.AddRange(_popups.Obstacles);
             foreach (Robot r in _match.Robots)
                 if (r.Alive) _labelObstacles.Add(new Rect(r.Position.X - 34f, r.Position.Y - 34f, 68f, 68f));
+            foreach (Drone d in _match.Drones)
+                if (d.Alive) _labelObstacles.Add(new Rect(d.Position.X - 22f, d.Position.Y - 22f, 44f, 44f));
             _labels.Resolve(_canvas, _labelObstacles, new Rect(4f, 4f, _cfg.ArenaWidth - 8f, _cfg.ArenaHeight - 8f));
             DrawHud();
             DrawOrders();
@@ -585,6 +627,7 @@ namespace Coachbots.Viewer
 
         private void DrawDistance()
         {
+            if (_match.Robots.Count != 2) return;
             Robot a = _match.Robots[0], b = _match.Robots[1];
             if (!a.Alive || !b.Alive) return;
             Vector2 pa = V(a.Position), pb = V(b.Position);
@@ -780,13 +823,46 @@ namespace Coachbots.Viewer
             return team;
         }
 
+        /// <summary>
+        /// Hostile drones (designer 2026-12-16): a small red X-frame quad-rotor with four spinning rotor rings,
+        /// a gun nub pointing at its target, a health arc and a faint circle showing its firing range.
+        /// </summary>
+        private void DrawDrones()
+        {
+            float rad = _cfg.DroneRadius;
+            foreach (Drone d in _match.Drones)
+            {
+                if (!d.Alive) continue;
+                Vector2 c = V(d.Position);
+                Color red = NeonPalette.Drone;
+                bool firing = d.Target >= 0;
+                _canvas.Circle(c, _cfg.DroneRange, 1f, NeonPalette.WithAlpha(red, firing ? 0.16f : 0.07f), 0f, 64);
+
+                float spin = Time.unscaledTime * 900f;
+                _canvas.PushTransform(c, 45f);
+                for (int k = 0; k < 4; k++)
+                {
+                    Vector2 arm = NeonCanvas.Dir(k * 90f) * rad;
+                    _canvas.Line(Vector2.zero, arm, 2f, red, 1f);
+                    _canvas.Circle(arm, 6f, 1.4f, NeonPalette.WithAlpha(red, 0.85f), 1f, 12);
+                    float a = spin + k * 47f;
+                    _canvas.Line(arm + NeonCanvas.Dir(a) * 5f, arm - NeonCanvas.Dir(a) * 5f, 1f, NeonPalette.WithAlpha(Color.white, 0.55f), 0.6f);
+                }
+                _canvas.PopTransform();
+                _canvas.FillCircle(c, 4.5f, NeonPalette.WithAlpha(red, 0.9f), 10);
+                _canvas.Line(c, c + NeonCanvas.Dir(d.GunHeading) * (rad * 0.8f), 2.2f, NeonPalette.WithAlpha(Color.white, 0.8f), 0.8f);
+                if (d.Fraction < 0.999f)
+                    _canvas.Arc(c, rad + 9f, 90f, 90f + 360f * d.Fraction, 1.6f, d.Fraction < 0.35f ? NeonPalette.Amber : red, 0.6f, 24);
+            }
+        }
+
         private void DrawProjectiles()
         {
             foreach (Projectile p in _match.Projectiles)
             {
                 Vector2 pos = V(p.Position);
                 Vector2 dir = V(p.Velocity).normalized;
-                Color team = NeonPalette.Teams[p.Owner];
+                Color team = p.Owner >= 0 ? NeonPalette.Teams[p.Owner] : NeonPalette.Drone;
                 Color hot = Color.Lerp(team, Color.white, 0.6f);
                 if (p.Weapon == WeaponType.MainGun)
                 {
@@ -814,7 +890,7 @@ namespace Coachbots.Viewer
                 {
                     case FxType.Muzzle:
                     {
-                        Color c = Color.Lerp(NeonPalette.Teams[f.Robot], Color.white, 0.7f);
+                        Color c = Color.Lerp(f.Robot >= 0 ? NeonPalette.Teams[f.Robot] : NeonPalette.Drone, Color.white, f.Robot >= 0 ? 0.7f : 0.3f);
                         float s = f.Big ? 16f : 7f;
                         Vector2 d = NeonCanvas.Dir(f.Angle);
                         _canvas.Line(f.Pos, f.Pos + d * s, f.Big ? 6f : 3f, NeonPalette.WithAlpha(c, fade), 2f);
@@ -860,16 +936,32 @@ namespace Coachbots.Viewer
             _canvas.Line(new Vector2(0f, top), new Vector2(w, top), 1f, NeonPalette.GridMajor, 0f);
             string status = _paused ? "PAUSED" : $"X{playbackSpeed:0.###}";
             _canvas.Text($"{_arenas[_arenaPicked].Name.ToUpperInvariant()}{(_arenaSel == 0 ? " (RANDOM)" : "")}  ·  {FormatTime(_match.Time)}{(InSeries ? "" : $"  ·  TICK {_match.Tick}")}  ·  SEED {seed}{SeriesTag}{(_cfg.RadarSeesThroughCover ? "" : "  ·  RADAR BLOCKED BY COVER")}  ·  {status}", new Vector2(w * 0.5f, top + 14f), 12f, NeonPalette.Text, TextAlign.Center, 0.4f);
-            for (int i = 0; i < 2; i++)
+            if (_match.Robots.Count == 2)
             {
-                Robot r = _match.Robots[i];
-                Color team = NeonPalette.Teams[i];
-                string s = $"{r.Name.ToUpperInvariant()}  INTEGRITY {r.Integrity * 100f:0}%  NRG {r.Energy:0}";
-                _canvas.Text(s, new Vector2(i == 0 ? 4f : w - 4f, top + 14f), 12f, team, i == 0 ? TextAlign.Left : TextAlign.Right, 0.7f);
+                for (int i = 0; i < 2; i++)
+                {
+                    Robot r = _match.Robots[i];
+                    Color team = NeonPalette.Teams[i];
+                    string s = $"{r.Name.ToUpperInvariant()}  INTEGRITY {r.Integrity * 100f:0}%  NRG {r.Energy:0}";
+                    _canvas.Text(s, new Vector2(i == 0 ? 4f : w - 4f, top + 14f), 12f, team, i == 0 ? TextAlign.Left : TextAlign.Right, 0.7f);
+                }
+                DrawSchematic(_match.Robots[0], new Vector2(10f, _cfg.ArenaHeight - 230f));
+                DrawSchematic(_match.Robots[1], new Vector2(w - 350f, _cfg.ArenaHeight - 230f));
             }
-
-            DrawSchematic(_match.Robots[0], new Vector2(10f, _cfg.ArenaHeight - 230f));
-            DrawSchematic(_match.Robots[1], new Vector2(w - 350f, _cfg.ArenaHeight - 230f));
+            else
+            {
+                // 3-4 robots: compact panels, two stacked in each top corner (0 and 2 left, 1 and 3 right).
+                for (int i = 0; i < _match.Robots.Count; i++)
+                {
+                    Robot r = _match.Robots[i];
+                    bool left = i % 2 == 0;
+                    float y = i < 2 ? _cfg.ArenaHeight - 116f : _cfg.ArenaHeight - 230f;
+                    DrawCompactSchematic(r, new Vector2(left ? 10f : w - 350f, y));
+                    string s = $"{r.Name.ToUpperInvariant()} {r.Integrity * 100f:0}%";
+                    float x = left ? 4f + (i / 2) * 190f : w - 4f - (i / 2) * 190f;
+                    _canvas.Text(s, new Vector2(x, top + 14f), 11f, NeonPalette.Teams[i], left ? TextAlign.Left : TextAlign.Right, 0.6f);
+                }
+            }
 
             // Event feed.
             for (int i = 0; i < _feed.Count; i++)
@@ -885,7 +977,7 @@ namespace Coachbots.Viewer
             if (_match.IsOver)
             {
                 MatchResult res = _match.Result;
-                string headline = res.Winner < 0 ? "DRAW" : $"{_match.Robots[res.Winner].Name.ToUpperInvariant()} WINS";
+                string headline = res.Winner < 0 ? "DRAW" : $"{WinnerName(res.Winner)} {(_match.Teams ? "WIN" : "WINS")}";
                 Color c = res.Winner < 0 ? NeonPalette.Bright : NeonPalette.Teams[res.Winner];
                 Vector2 center = new Vector2(w * 0.5f, _cfg.ArenaHeight * 0.5f);
                 int ghostLines = (_ghosts[0] != null ? 1 : 0) + (_ghosts[1] != null ? 1 : 0);
@@ -950,6 +1042,62 @@ namespace Coachbots.Viewer
         // ============================================================ text helpers
 
         private string Name(int robot) => robot >= 0 ? _match.Robots[robot].Name.ToUpperInvariant() : "";
+
+        /// <summary>The winner's name for headlines: the robot, or in 2v2 its team ("CYAN TEAM").</summary>
+        private string WinnerName(int team) => _match.Teams ? (team == 0 ? "CYAN TEAM" : "MAGENTA TEAM") : Name(team);
+
+        /// <summary>A half-height robot panel for 3-4 robot matches: name, integrity, orders, a small robot, part bars, energy.</summary>
+        private void DrawCompactSchematic(Robot r, Vector2 origin)
+        {
+            Color team = NeonPalette.Teams[r.Index];
+            Vector2 size = new Vector2(340f, 106f);
+            _canvas.FillRect(origin, origin + size, NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.35f));
+            _canvas.Rect(origin, origin + size, 1.2f, NeonPalette.WithAlpha(team, 0.45f), 0.3f);
+            string teamTag = _match.Teams ? (r.Team == 0 ? "  ·  CYAN TEAM" : "  ·  MAGENTA TEAM") : "";
+            _canvas.Text(r.Name.ToUpperInvariant(), origin + new Vector2(10f, size.y - 16f), 10f, team, TextAlign.Left, 0.6f);
+            _canvas.Text(ChassisTag(r) + teamTag, origin + new Vector2(10f, size.y - 29f), 7f, ChassisColor(r.Chassis), TextAlign.Left, 0.3f);
+            _canvas.Text(r.Alive ? $"INTEGRITY {r.Integrity * 100f:0}%" : "OUT", origin + new Vector2(size.x - 10f, size.y - 16f), 9f, r.Alive ? NeonPalette.Bright : NeonPalette.Red, TextAlign.Right, 0.3f);
+            if (!r.Orders.IsEmpty)
+                _canvas.Text(r.Orders.ToString(), origin + new Vector2(size.x - 10f, size.y - 29f), 7f, team, TextAlign.Right, 0.4f);
+
+            DrawRobot(r, origin + new Vector2(40f, 46f), 90f, 0.95f, team, true);
+
+            PartId[] all = { PartId.MainGun, PartId.SecondMainGun, PartId.MachineGun, PartId.FrontHull, PartId.RearHull, PartId.TreadLeft, PartId.TreadRight, PartId.Radar };
+            int col = 0;
+            foreach (PartId id in all)
+            {
+                PartState p = r.Part(id);
+                if (!p.Mounted) continue;
+                Color c = PartColor(p, team);
+                float x = origin.x + 84f + (col % 4) * 63f, y = origin.y + (col < 4 ? 60f : 38f);
+                _canvas.Text(ShortPart(id), new Vector2(x, y), 6.5f, c, TextAlign.Left, 0.2f);
+                Vector2 bMin = new Vector2(x, y - 6f), bMax = new Vector2(x + 54f, y - 3f);
+                _canvas.Rect(bMin, bMax, 0.7f, NeonPalette.WithAlpha(c, 0.45f * c.a), 0f);
+                if (!p.Destroyed) _canvas.FillRect(bMin, new Vector2(bMin.x + 54f * p.Fraction, bMax.y), c);
+                col++;
+            }
+
+            Vector2 eMin = origin + new Vector2(84f, 10f), eMax = origin + new Vector2(170f, 16f);
+            _canvas.Rect(eMin, eMax, 0.7f, NeonPalette.WithAlpha(NeonPalette.Energy, 0.5f), 0f);
+            _canvas.FillRect(eMin, new Vector2(eMin.x + (eMax.x - eMin.x) * r.Energy / _cfg.MaxEnergy, eMax.y), NeonPalette.Energy);
+            string status = !r.Alive ? "OUT" : r.Repairing != null ? $"REPAIRING {PartName(r.Repairing.Value)}" : GunStatus(r);
+            _canvas.Text(status, origin + new Vector2(178f, 10f), 6.5f, r.Repairing != null ? NeonPalette.Amber : NeonPalette.Text, TextAlign.Left, 0.2f);
+        }
+
+        private static string ShortPart(PartId id)
+        {
+            switch (id)
+            {
+                case PartId.TreadLeft: return "TRD L";
+                case PartId.TreadRight: return "TRD R";
+                case PartId.FrontHull: return "FRONT";
+                case PartId.RearHull: return "REAR";
+                case PartId.MainGun: return "MAIN";
+                case PartId.SecondMainGun: return "MAIN 2";
+                case PartId.MachineGun: return "MG";
+                default: return "RADAR";
+            }
+        }
 
         private static string FormatTime(float seconds)
         {
