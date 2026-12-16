@@ -72,6 +72,9 @@ namespace Coachbots.Viewer
             var bots = new string[robots];
             for (int i = 0; i < robots; i++) bots[i] = MatchSetup.RandomSample(_titleRng);
             MatchSettings s = MatchSetup.FromRoom(room, bots, _titleRng);
+            // Computer coaches drive every demo robot, so the title shows abilities firing too.
+            s.Cpu = new bool[robots];
+            for (int i = 0; i < robots; i++) s.Cpu[i] = true;
             _cfg = MatchSetup.Config(s);
             _match = MatchSetup.Build(s);
             _titleLiveLabel = "";
@@ -244,6 +247,7 @@ namespace Coachbots.Viewer
                         ResetOnlineOrders();
                         break;
                     case MsgType.OrderReply: OnOnlineOrderReply(Codec.ReadOrderReply(Codec.Body(msg))); break;
+                    case MsgType.OrdersState: OnOrdersState(Codec.ReadOrdersState(Codec.Body(msg))); break;
                     case MsgType.PlayerStatus: OnPlayerStatus(Codec.ReadPlayerStatus(Codec.Body(msg))); break;
                     case MsgType.SlowMoState: _slowMo = Codec.ReadSlowMoState(Codec.Body(msg)); break;
                     case MsgType.MatchOrders:
@@ -485,7 +489,7 @@ namespace Coachbots.Viewer
                 case NetScreen.SignIn: DrawGrid(); DrawSignIn(); break;
                 case NetScreen.Lobby: DrawGrid(); DrawLobby(); break;
                 case NetScreen.Room:
-                    if (Online && !_roomScreenOverMatch) { DrawMatchScene(); DrawHud(); DrawOrders(); }
+                    if (Online && !_roomScreenOverMatch) { DrawMatchScene(); DrawHud(); DrawOrders(); DrawBar(); }
                     else if (_diffOpen) DrawDiff();
                     else { DrawGrid(); DrawRoom(); }
                     break;

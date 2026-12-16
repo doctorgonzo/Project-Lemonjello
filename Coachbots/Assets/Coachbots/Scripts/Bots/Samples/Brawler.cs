@@ -12,6 +12,9 @@ namespace Coachbots.Bots.Samples
         /// <summary>The range this bot normally fights at; coach range orders scale its other distances from it.</summary>
         protected override float MainRange => 250f;
 
+        /// <summary>Eager: shoots away cover that has blocked its shot at an enemy on radar for this many seconds.</summary>
+        protected override float BlastCoverAfter => 1f;
+
         protected override void Think(ISensors s, IControls c)
         {
             ManageRepairs(s, c, 0.6f, 6f, PartId.FrontHull, PartId.TreadLeft, PartId.TreadRight, PartId.MainGun,

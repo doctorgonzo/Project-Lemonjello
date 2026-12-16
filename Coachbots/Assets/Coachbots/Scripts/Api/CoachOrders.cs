@@ -24,6 +24,11 @@ namespace Coachbots.Api
         HugCover,
         /// <summary>Ignore cover and fight in the open.</summary>
         FightInOpen,
+        /// <summary>
+        /// Shoot away the cover the enemy hides behind, right away: whenever the enemy is on radar but cover blocks
+        /// the shot, turn the guns on the cover chunk in the way (see BotInfo.CoverChunkHealth) instead of waiting.
+        /// </summary>
+        BlastCover,
     }
 
     /// <summary>Whether to go after energy pickups.</summary>
@@ -33,6 +38,30 @@ namespace Coachbots.Api
         /// <summary>Grab pickups whenever it's reasonably safe, even with energy to spare.</summary>
         Chase,
         /// <summary>Leave pickups alone and keep fighting.</summary>
+        Ignore,
+    }
+
+    /// <summary>Which parts to repair first when you repair (the coach's REPAIR buttons).</summary>
+    public enum RepairPriority
+    {
+        /// <summary>No order: repair in your own order.</summary>
+        BotDecides,
+        /// <summary>TreadLeft and TreadRight first.</summary>
+        Treads,
+        /// <summary>FrontHull and RearHull first.</summary>
+        Hull,
+        /// <summary>MainGun, SecondMainGun and MachineGun first.</summary>
+        Guns,
+    }
+
+    /// <summary>What to do about the zone (ISensors.Zone; holding it for 15 seconds in total wins the round).</summary>
+    public enum ZonePolicy
+    {
+        /// <summary>No order: your own call (for example contest it while the fight is going well, or when the enemy's hold time gets dangerous).</summary>
+        BotDecides,
+        /// <summary>Go to the zone and fight there: stand in it (keep moving inside it) and drive enemies out.</summary>
+        Contest,
+        /// <summary>Leave the zone alone and play the fight.</summary>
         Ignore,
     }
 
@@ -56,6 +85,13 @@ namespace Coachbots.Api
         /// <summary>The enemy part to go after (for example RearHull: get behind it; TreadLeft/TreadRight: hit its side). Null = bot decides.</summary>
         public PartId? TargetPart { get; }
         public PickupPolicy Pickups { get; }
+        /// <summary>
+        /// Which part group to repair first when you repair: when one of its parts needs repair, repair it before any
+        /// other part (and switch to it from a repair of another group). BotDecides = your own order.
+        /// </summary>
+        public RepairPriority RepairFirst { get; }
+        /// <summary>Contest the zone, ignore it, or your own call (ISensors.Zone).</summary>
+        public ZonePolicy Zone { get; }
         /// <summary>The coach's words, as given (for logging or extra hints). Empty if none.</summary>
         public string Note { get; }
         /// <summary>Counts up each time the coach gives orders (0 = never). Compare with a saved value to notice new orders.</summary>
@@ -65,8 +101,11 @@ namespace Coachbots.Api
 
         public CoachOrders(Stance stance = Stance.BotDecides, float preferredRange = 0f, FlankSide flank = FlankSide.BotDecides,
             CoverUse cover = CoverUse.BotDecides, float retreatBelow = 0f, PartId? targetPart = null,
-            PickupPolicy pickups = PickupPolicy.BotDecides, string note = "", int version = 0, float issuedAt = 0f)
+            PickupPolicy pickups = PickupPolicy.BotDecides, string note = "", int version = 0, float issuedAt = 0f,
+            RepairPriority repairFirst = RepairPriority.BotDecides, ZonePolicy zone = ZonePolicy.BotDecides)
         {
+            RepairFirst = repairFirst;
+            Zone = zone;
             Stance = stance;
             PreferredRange = preferredRange < 0f || float.IsNaN(preferredRange) ? 0f : preferredRange;
             Flank = flank;
@@ -81,11 +120,12 @@ namespace Coachbots.Api
 
         /// <summary>The same orders, stamped with a version and time (the game does this when they're given).</summary>
         public CoachOrders Stamped(int version, float time) =>
-            new CoachOrders(Stance, PreferredRange, Flank, Cover, RetreatBelow, TargetPart, Pickups, Note, version, time);
+            new CoachOrders(Stance, PreferredRange, Flank, Cover, RetreatBelow, TargetPart, Pickups, Note, version, time, RepairFirst, Zone);
 
         /// <summary>True if no field carries an order.</summary>
         public bool IsEmpty => Stance == Stance.BotDecides && PreferredRange == 0f && Flank == FlankSide.BotDecides
-            && Cover == CoverUse.BotDecides && RetreatBelow == 0f && TargetPart == null && Pickups == PickupPolicy.BotDecides;
+            && Cover == CoverUse.BotDecides && RetreatBelow == 0f && TargetPart == null && Pickups == PickupPolicy.BotDecides
+            && RepairFirst == RepairPriority.BotDecides && Zone == ZonePolicy.BotDecides;
 
         /// <summary>Short summary, e.g. "AGGRESSIVE · RANGE 250 · FLANK LEFT". "NO ORDERS" if empty.</summary>
         public override string ToString()
@@ -96,10 +136,14 @@ namespace Coachbots.Api
             if (Flank != FlankSide.BotDecides) parts.Add("FLANK " + Flank.ToString().ToUpperInvariant());
             if (Cover == CoverUse.HugCover) parts.Add("HUG COVER");
             if (Cover == CoverUse.FightInOpen) parts.Add("FIGHT IN OPEN");
+            if (Cover == CoverUse.BlastCover) parts.Add("BLAST COVER");
             if (RetreatBelow > 0f) parts.Add("RETREAT <" + (RetreatBelow * 100f).ToString("0") + "%");
             if (TargetPart != null) parts.Add("TARGET " + PartName(TargetPart.Value));
             if (Pickups == PickupPolicy.Chase) parts.Add("CHASE PICKUPS");
             if (Pickups == PickupPolicy.Ignore) parts.Add("IGNORE PICKUPS");
+            if (RepairFirst != RepairPriority.BotDecides) parts.Add("REPAIR " + RepairFirst.ToString().ToUpperInvariant() + " FIRST");
+            if (Zone == ZonePolicy.Contest) parts.Add("CONTEST ZONE");
+            if (Zone == ZonePolicy.Ignore) parts.Add("IGNORE ZONE");
             return parts.Count == 0 ? "NO ORDERS" : string.Join(" · ", parts);
         }
 

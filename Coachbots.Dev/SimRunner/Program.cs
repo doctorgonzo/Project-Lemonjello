@@ -20,6 +20,18 @@ namespace Coachbots.Dev
             if (args.Length > 0 && args[0] == "orders") { OrderChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "multi") { MultiChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "net") { NetChecks.Run(Check); return Done(); }
+            if (args.Length > 0 && args[0] == "cover") { CoverChecks.Run(Check); return Done(); }
+            if (args.Length > 0 && args[0] == "measure") { CoverChecks.Measure(Check); return Done(); }
+            if (args.Length > 0 && args[0] == "abilities") { AbilityChecks.Run(Check); return Done(); }
+            if (args.Length > 0 && args[0] == "tactics") { TacticsChecks.Run(Check); return Done(); }
+            if (args.Length > 0 && args[0] == "robin-cpu")
+            {
+                int cs = args.Length > 1 && int.TryParse(args[1], out int c1) ? c1 : 4;
+                AbilityChecks.Measure(cs, cpu: false);
+                AbilityChecks.Measure(cs, abilities: false);
+                AbilityChecks.Measure(cs);
+                return Done();
+            }
             RunChecks();
             if (args.Length > 0 && args[0] == "robin")
             {
@@ -34,6 +46,9 @@ namespace Coachbots.Dev
             NavChecks.Run(Check);
             OrderChecks.Run(Check);
             MultiChecks.Run(Check);
+            CoverChecks.Run(Check);
+            AbilityChecks.Run(Check);
+            TacticsChecks.Run(Check);
             NetChecks.Run(Check);
             if (args.Length > 0 && args[0] == "sandbox") return Done();
 

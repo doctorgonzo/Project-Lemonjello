@@ -28,9 +28,9 @@ namespace Coachbots.Viewer
         private readonly int[] _botPicked = { 0, 1, 2, 3 };
         private int _arenaPicked;
         // Focus: 0 cyan robot, 1 arena, 2 magenta robot, 3 radar toggle, 4 start button, 5 format, 6 moving radar,
-        // 7 still radar, 8 mode, 9 drones, 10 lime robot, 11 white robot. Tab and Up/Down walk FocusOrder.
+        // 7 still radar, 8 mode, 9 drones, 10 lime robot, 11 white robot, 12 your ability. Tab and Up/Down walk FocusOrder.
         private int _focus = 4;
-        private static int[] FocusOrder => new[] { 0, 10, 1, 2, 11, 8, 3, 5, 9, 6, 4, 7 };
+        private static int[] FocusOrder => new[] { 0, 12, 10, 1, 2, 11, 8, 3, 5, 9, 6, 4, 7 };
 
         // Match mode (designer 2026-12-16): one-on-one, 3- or 4-robot free-for-all, or 2v2 teams.
         private const int ModeDuel = 0, ModeFfa3 = 1, ModeFfa4 = 2, ModeTeams = 3;
@@ -97,6 +97,7 @@ namespace Coachbots.Viewer
         private void Change(int column, int delta)
         {
             if (column == 3) _radarThroughCover = !_radarThroughCover;
+            else if (column == 12) _abilitySel[HumanRobot] = CycleAbility(_abilitySel[HumanRobot], delta);
             else if (column == 8)
             {
                 _mode = Wrap(_mode + delta, 4);
@@ -237,6 +238,7 @@ namespace Coachbots.Viewer
 
             _canvas.Text($"SEED {seed}", new Vector2(w * 0.5f, 92f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
             _canvas.Text("UP/DOWN OR TAB CHOOSE  ·  LEFT/RIGHT CHANGE  ·  ENTER START  ·  CLICKING WORKS TOO", new Vector2(w * 0.5f, 40f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            _canvas.Text(BarKeyLegend, new Vector2(w * 0.5f, 62f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
             if (_match != null) _canvas.Text("ESC  BACK TO MATCH", new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
             Rect title = new Rect(12f, 8f, 190f, 26f);
             _canvas.Text(_match != null ? "BACKSPACE  TITLE MENU" : "ESC  TITLE MENU", new Vector2(20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
@@ -331,9 +333,11 @@ namespace Coachbots.Viewer
                     Robot pr = PreviewRobot(side, Library.Bots[sel - 1]);
                     DrawRobot(pr, pc, pr.Heading + Mathf.Sin(Time.unscaledTime * 0.8f + side) * 6f, 1.7f, team, true);
                 }
+                DrawAbilityPick(side, r, true);
                 return;
             }
             DrawColumnFrame(column, r, team, header, choice, random);
+            DrawAbilityPick(side, r, false);
 
             Vector2 c = new Vector2(r.center.x, r.yMin + 330f);
             if (random)
@@ -348,6 +352,39 @@ namespace Coachbots.Viewer
                 DrawRobot(preview, c, preview.Heading + Mathf.Sin(Time.unscaledTime * 0.8f + side) * 6f, 3.2f, team, true);
                 DrawWrapped(Library.Bots[sel - 1].Blurb, new Vector2(r.center.x, r.yMin + 92f), r.width - 50f, 9f, NeonPalette.Text);
             }
+        }
+
+        /// <summary>
+        /// The ability row along the bottom of your robot's panel (designer 2026-12-16: picked per human robot before the
+        /// match; computer robots get theirs from the CPU coach, so their panels show only that).
+        /// </summary>
+        private void DrawAbilityPick(int side, Rect panel, bool half)
+        {
+            if (side != HumanRobot)
+            {
+                _canvas.Text("COMPUTER COACH  ·  PICKS ITS OWN ABILITY", new Vector2(panel.center.x, panel.yMin + (half ? 6f : 16f)), 7f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+                return;
+            }
+            const int column = 12;
+            bool focused = _focus == column;
+            AbilityType a = _abilitySel[HumanRobot];
+            Color c = a == AbilityType.None ? NeonPalette.Text : AbilityColor(a);
+            Rect r = half ? new Rect(panel.xMin + 60f, panel.yMin + 2f, panel.width - 120f, 17f) : new Rect(panel.xMin + 40f, panel.yMin + 10f, panel.width - 80f, 30f);
+            _hits.Insert(0, (r, () => { _focus = column; Change(column, 1); }));
+            _canvas.FillRect(r.min, r.max, NeonPalette.WithAlpha(c, focused ? 0.10f : 0.03f));
+            _canvas.Rect(r.min, r.max, focused ? 1.8f : 1f, NeonPalette.WithAlpha(c, focused ? 0.9f : 0.4f), focused ? 0.8f : 0.2f);
+            string label = $"YOUR ABILITY:  {(a == AbilityType.None ? "NONE" : AbilityLongName(a))}";
+            if (half)
+            {
+                _canvas.Text($"< {label} >", new Vector2(r.center.x, r.yMin + 5f), 8f, c, TextAlign.Center, focused ? 0.8f : 0.3f);
+                return;
+            }
+            _canvas.Text(label, new Vector2(r.center.x, r.yMin + 15f), 9f, c, TextAlign.Center, focused ? 0.8f : 0.3f);
+            _canvas.Text(a == AbilityType.None ? AbilityBlurb(a) : AbilityBlurb(a) + "  ·  ONE USE", new Vector2(r.center.x, r.yMin + 4f), 6f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            _canvas.Text("<", new Vector2(r.xMin + 12f, r.yMin + 9f), 12f, NeonPalette.WithAlpha(c, focused ? 1f : 0.5f), TextAlign.Center, 0.3f);
+            _canvas.Text(">", new Vector2(r.xMax - 12f, r.yMin + 9f), 12f, NeonPalette.WithAlpha(c, focused ? 1f : 0.5f), TextAlign.Center, 0.3f);
+            _hits.Insert(0, (new Rect(r.xMin, r.yMin, 26f, r.height), () => { _focus = column; Change(column, -1); }));
+            _hits.Insert(0, (new Rect(r.xMax - 26f, r.yMin, 26f, r.height), () => { _focus = column; Change(column, 1); }));
         }
 
         private void DrawArenaColumn(Rect r)

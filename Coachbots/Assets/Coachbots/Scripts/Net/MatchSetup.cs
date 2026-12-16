@@ -27,13 +27,29 @@ namespace Coachbots.Net
         public float RadarStill = 1f;
         /// <summary>Playback speed: 1 is real time. Above 1 is for tests only.</summary>
         public float Speed = 1f;
+        /// <summary>
+        /// Each robot's one-shot ability, parallel to Bots (null = none for anyone). None = not picked: that robot has no
+        /// ability, unless it is CPU-coached, when its CPU coach picks one. In the MatchStart a client gets, the other
+        /// players' picks read None (they stay hidden until fired); only the server's copy is complete.
+        /// </summary>
+        public AbilityType[] Abilities;
+        /// <summary>
+        /// Which robots a CPU coach drives (presses order buttons, fires the ability), parallel to Bots (null = none).
+        /// Online: the seats with no human. Offline: every robot but the player's (the game sets this).
+        /// </summary>
+        public bool[] Cpu;
 
         public MatchSettings Clone()
         {
             var c = (MatchSettings)MemberwiseClone();
             c.Bots = (string[])Bots.Clone();
+            c.Abilities = (AbilityType[])Abilities?.Clone();
+            c.Cpu = (bool[])Cpu?.Clone();
             return c;
         }
+
+        public AbilityType AbilityOf(int robot) => Abilities != null && robot >= 0 && robot < Abilities.Length ? Abilities[robot] : AbilityType.None;
+        public bool CpuOf(int robot) => Cpu != null && robot >= 0 && robot < Cpu.Length && Cpu[robot];
     }
 
     public static class MatchSetup
@@ -70,6 +86,8 @@ namespace Coachbots.Net
             if (!(s.Speed >= 1f && s.Speed <= MaxSpeed)) return "bad speed";
             if (!(s.RadarMoving > 0.1f && s.RadarMoving < 5f) || !(s.RadarStill > 0.1f && s.RadarStill < 5f)) return "bad radar range";
             if (s.RoomName != null && s.RoomName.Length > 40) return "room name too long";
+            if (s.Abilities != null && (s.Abilities.Length != s.Bots.Length || Array.Exists(s.Abilities, a => !OrderButtons.IsValid(a)))) return "bad abilities";
+            if (s.Cpu != null && s.Cpu.Length != s.Bots.Length) return "bad CPU coach list";
             return null;
         }
 
@@ -96,10 +114,11 @@ namespace Coachbots.Net
         }
 
         /// <summary>Match settings for one match in a room: the room's rules plus the bots in its seats.</summary>
-        public static MatchSettings FromRoom(RoomConfig c, string[] bots, Random rng) => Resolve(new MatchSettings
+        public static MatchSettings FromRoom(RoomConfig c, string[] bots, Random rng, AbilityType[] abilities = null, bool[] cpu = null) => Resolve(new MatchSettings
         {
             RoomName = c.Name ?? "", Arena = c.Arena, Seed = 0, Bots = bots, Teams = c.Teams, Drones = c.Drones,
             RadarThroughCover = c.RadarThroughCover, RadarMoving = c.RadarMoving, RadarStill = c.RadarStill, Speed = c.Speed,
+            Abilities = abilities, Cpu = cpu,
         }, rng);
 
         /// <summary>A random sample bot name.</summary>
@@ -142,7 +161,11 @@ namespace Coachbots.Net
                 if (bots[i] == null) throw new ArgumentException($"Can't build bot '{b}'.");
                 n[i] = names != null && i < names.Count ? names[i] : b;
             }
-            return new Match(Config(s), s.Seed, bots, n);
+            var m = new Match(Config(s), s.Seed, bots, n);
+            // Abilities first, so a CPU coach only picks for a robot that has none.
+            for (int i = 0; i < bots.Length; i++) m.SetAbility(i, s.AbilityOf(i));
+            for (int i = 0; i < bots.Length; i++) if (s.CpuOf(i)) m.SetCpuCoached(i, true);
+            return m;
         }
     }
 }

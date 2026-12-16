@@ -100,6 +100,43 @@ namespace Coachbots.Sim
         public bool SittingDuck { get; internal set; }
         /// <summary>Calls cut short for running past the operation budget.</summary>
         public int BudgetOverruns { get; internal set; }
+
+        /// <summary>The one-shot ability picked for this match (Match.SetAbility). On a client's mirror, an opponent's shows None until fired.</summary>
+        public AbilityType Ability { get; internal set; }
+        /// <summary>True once the ability has been fired this match.</summary>
+        public bool AbilityUsed { get; internal set; }
+        /// <summary>Fired by the coach; takes effect at the start of the next tick.</summary>
+        internal bool AbilityPending;
+        /// <summary>Ticks left of the ability's running effect (Overdrive, Smoke), 0 when none.</summary>
+        public int AbilityTicksLeft { get; internal set; }
+        /// <summary>True while Overdrive runs: faster driving and reloads.</summary>
+        public bool Overdriven => AbilityTicksLeft > 0 && Ability == AbilityType.Overdrive;
+        /// <summary>True while Smoke runs: enemy robots and drones can't see this robot.</summary>
+        public bool Smoked => AbilityTicksLeft > 0 && Ability == AbilityType.Smoke;
+        /// <summary>Set when a CPU coach (no human) presses this robot's order buttons and fires its ability.</summary>
+        internal CpuCoach Cpu;
+
+        // ---- player decisions (designer 2026-12-16)
+        /// <summary>Where the coach routes power (ENERGY buttons). On a client's mirror, an opponent's reads Even (hidden).</summary>
+        public EnergyMode EnergyMode { get; internal set; }
+        /// <summary>A switch waiting for the start of the next tick.</summary>
+        internal EnergyMode? PendingEnergy;
+        /// <summary>Match time of the last energy switch (its own 8 s cooldown runs from here), or -infinity.</summary>
+        public float LastEnergyTime { get; internal set; } = float.NegativeInfinity;
+        /// <summary>Match time of the last repair-priority press (own cooldown), or -infinity.</summary>
+        public float LastRepairOrderTime { get; internal set; } = float.NegativeInfinity;
+        /// <summary>Mines the coach can still drop this round (not counting one about to drop). On a client's mirror, an opponent's reads -1 (unknown).</summary>
+        public int MinesLeft { get; internal set; }
+        internal bool MinePending;
+        /// <summary>True once the coach has called this robot's drone this round.</summary>
+        public bool DroneCalled { get; internal set; }
+        internal bool DronePending;
+        /// <summary>Ticks left of a mine's slow (half top speed), 0 when not slowed.</summary>
+        public int SlowTicksLeft { get; internal set; }
+        public bool Slowed => SlowTicksLeft > 0;
+        /// <summary>Why the last press for this robot was refused (Match.LastRefusal).</summary>
+        internal string LastRefusal = "";
+        internal readonly List<MineInfo> MinesThisTick = new List<MineInfo>();
         private readonly Match _match;
 
         internal Robot(int index, string name, IBot bot, ChassisType chassis, ArenaConfig config, Match match)
@@ -118,6 +155,7 @@ namespace Coachbots.Sim
             for (int i = 0; i < PartCount; i++)
                 _parts[i] = new PartState((PartId)i, config.SpecFor((PartId)i), Loadout.Mounts((PartId)i), Spec.ArmorMultiplier);
             Energy = config.StartEnergy;
+            MinesLeft = config.MinesPerRound;
             Sensors = new BotSensors(this, match);
         }
 
@@ -267,5 +305,12 @@ namespace Coachbots.Sim
         public INavigation Nav => _r.Nav;
         public CoachOrders Orders => _r.Orders;
         public float Integrity => _r.Integrity;
+        public AbilityType Ability => _r.Ability;
+        public bool AbilityReady => _r.Ability != AbilityType.None && !_r.AbilityUsed && !_r.AbilityPending;
+        public float AbilityActiveLeft => _r.AbilityTicksLeft * _m.Config.Dt;
+        public EnergyMode EnergyMode => _r.EnergyMode;
+        public int MinesLeft => _r.MinesLeft;
+        public IReadOnlyList<MineInfo> Mines => _r.MinesThisTick;
+        public ZoneInfo Zone => _m.ZoneInfoFor(_r);
     }
 }

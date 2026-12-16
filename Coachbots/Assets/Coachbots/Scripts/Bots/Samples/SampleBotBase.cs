@@ -4,7 +4,8 @@ namespace Coachbots.Bots.Samples
 {
     /// <summary>
     /// Shared tracking and repair logic for the sample bots: remembers where the enemy was,
-    /// keeps the radar on it, falls back to sweeping, and repairs the worst damaged part.
+    /// keeps the radar on it, falls back to sweeping, repairs the worst damaged part, and shoots away cover
+    /// that has blocked its shot at an enemy for a while (BlastCover).
     /// </summary>
     public abstract class SampleBotBase : IBot
     {
@@ -29,6 +30,7 @@ namespace Coachbots.Bots.Samples
             _orders = s.Orders;
             Think(s, c);
             FollowOrders(s, c);
+            BlastCover(s, c);
             ShootDrones(s, c);
             BreakAway(s, c);
             Unstick(s, c);
@@ -87,6 +89,7 @@ namespace Coachbots.Bots.Samples
         private void FollowOrders(ISensors s, IControls c)
         {
             _orders = s.Orders;
+            _hiding = false;
             if (s.Orders.Version != _ordersSeen)
             {
                 _ordersSeen = s.Orders.Version;
@@ -94,23 +97,32 @@ namespace Coachbots.Bots.Samples
                 if (!string.IsNullOrEmpty(s.Orders.Note)) c.Log("Coach: " + s.Orders.Note + " -> " + s.Orders);
             }
             if (!s.CanMove) return;
-            if (!HasTarget) { ChasePickup(s, c); return; }
+            bool zone = WantZone(s);
+            if (!HasTarget) { if (zone) HoldZone(s, c); else ChasePickup(s, c); return; }
             CoachOrders o = s.Orders;
             Vec2 enemy = PredictedTarget(s);
+            // The enemy close to winning on the zone: get in there before anything else, retreat included.
+            if (zone && s.Zone.EnemyHold >= s.Zone.HoldToWin * 0.6f) { HoldZone(s, c); return; }
 
             // Retreat and repair, with a little hysteresis so it doesn't flicker at the threshold.
+            // Destroyed parts can't be repaired, so once nothing left is worth repairing the retreat ends either way.
             float retreatAt = o.RetreatBelow > 0f ? o.RetreatBelow : (o.Stance == Stance.Cautious ? 0.5f : 0f);
+            bool worthRepairing = SomethingToRepair(s);
             if (retreatAt > 0f)
             {
-                if (s.Integrity < retreatAt) _retreating = true;
-                else if (s.Integrity > retreatAt + 0.12f || s.Energy < 5f) _retreating = false;
+                if (s.Integrity < retreatAt && worthRepairing && s.Energy >= 5f) _retreating = true;
+                else if (s.Integrity > retreatAt + 0.12f || s.Energy < 5f || !worthRepairing) _retreating = false;
             }
             else _retreating = false;
             if (_retreating)
             {
-                if (TakeCover(s, c, enemy)) ManageRepairs(s, c, 0.95f, 3f, PartId.FrontHull, PartId.RearHull, PartId.TreadLeft, PartId.TreadRight, PartId.MainGun, PartId.MachineGun, PartId.Radar);
+                // Out of sight in cover it is safe to repair anything, not just critical parts.
+                if (TakeCover(s, c, enemy)) ManageRepairs(s, c, 0.95f, 3f, true, PartId.FrontHull, PartId.RearHull, PartId.TreadLeft, PartId.TreadRight, PartId.MainGun, PartId.SecondMainGun, PartId.MachineGun, PartId.Radar);
                 return;
             }
+
+            // The zone (ordered, or the bot's own call): stand in it and fight from there.
+            if (zone) { HoldZone(s, c); return; }
 
             // A "chase pickups" order beats the urge to fight: drive for the pickup (the turret keeps aiming and firing).
             if (ChasePickup(s, c)) return;
@@ -205,6 +217,39 @@ namespace Coachbots.Bots.Samples
             return GoTo(s, next);
         }
 
+        /// <summary>
+        /// Whether to go for the zone: always under a CONTEST order, never under IGNORE; on the bot's own call, while its
+        /// integrity is at least 40% (not losing badly) or once the enemy has held it for half the time that wins.
+        /// </summary>
+        protected bool WantZone(ISensors s)
+        {
+            ZoneInfo z = s.Zone;
+            if (!z.Active) return false;
+            if (s.Orders.Zone == ZonePolicy.Contest) return true;
+            if (s.Orders.Zone == ZonePolicy.Ignore) return false;
+            return s.Integrity >= 0.4f || z.EnemyHold >= z.HoldToWin * 0.5f;
+        }
+
+        /// <summary>
+        /// Drives into the zone (by the shortest route), then circles slowly inside it so it never sits still. The
+        /// zone's spots are always clear of cover, so inside it no route planning is needed. Aiming stays with Think.
+        /// </summary>
+        protected void HoldZone(ISensors s, IControls c)
+        {
+            ZoneInfo z = s.Zone;
+            float dist = Vec2.Distance(s.Position, z.Center);
+            if (dist > z.Radius * 0.6f)
+            {
+                float off = Steer(s, c, GoTo(s, z.Center, false));
+                c.Throttle = System.MathF.Abs(off) < 75f ? 1f : 0.4f;
+                return;
+            }
+            float around = ArenaMath.AngleTo(z.Center, s.Position);
+            Vec2 next = z.Center + Vec2.FromAngle(around - Side(1) * 50f, z.Radius * 0.45f);
+            float o2 = Steer(s, c, ArenaMath.AngleTo(s.Position, next));
+            c.Throttle = System.MathF.Abs(o2) < 80f ? 0.7f : 0.3f;
+        }
+
         /// <summary>With a "chase pickups" order and room for energy, drives to the nearest known pickup. True if it did.</summary>
         private bool ChasePickup(ISensors s, IControls c)
         {
@@ -218,6 +263,7 @@ namespace Coachbots.Bots.Samples
         /// <summary>Drives to the nearest spot hidden from the enemy; true once there (then holds still).</summary>
         private bool TakeCover(ISensors s, IControls c, Vec2 enemy)
         {
+            _hiding = true;
             if (!_hasCoverSpot || s.Time > _coverUntil || ClearLine(_coverSpot, enemy, 10f))
             {
                 _hasCoverSpot = s.Nav.FindCover(enemy, out _coverSpot);
@@ -271,13 +317,83 @@ namespace Coachbots.Bots.Samples
             }
         }
 
+        // ------------------------------------------------------------ shooting cover away
+
+        /// <summary>
+        /// How many seconds cover must block the shot at an enemy on radar, without a break, before this bot starts
+        /// shooting that cover away. Negative = never shoot cover on purpose. A BlastCover order makes it 0.
+        /// </summary>
+        protected virtual float BlastCoverAfter => 1f;
+
+        /// <summary>
+        /// The machine gun is free, so it does most of the work on cover. Main-gun shots are added only with at
+        /// least this fraction of full energy, and never while a repair is wanted.
+        /// </summary>
+        protected virtual float BlastCoverMainGunEnergy => 0.6f;
+
+        /// <summary>A sighting this recent (seconds) counts as having the enemy on radar.</summary>
+        private const float BlastCoverContact = 0.4f;
+
+        private float _blockedSince = -1f;
+        private bool _hiding;
+
+        /// <summary>
+        /// After Think and the coach's orders: if the enemy is on radar but cover has blocked the shot for
+        /// BlastCoverAfter seconds, turn the turret on the cover chunk in the way and shoot it (a chunk has
+        /// Info.CoverChunkHealth health and takes each shot's full damage). Driving is left alone. It stops the
+        /// moment the line is clear or the enemy drops off radar, and Think's own aim at the enemy takes over again.
+        /// A bot that is itself hiding on the coach's orders isn't waiting for a shot, so it doesn't count.
+        /// </summary>
+        private void BlastCover(ISensors s, IControls c)
+        {
+            bool onRadar = HasTarget && SecondsSinceSeen(s) < BlastCoverContact;
+            Vec2 enemy = PredictedTarget(s);
+            ArenaRect chunk = default;
+            Vec2 hit = enemy;
+            bool blocked = onRadar && !_hiding && FirstCoverOnLine(s.Position, enemy, out chunk, out hit);
+            if (!blocked) { _blockedSince = -1f; return; }
+            if (_blockedSince < 0f) _blockedSince = s.Time;
+            // The coach's BLAST COVER order wins over the bot's own patience (even a bot that never blasts on its own).
+            float after = s.Orders.Cover == CoverUse.BlastCover ? 0f : BlastCoverAfter;
+            if (after < 0f || s.Time - _blockedSince < after) return;
+
+            // Aim where the line to the enemy meets the chunk, pulled a little into the chunk so shots don't slip past its edge.
+            const float inset = 10f;
+            Vec2 at = new Vec2(ArenaMath.Clamp(hit.X, chunk.MinX + inset, chunk.MaxX - inset),
+                               ArenaMath.Clamp(hit.Y, chunk.MinY + inset, chunk.MaxY - inset));
+            float off = System.MathF.Abs(Aim(s, c, ArenaMath.AngleTo(s.Position, at)));
+            if (off < 6f) c.FireMachineGun = true;
+            bool energyToSpare = s.Energy >= Info.MaxEnergy * BlastCoverMainGunEnergy && c.Repair == null && s.Repairing == null;
+            if (energyToSpare && off < 3f) { c.FireMainGun = true; c.FireSecondMainGun = true; }
+        }
+
+        /// <summary>
+        /// The first cover chunk a straight line from a to b runs into (boxes grown by <paramref name="inflate"/>,
+        /// as in ClearLine) and the point where it meets it. False if the line is clear.
+        /// </summary>
+        protected bool FirstCoverOnLine(Vec2 a, Vec2 b, out ArenaRect chunk, out Vec2 hit, float inflate = 4f)
+        {
+            chunk = default;
+            float first = float.MaxValue;
+            foreach (ArenaRect r in Info.Cover)
+            {
+                if (!SegmentHitsBox(a, b, r.MinX - inflate, r.MinY - inflate, r.MaxX + inflate, r.MaxY + inflate, out float t)) continue;
+                if (t < first) { first = t; chunk = r; }
+            }
+            hit = first < float.MaxValue ? a + (b - a) * first : b;
+            return first < float.MaxValue;
+        }
+
         // ------------------------------------------------------------ cover awareness
 
-        /// <summary>True if a straight line from a to b passes through no cover (boxes grown by <paramref name="inflate"/>).</summary>
+        /// <summary>
+        /// True if a straight line from a to b passes through no cover (boxes grown by <paramref name="inflate"/>).
+        /// Info.Cover is read afresh on every call: it lists the cover chunks standing right now, and shots destroy them.
+        /// </summary>
         protected bool ClearLine(Vec2 a, Vec2 b, float inflate = 4f)
         {
             foreach (ArenaRect r in Info.Cover)
-                if (SegmentHitsBox(a, b, r.MinX - inflate, r.MinY - inflate, r.MaxX + inflate, r.MaxY + inflate)) return false;
+                if (SegmentHitsBox(a, b, r.MinX - inflate, r.MinY - inflate, r.MaxX + inflate, r.MaxY + inflate, out _)) return false;
             return true;
         }
 
@@ -288,12 +404,15 @@ namespace Coachbots.Bots.Samples
             return false;
         }
 
-        private static bool SegmentHitsBox(Vec2 a, Vec2 b, float minX, float minY, float maxX, float maxY)
+        /// <summary>True if the segment a-b touches the box. <paramref name="enter"/> is how far along it (0 = a, 1 = b) it first does.</summary>
+        private static bool SegmentHitsBox(Vec2 a, Vec2 b, float minX, float minY, float maxX, float maxY, out float enter)
         {
             float t0 = 0f, t1 = 1f;
             float dx = b.X - a.X, dy = b.Y - a.Y;
+            enter = 0f;
             if (!Slab(a.X, dx, minX, maxX, ref t0, ref t1)) return false;
             if (!Slab(a.Y, dy, minY, maxY, ref t0, ref t1)) return false;
+            enter = t0;
             return true;
         }
 
@@ -430,13 +549,14 @@ namespace Coachbots.Bots.Samples
                 RadarContact t = s.Contacts[pick];
                 HasTarget = true; TargetIndex = t.RobotIndex; TargetPos = t.Position; TargetVel = t.Velocity; TargetHeading = t.Heading; LastSeenTime = s.Time;
             }
-            else if (s.HitsTaken.Count > 0 && SecondsSinceSeen(s) > 1f && s.HitsTaken[0].Weapon != WeaponType.DroneGun)
+            else if (s.HitsTaken.Count > 0 && SecondsSinceSeen(s) > 1f && s.HitsTaken[0].Weapon != WeaponType.DroneGun && s.HitsTaken[0].Weapon != WeaponType.Mine)
             {
-                // Can't see the shooter: guess it's 400 units back along the shot.
+                // Can't see the shooter: guess it's 400 units back along the shot, and look there. The guess is dated
+                // 0.7 s back so it steers the robot and its radar but never counts as a fresh sighting worth a shot.
                 HasTarget = true;
                 TargetPos = s.Position + Vec2.FromAngle(s.HitsTaken[0].FromDirection, 400f);
                 TargetVel = Vec2.Zero;
-                LastSeenTime = s.Time - 0.5f;
+                LastSeenTime = s.Time - 0.7f;
             }
 
             // A "chase pickups" order with none known: sweep the radar to find one instead of watching the enemy.
@@ -474,7 +594,7 @@ namespace Coachbots.Bots.Samples
         {
             foreach (HitReport h in s.HitsTaken)
                 if (h.Weapon == WeaponType.DroneGun) { _droneHitAt = s.Time; _droneHitFrom = h.FromDirection; }
-            foreach (DroneContact k in s.Drones) _drones[k.Id] = (k.Position, k.Velocity, s.Time, k.Health);
+            foreach (DroneContact k in s.Drones) if (!k.Friendly) _drones[k.Id] = (k.Position, k.Velocity, s.Time, k.Health);
             _dropDrones.Clear();
             foreach (var kv in _drones) if (s.Time - kv.Value.seen > 2.5f) _dropDrones.Add(kv.Key);
             foreach (int id in _dropDrones) _drones.Remove(id);
@@ -514,27 +634,70 @@ namespace Coachbots.Bots.Samples
         }
 
         /// <summary>Repairs the most damaged part below the threshold, if there's energy to spare.</summary>
-        protected void ManageRepairs(ISensors s, IControls c, float threshold, float minEnergy, params PartId[] priority)
+        protected void ManageRepairs(ISensors s, IControls c, float threshold, float minEnergy, params PartId[] priority) =>
+            ManageRepairs(s, c, threshold, minEnergy, false, priority);
+
+        /// <summary>True if some part (not destroyed) is below 95% health, so a retreat to repair has a point.</summary>
+        protected static bool SomethingToRepair(ISensors s)
+        {
+            foreach (PartStatus p in s.Parts)
+                if (p.MaxHealth > 0f && p.Health > 0f && p.Health < p.MaxHealth * 0.95f) return true;
+            return false;
+        }
+
+        /// <param name="hidden">True when in cover on a retreat: repair as if out of the fight.</param>
+        protected void ManageRepairs(ISensors s, IControls c, float threshold, float minEnergy, bool hidden, params PartId[] priority)
         {
             if (s.Energy < minEnergy) { c.Repair = null; return; }
 
             // Repairing blocks firing, so mid-fight only repair parts that are critical.
-            bool inFight = HasTarget && SecondsSinceSeen(s) < 1.5f;
+            bool inFight = !hidden && HasTarget && SecondsSinceSeen(s) < 1.5f;
             float limit = inFight ? 0.3f : threshold;
+            // The coach's REPAIR order: its group goes first, and takes over from a repair of another group.
+            RepairPriority first = s.Orders.RepairFirst;
+            PartId? ordered = first == RepairPriority.BotDecides ? null : WorstInGroup(s, first, limit);
             if (s.Repairing != null)
             {
                 PartStatus cur = s.GetPart(s.Repairing.Value);
                 bool keepGoing = inFight ? cur.Fraction < 0.45f : cur.Fraction < 0.95f;
-                if (keepGoing) return;
+                if (keepGoing && (ordered == null || InGroup(s.Repairing.Value, first))) return;
             }
 
-            PartId? best = null;
+            PartId? best = ordered;
+            if (best == null)
             foreach (PartId id in priority)
             {
                 PartStatus p = s.GetPart(id);
                 if (p.Damaged && p.Fraction < limit) { best = id; break; }
             }
             c.Repair = best;
+        }
+
+        /// <summary>True if the part belongs to the group a REPAIR order names.</summary>
+        protected static bool InGroup(PartId p, RepairPriority group)
+        {
+            switch (group)
+            {
+                case RepairPriority.Treads: return p == PartId.TreadLeft || p == PartId.TreadRight;
+                case RepairPriority.Hull: return p == PartId.FrontHull || p == PartId.RearHull;
+                case RepairPriority.Guns: return p == PartId.MainGun || p == PartId.SecondMainGun || p == PartId.MachineGun;
+                default: return false;
+            }
+        }
+
+        /// <summary>The group's most damaged part that is worth repairing (damaged, below <paramref name="limit"/>), or null.</summary>
+        protected static PartId? WorstInGroup(ISensors s, RepairPriority group, float limit)
+        {
+            PartId? best = null;
+            float worst = limit;
+            for (int i = 0; i < s.Parts.Count; i++)
+            {
+                PartId id = (PartId)i;
+                if (!InGroup(id, group)) continue;
+                PartStatus p = s.GetPart(id);
+                if (p.Damaged && p.Fraction < worst) { worst = p.Fraction; best = id; }
+            }
+            return best;
         }
 
         /// <summary>Steers the hull toward an angle and returns how far off it was.</summary>

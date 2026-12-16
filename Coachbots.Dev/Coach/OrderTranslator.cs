@@ -20,6 +20,10 @@ namespace Coachbots.Coach
         public float RetreatBelow;
         public string TargetPart = "none";
         public string Pickups = "bot_decides";
+        public string RepairFirst = "bot_decides";
+        public string Zone = "bot_decides";
+        /// <summary>Energy routing: "even", "guns", "engine", "armor", or "keep" (no change). In a request: the routing in force.</summary>
+        public string Energy = "keep";
     }
 
     public sealed class OrderRequest
@@ -125,9 +129,12 @@ namespace Coachbots.Coach
 
         private static readonly string[] Stances = { "bot_decides", "aggressive", "balanced", "cautious" };
         private static readonly string[] Flanks = { "bot_decides", "left", "right" };
-        private static readonly string[] Covers = { "bot_decides", "hug_cover", "fight_in_open" };
+        private static readonly string[] Covers = { "bot_decides", "hug_cover", "fight_in_open", "blast_cover" };
         private static readonly string[] Pickupss = { "bot_decides", "chase", "ignore" };
         private static readonly string[] Parts = { "none", "rear_hull", "front_hull", "tread_left", "tread_right", "main_gun", "machine_gun", "radar" };
+        private static readonly string[] Repairs = { "bot_decides", "treads", "hull", "guns" };
+        private static readonly string[] Zones = { "bot_decides", "contest", "ignore" };
+        private static readonly string[] Energies = { "keep", "even", "guns", "engine", "armor" };
 
         /// <summary>Reads the model's JSON answer. Unknown or missing values keep the current orders. Public for tests.</summary>
         public static bool Parse(string text, OrderSet current, out OrderSet orders, out string reply)
@@ -165,6 +172,10 @@ namespace Coachbots.Coach
                 RetreatBelow = Num("retreatBelow", current.RetreatBelow, 0f, 0.95f),
                 TargetPart = Pick("targetPart", Parts, current.TargetPart),
                 Pickups = Pick("pickups", Pickupss, current.Pickups),
+                RepairFirst = Pick("repairFirst", Repairs, current.RepairFirst ?? "bot_decides"),
+                Zone = Pick("zone", Zones, current.Zone ?? "bot_decides"),
+                // Energy is a change, not a state: anything but a clear new routing keeps the one in force.
+                Energy = Pick("energy", Energies, "keep"),
             };
             if (root.TryGetProperty("reply", out JsonElement r) && r.ValueKind == JsonValueKind.String) reply = r.GetString().Trim();
             if (reply.Length > 120) reply = reply.Substring(0, 120);

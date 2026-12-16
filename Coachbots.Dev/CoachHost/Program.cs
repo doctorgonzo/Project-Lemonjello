@@ -127,6 +127,7 @@ namespace Coachbots.CoachHost
                                 Stance = req.Stance ?? "bot_decides", PreferredRange = req.PreferredRange, Flank = req.Flank ?? "bot_decides",
                                 Cover = req.Cover ?? "bot_decides", RetreatBelow = req.RetreatBelow, TargetPart = req.TargetPart ?? "none",
                                 Pickups = req.Pickups ?? "bot_decides",
+                                RepairFirst = req.RepairFirst ?? "bot_decides", Zone = req.Zone ?? "bot_decides", Energy = req.Energy ?? "even",
                             },
                         };
                         if (!string.IsNullOrEmpty(req.Model)) or.Model = req.Model;
@@ -137,7 +138,8 @@ namespace Coachbots.CoachHost
                             Id = req.Id, Type = "result", Ok = o.Success, Error = o.Error, Text = o.Reply,
                             Stance = o.Orders?.Stance, PreferredRange = o.Orders?.PreferredRange ?? 0f, Flank = o.Orders?.Flank,
                             Cover = o.Orders?.Cover, RetreatBelow = o.Orders?.RetreatBelow ?? 0f, TargetPart = o.Orders?.TargetPart,
-                            Pickups = o.Orders?.Pickups, Milliseconds = o.Milliseconds,
+                            Pickups = o.Orders?.Pickups, RepairFirst = o.Orders?.RepairFirst, Zone = o.Orders?.Zone, Energy = o.Orders?.Energy,
+                            Milliseconds = o.Milliseconds,
                             InputTokens = o.InputTokens, OutputTokens = o.OutputTokens,
                         });
                         break;
@@ -180,6 +182,10 @@ namespace Coachbots.CoachHost
             public float RetreatBelow { get; set; }
             public string TargetPart { get; set; }
             public string Pickups { get; set; }
+            /// <summary>Orders in force: repair priority ("treads"...), zone policy ("contest"...), energy routing ("guns"...).</summary>
+            public string RepairFirst { get; set; }
+            public string Zone { get; set; }
+            public string Energy { get; set; }
         }
 
         private sealed class Reply
@@ -207,6 +213,10 @@ namespace Coachbots.CoachHost
             public float RetreatBelow { get; set; }
             public string TargetPart { get; set; }
             public string Pickups { get; set; }
+            /// <summary>New repair priority and zone policy; energy is a routing to switch to, or "keep".</summary>
+            public string RepairFirst { get; set; }
+            public string Zone { get; set; }
+            public string Energy { get; set; }
             public long Milliseconds { get; set; }
         }
     }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Threading.Tasks;
+using Coachbots.Api;
 using Coachbots.Net;
 using Coachbots.Sim;
 using UnityEngine;
@@ -635,14 +636,25 @@ namespace Coachbots.Viewer
                 string tags = (s.UserId == _room.HostUserId ? "HOST" : "") + (isMine ? (s.UserId == _room.HostUserId ? "  ·  YOU" : "YOU") : "");
                 if (tags.Length > 0) _canvas.Text(tags, new Vector2(r.center.x, cy - 24f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
                 string bot = SeatBotLabel(s);
-                if (isMine && waiting)
-                    DrawStepper(new Rect(r.xMin + 16f, cy - 110f, r.width - 32f, 52f), "YOUR BOT", _uploadPending != null ? "UPLOADING..." : bot, true, CycleBot);
-                else
-                    _canvas.Text("BOT  " + bot, new Vector2(r.center.x, cy - 80f), 10f, NeonPalette.Text, TextAlign.Center, 0.3f);
                 string status = !s.Connected ? "DISCONNECTED" : s.Ready ? "READY" : "NOT READY";
                 Color sc = !s.Connected ? NeonPalette.Amber : s.Ready ? NeonPalette.Energy : NeonPalette.TextDim;
-                _canvas.Text(status, new Vector2(r.center.x, r.yMin + 120f), 13f, sc, TextAlign.Center, 0.6f);
-                if (s.Rematch && RematchOffered) _canvas.Text("VOTED REMATCH", new Vector2(r.center.x, r.yMin + 144f), 9f, NeonPalette.Spark, TextAlign.Center, 0.5f);
+                if (isMine && waiting)
+                {
+                    // Your bot and, under it, your ability (designer 2026-12-16; only you see it until the match starts).
+                    DrawStepper(new Rect(r.xMin + 16f, cy - 96f, r.width - 32f, 44f), "YOUR BOT", _uploadPending != null ? "UPLOADING..." : bot, true, CycleBot);
+                    AbilityType mineAb = s.Ability;
+                    _myAbility = mineAb;
+                    DrawStepper(new Rect(r.xMin + 16f, cy - 148f, r.width - 32f, 44f), "YOUR ABILITY  ·  ONLY YOU SEE IT",
+                        mineAb == AbilityType.None ? "NONE" : AbilityLongName(mineAb), true, SendAbilityPick);
+                    if (s.Rematch && RematchOffered) status += "  ·  VOTED REMATCH";
+                    _canvas.Text(status, new Vector2(r.center.x, r.yMin + 110f), 11f, sc, TextAlign.Center, 0.6f);
+                }
+                else
+                {
+                    _canvas.Text("BOT  " + bot, new Vector2(r.center.x, cy - 80f), 10f, NeonPalette.Text, TextAlign.Center, 0.3f);
+                    _canvas.Text(status, new Vector2(r.center.x, r.yMin + 120f), 13f, sc, TextAlign.Center, 0.6f);
+                    if (s.Rematch && RematchOffered) _canvas.Text("VOTED REMATCH", new Vector2(r.center.x, r.yMin + 144f), 9f, NeonPalette.Spark, TextAlign.Center, 0.5f);
+                }
                 if (isMine && waiting)
                 {
                     NetButton(new Rect(r.xMin + 16f, r.yMin + 60f, r.width - 32f, 44f), s.Ready ? "NOT READY" : "READY", s.Ready ? NeonPalette.TextDim : NeonPalette.Energy, true, ToggleReady, !s.Ready, 12f);

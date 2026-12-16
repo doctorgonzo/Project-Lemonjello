@@ -50,8 +50,104 @@ namespace Coachbots.Api
         MachineGun = 1,
         /// <summary>A collision with another robot. Damages only parts with no armor left, and never wears armor.</summary>
         Ram = 2,
-        /// <summary>A hostile drone's gun.</summary>
+        /// <summary>A drone's gun: a hostile drone's, or an enemy coach's called drone (see DroneContact.Friendly).</summary>
         DroneGun = 3,
+        /// <summary>
+        /// An enemy mine you drove over (see ISensors.Mines): heavy damage to the tread on the mine's side, armor
+        /// ignored, and 3 seconds at half speed. FromDirection points at where the mine was.
+        /// </summary>
+        Mine = 4,
+    }
+
+    /// <summary>
+    /// Where the coach routes the robot's power (ISensors.EnergyMode). Only the coach switches it, never bot code,
+    /// and at most once every 8 seconds. The favoured system gets +30%, the other two -15%:
+    /// Guns: every gun reloads 30% faster; you drive 15% slower and take 15% more damage.
+    /// Engine: 30% more top speed and acceleration; guns reload 15% slower and you take 15% more damage.
+    /// Armor: you take 25% less damage; you drive 15% slower and guns reload 15% slower.
+    /// Even: no change (the default). Stacks with Overdrive (the multipliers multiply).
+    /// </summary>
+    public enum EnergyMode
+    {
+        Even = 0,
+        Guns = 1,
+        Engine = 2,
+        Armor = 3,
+    }
+
+    /// <summary>
+    /// A mine your robot knows about (ISensors.Mines). Coaches drop mines behind their robot (3 per round). A mine arms
+    /// 1 second after it is dropped; an armed mine goes off when an enemy robot's body drives over it (its centre
+    /// within about 36 units): heavy damage to one tread and 3 seconds at half speed. Drones and shots don't set mines
+    /// off. Your own and your teammates' mines never hurt you. Enemy mines are hidden until your robot or a teammate
+    /// comes within 120 units of one; from then on you know where it is until it goes off.
+    /// </summary>
+    public readonly struct MineInfo
+    {
+        public readonly Vec2 Position;
+        /// <summary>True for a mine of yours or a teammate's (harmless to you); false for an enemy mine (avoid it).</summary>
+        public readonly bool Own;
+        /// <summary>True once armed (1 second after it was dropped). An unarmed mine can be driven over safely.</summary>
+        public readonly bool Armed;
+        /// <summary>Index of the robot whose coach dropped it.</summary>
+        public readonly int Owner;
+
+        public MineInfo(Vec2 position, bool own, bool armed, int owner) { Position = position; Own = own; Armed = armed; Owner = owner; }
+    }
+
+    /// <summary>
+    /// The zone (ISensors.Zone). It appears 30% of the way into the match at a random open spot, and jumps to a new
+    /// random open spot every 5 seconds. A robot standing in it (its centre inside Radius) with no living enemy robot
+    /// inside gains energy and slowly repairs its most damaged part, and its team's hold time grows. If enemies are
+    /// inside too, it is contested and nobody gains. A team that holds the zone for HoldToWin seconds in total (added
+    /// up over every spot; progress is never lost) wins the round outright.
+    /// </summary>
+    public readonly struct ZoneInfo
+    {
+        /// <summary>False before the zone has appeared (see AppearsAt); the other position fields are then meaningless.</summary>
+        public readonly bool Active;
+        public readonly Vec2 Center;
+        public readonly float Radius;
+        /// <summary>Seconds until it jumps to a new spot.</summary>
+        public readonly float SecondsToMove;
+        /// <summary>Match time (seconds) when the zone appears.</summary>
+        public readonly float AppearsAt;
+        /// <summary>Seconds your team has held the zone so far.</summary>
+        public readonly float OwnHold;
+        /// <summary>The most any enemy team has held it so far. When this nears HoldToWin, contest the zone or lose.</summary>
+        public readonly float EnemyHold;
+        /// <summary>Hold time that wins the round (15 seconds).</summary>
+        public readonly float HoldToWin;
+        /// <summary>True while your team holds it alone right now.</summary>
+        public readonly bool HeldByYou;
+        /// <summary>True while robots of two or more teams stand in it (nobody gains).</summary>
+        public readonly bool Contested;
+
+        public ZoneInfo(bool active, Vec2 center, float radius, float secondsToMove, float appearsAt, float ownHold, float enemyHold, float holdToWin, bool heldByYou, bool contested)
+        {
+            Active = active; Center = center; Radius = radius; SecondsToMove = secondsToMove; AppearsAt = appearsAt;
+            OwnHold = ownHold; EnemyHold = enemyHold; HoldToWin = holdToWin; HeldByYou = heldByYou; Contested = contested;
+        }
+    }
+
+    /// <summary>
+    /// The one-shot ability the coach picked for this robot before the match (ISensors.Ability). It can be used once
+    /// per match (per round of a series), and only the coach fires it, never bot code. ISensors.AbilityActiveLeft says
+    /// when one is running, so the code can make the most of it.
+    /// </summary>
+    public enum AbilityType
+    {
+        /// <summary>No ability picked.</summary>
+        None,
+        /// <summary>5 seconds of +60% top speed and acceleration and +60% fire rate on every gun.</summary>
+        Overdrive,
+        /// <summary>Instantly restores the most damaged part (lowest health fraction, a destroyed one included) to full health and armor.</summary>
+        EmergencyRepair,
+        /// <summary>
+        /// 6 seconds hidden in smoke: enemy robots get no radar contact of you and drones don't see you, so they can only
+        /// fire at where you were. Shots already in flight still hit, and teammates still know where you are.
+        /// </summary>
+        Smoke,
     }
 
     /// <summary>The state of one part, as the robot sees it.</summary>
@@ -77,7 +173,12 @@ namespace Coachbots.Api
         public bool Damaged => !Destroyed && Health < MaxHealth;
     }
 
-    /// <summary>A hostile drone seen by radar this tick. Drones fly over cover, chase slowly and shoot any robot in range.</summary>
+    /// <summary>
+    /// A drone seen this tick. Hostile drones fly over cover, chase slowly and shoot any robot in range. A coach can
+    /// also call a drone for 15 seconds (once per round): it attacks the enemies of the robot that called it (robots and
+    /// drones) and never hurts that robot's team. Your own team's called drones are always listed (Friendly = true,
+    /// don't shoot them: your shots pass through them anyway); enemy called drones and hostile drones only when on radar.
+    /// </summary>
     public readonly struct DroneContact
     {
         public readonly int Id;
@@ -88,10 +189,14 @@ namespace Coachbots.Api
         public readonly float Bearing;
         /// <summary>Health left, 0..1.</summary>
         public readonly float Health;
+        /// <summary>True for a drone called by your own team's coach: it fights for you. Don't shoot it.</summary>
+        public readonly bool Friendly;
+        /// <summary>Index of the robot whose coach called it, or -1 for a hostile drone.</summary>
+        public readonly int Owner;
 
-        public DroneContact(int id, Vec2 position, Vec2 velocity, float distance, float bearing, float health)
+        public DroneContact(int id, Vec2 position, Vec2 velocity, float distance, float bearing, float health, bool friendly = false, int owner = -1)
         {
-            Id = id; Position = position; Velocity = velocity; Distance = distance; Bearing = bearing; Health = health;
+            Id = id; Position = position; Velocity = velocity; Distance = distance; Bearing = bearing; Health = health; Friendly = friendly; Owner = owner;
         }
     }
 
@@ -145,7 +250,7 @@ namespace Coachbots.Api
         public PickupInfo(Vec2 position, float energy) { Position = position; Energy = energy; }
     }
 
-    /// <summary>An axis-aligned rectangle, used for cover blocks.</summary>
+    /// <summary>An axis-aligned rectangle, used for cover (one rectangle per standing cover chunk).</summary>
     public readonly struct ArenaRect
     {
         public readonly float MinX, MinY, MaxX, MaxY;

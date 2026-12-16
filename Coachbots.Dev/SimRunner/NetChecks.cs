@@ -69,8 +69,8 @@ namespace Coachbots.Dev
                     || a.SittingDuck != b.SittingDuck || a.Repairing != b.Repairing || a.StillUpClose != b.StillUpClose) return false;
                 for (int p = 0; p < a.PartHealth.Length; p++) if (a.PartHealth[p] != b.PartHealth[p] || a.PartArmor[p] != b.PartArmor[p]) return false;
             }
-            Frame wa = new Frame { Projectiles = want.Projectiles, Pickups = want.Pickups, Drones = want.Drones };
-            Frame ga = new Frame { Projectiles = got.Projectiles, Pickups = got.Pickups, Drones = got.Drones };
+            Frame wa = new Frame { Projectiles = want.Projectiles, Pickups = want.Pickups, Drones = want.Drones, Cover = want.Cover, CoverFull = want.CoverFull };
+            Frame ga = new Frame { Projectiles = got.Projectiles, Pickups = got.Pickups, Drones = got.Drones, Cover = got.Cover, CoverFull = got.CoverFull };
             return Codec.FrameMessage(wa).AsSpan().SequenceEqual(Codec.FrameMessage(ga));
         }
 

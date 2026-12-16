@@ -182,6 +182,9 @@ namespace Coachbots.Server
                     break;
                 }
                 case MsgType.SlowMo: { bool on = body.ReadBoolean(); Room?.SlowMo(this, on); break; }
+                case MsgType.PressButton: { var b = (Sim.OrderButton)body.ReadByte(); Reply(Room == null ? "not in a room" : Room.PressButton(this, b)); break; }
+                case MsgType.UseAbility: Reply(Room == null ? "not in a room" : Room.UseAbility(this)); break;
+                case MsgType.PickAbility: { var a = (Api.AbilityType)body.ReadByte(); Reply(Room == null ? "not in a room" : Room.PickAbility(this, a)); break; }
                 case MsgType.ListBots:
                     if (User == null) Send(Codec.Error("sign in to see your bots"));
                     else Send(Codec.BotList(_lobby.Library.List(User.Id)));

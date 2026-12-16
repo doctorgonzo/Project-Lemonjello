@@ -24,46 +24,84 @@ namespace Coachbots.Dev
     {
         private const int Room3 = 3;
 
+        /// <summary>
+        /// The server checks in independent groups. Each group gets its own fresh server (own port, own data folder,
+        /// own fake sign-in provider) and the groups run at the same time; each group's results are held and printed
+        /// in order once every group is done. Set COACHBOTS_NET_SERIAL=1 to run the groups one after another.
+        /// </summary>
         private static void ServerChecks(Action<string, bool> check)
         {
             Console.WriteLine("== multiplayer server, rooms and sign-in (phases 1 and 3)");
-            using var oauth = new FakeOAuth();
-            string data = Path.Combine(Path.GetTempPath(), "coachbots-test-" + Guid.NewGuid().ToString("N"));
-            using ServerProcess server = ServerProcess.Start(oauth, data, out string why);
-            check($"server starts and answers on localhost{(server == null ? ": " + why : "")}", server != null);
-            if (server == null) return;
-            try
+            var groups = new (string name, Func<Action<string, bool>, ServerProcess, FakeOAuth, AuthClient, Task> run)[]
             {
-                RunServerChecks(check, server, oauth).GetAwaiter().GetResult();
-            }
-            catch (Exception e)
-            {
-                check($"server checks ran without an exception ({e.GetType().Name}: {e.Message})", false);
-            }
-            finally
-            {
-                server.Dispose();
-                try { Directory.Delete(data, true); } catch { }
-            }
-        }
+                // The hosting checks read what this server saw earlier (a Google sign-in, coached bots loaded and
+                // unloaded), so rooms and sign-in, code coaching and hosting share one server, in this order.
+                ("rooms, sign-in, code coaching and hosting", async (c, server, oauth, auth) =>
+                {
+                    string url = server.WsUrl;
+                    await SignInChecks(c, server, auth);
+                    await StreamMatchesLocal(c, url, auth);
+                    await RandomPicks(c, url, auth);
+                    await SeatChecks(c, url, auth);
+                    await DropChecks(c, url, auth);
+                    await ManyRooms(c, url, auth);
+                    await RealTime(c, url, auth);
+                    await BadInput(c, url, auth);
+                    await GameClient(c, url, auth);
+                    await CoachChecks(c, url, auth);
+                    await HostingChecks(c, server, auth, oauth);
+                }),
+                ("live orders", (c, server, oauth, auth) => OrderChecks(c, server.WsUrl, auth)),
+                ("rematch", (c, server, oauth, auth) => RematchChecks(c, server.WsUrl, auth)),
+                // Player decisions run after the buttons on the same server: a fifth server at once crowds the real-time checks.
+                ("buttons, abilities and player decisions", async (c, server, oauth, auth) =>
+                {
+                    await AbilityNetChecks(c, server.WsUrl, auth);
+                    await TacticsNetChecks(c, server.WsUrl, auth);
+                }),
+            };
 
-        private static async Task RunServerChecks(Action<string, bool> check, ServerProcess server, FakeOAuth oauth)
-        {
-            string url = server.WsUrl;
-            using var auth = new AuthClient(server.HttpBase);
-            await SignInChecks(check, server, auth);
-            await StreamMatchesLocal(check, url, auth);
-            await RandomPicks(check, url, auth);
-            await SeatChecks(check, url, auth);
-            await DropChecks(check, url, auth);
-            await ManyRooms(check, url, auth);
-            await RealTime(check, url, auth);
-            await BadInput(check, url, auth);
-            await GameClient(check, url, auth);
-            await OrderChecks(check, url, auth);
-            await CoachChecks(check, url, auth);
-            await RematchChecks(check, url, auth);
-            await HostingChecks(check, server, auth, oauth);
+            var results = new List<(string name, bool ok)>[groups.Length];
+            Task RunGroup(int i)
+            {
+                var list = results[i] = new List<(string, bool)>();
+                Action<string, bool> c = (name, ok) => { lock (list) list.Add((name, ok)); };
+                return Task.Run(async () =>
+                {
+                    using var oauth = new FakeOAuth();
+                    string data = Path.Combine(Path.GetTempPath(), "coachbots-test-" + Guid.NewGuid().ToString("N"));
+                    ServerProcess server = ServerProcess.Start(oauth, data, out string why);
+                    c($"server for the {groups[i].name} checks starts and answers on localhost{(server == null ? ": " + why : "")}", server != null);
+                    if (server == null) return;
+                    try
+                    {
+                        using var auth = new AuthClient(server.HttpBase);
+                        await groups[i].run(c, server, oauth, auth);
+                    }
+                    catch (Exception e)
+                    {
+                        c($"{groups[i].name} checks ran without an exception ({e.GetType().Name}: {e.Message})", false);
+                    }
+                    finally
+                    {
+                        server.Dispose();
+                        try { Directory.Delete(data, true); } catch { }
+                    }
+                });
+            }
+
+            var clock = Stopwatch.StartNew();
+            if (Environment.GetEnvironmentVariable("COACHBOTS_NET_SERIAL") == "1")
+                for (int i = 0; i < groups.Length; i++) RunGroup(i).GetAwaiter().GetResult();
+            else
+                Task.WaitAll(Enumerable.Range(0, groups.Length).Select(RunGroup).ToArray());
+
+            for (int i = 0; i < groups.Length; i++)
+            {
+                Console.WriteLine($"-- server group: {groups[i].name}");
+                foreach (var (name, ok) in results[i]) check(name, ok);
+            }
+            Console.WriteLine($"    (server checks took {clock.Elapsed.TotalSeconds:0} s)");
         }
 
         /// <summary>Every session token handed out in this run, so the hosting checks can prove none reached a log file.</summary>
@@ -179,6 +217,27 @@ namespace Coachbots.Dev
             Replay mid = Replay.Verify(lateRun, wholeStream: false);
             check($"a watcher who joins mid-match without signing in gets the same match from where they joined (first frame at tick {lateRun.Frames.FirstOrDefault()?.Tick})",
                 mid.Ok && mid.EndMatches && lateRun.Frames.Count > 0 && lateRun.Frames[0].Tick > 0);
+
+            // Destructible cover: the late watcher's very first frame carries the whole cover state.
+            bool coverOk = lateRun.Frames.Count > 0;
+            int hurtAtJoin = 0, goneAtEnd = 0;
+            if (coverOk)
+            {
+                var mirror = new MatchMirror(lateRun.Start);
+                mirror.Push(lateRun.Frames[0]);
+                Match truth = MatchSetup.Build(lateRun.Start.Settings, lateRun.Start.Names);
+                while (truth.Tick < lateRun.Frames[0].Tick && !truth.IsOver) truth.Step();
+                coverOk = mirror.Match.CoverChunks.Count > 0 && mirror.Match.CoverChunks.Select(c => c.Health).SequenceEqual(truth.CoverChunks.Select(c => c.Health))
+                    && mirror.Match.Cover.SequenceEqual(truth.Cover);
+                hurtAtJoin = truth.CoverChunks.Count(c => c.Health < c.MaxHealth);
+                foreach (Frame f in lateRun.Frames.Skip(1)) mirror.Push(f);
+                mirror.PushEnd(lateRun.End);
+                while (mirror.Advance()) { }
+                truth.RunToEnd();
+                coverOk &= mirror.Match.CoverChunks.Select(c => c.Health).SequenceEqual(truth.CoverChunks.Select(c => c.Health)) && mirror.Match.Cover.SequenceEqual(truth.Cover);
+                goneAtEnd = truth.CoverChunksDestroyed;
+            }
+            check($"the mid-match watcher's mirror has the server's cover, chunk for chunk, from its first frame to the end ({hurtAtJoin} chunks damaged when it joined, {goneAtEnd} destroyed by the end)", coverOk);
 
             RoomStateInfo after = await host.Room(r => r.State == 0);
             check($"after the match the room goes back to waiting with the result shown and everyone un-ready (\"{after.LastWinnerName}\" · {after.LastReason})",
@@ -439,7 +498,7 @@ namespace Coachbots.Dev
             Match local = mirror == null ? null : MatchSetup.Build(mirror.Start.Settings, mirror.Start.Names);
             local?.RunToEnd();
             bool ok = mirror != null && local != null && mirror.Match.IsOver && end != null && mirror.Match.Result.Winner == local.Result.Winner
-                && mirror.Match.Tick == local.Tick && mirror.Match.Events.Count == local.Events.Count;
+                && mirror.Match.Tick == local.Tick && mirror.Match.Events.Count(e => !Frame.TeamPrivate(e)) == local.Events.Count(e => !Frame.TeamPrivate(e));
             check($"the game's network client plays a server match into a mirror that ends like the local run ({mirror?.Match.Result?.Reason ?? client.Failure ?? "no result"})", ok);
 
             using var bad = new NetClient("ws://127.0.0.1:1/ws", null);
@@ -490,13 +549,15 @@ namespace Coachbots.Dev
                     if (prevTick >= 0 && f.Tick - prevTick != Room3 && !(local.IsOver && f.Tick - prevTick <= Room3)) rep.Contiguous = false;
                     prevTick = f.Tick;
                     if (!SameState(f, Frame.Capture(local, local.Events.Count))) { rep.Ok = false; rep.Summary = $"differs at tick {f.Tick}"; break; }
-                    streamedEvents.AddRange(f.Events.Select(e => e.ToString()));
+                    // Team-private events (mine drops, energy switches) reach only their own team: compared in the tactics checks.
+                    streamedEvents.AddRange(f.Events.Where(e => !Frame.TeamPrivate(e)).Select(e => e.ToString()));
                     compared++;
                 }
                 while (!local.IsOver) local.Step();
                 if (wholeStream)
                 {
-                    var localEvents = local.Events.Select(e => e.ToString()).ToList();
+                    // Order events travel with their words blanked (Room.Redact), CPU coaches' presses included.
+                    var localEvents = local.Events.Where(e => !Frame.TeamPrivate(e)).Select(e => e.Type == SimEventType.OrdersGiven ? new SimEvent { Tick = e.Tick, Type = e.Type, Robot = e.Robot, Text = "", Text2 = "" }.ToString() : e.ToString()).ToList();
                     rep.EventsMatch = streamedEvents.SequenceEqual(localEvents);
                     if (!rep.EventsMatch) rep.Ok = false;
                     if (run.Frames.Count == 0 || run.Frames[0].Tick != 0) rep.Contiguous = false;
@@ -510,7 +571,10 @@ namespace Coachbots.Dev
             private static bool SameState(Frame a, Frame b) =>
                 Codec.FrameMessage(Strip(a)).AsSpan().SequenceEqual(Codec.FrameMessage(Strip(b)));
 
-            private static Frame Strip(Frame f) => new Frame { Tick = f.Tick, Robots = f.Robots, Projectiles = f.Projectiles, Pickups = f.Pickups, Drones = f.Drones };
+            private static Frame Strip(Frame f) => new Frame
+            {
+                Tick = f.Tick, Robots = f.Robots, Projectiles = f.Projectiles, Pickups = f.Pickups, Drones = f.Drones, Cover = f.Cover, CoverFull = f.CoverFull,
+            };
         }
 
         // ------------------------------------------------------------------ test client
@@ -855,11 +919,27 @@ namespace Coachbots.Dev
                 return null;
             }
 
+            /// <summary>
+            /// The server build to start: COACHBOTS_SERVER_DLL if set, otherwise the one built in the same configuration
+            /// as this runner (a Debug run starts the Debug server, and never touches a Release server that may be live),
+            /// otherwise the newest build there is.
+            /// </summary>
             private static string FindServer()
             {
+                string env = Environment.GetEnvironmentVariable("COACHBOTS_SERVER_DLL");
+                if (!string.IsNullOrWhiteSpace(env)) return File.Exists(env) ? env : null;
                 string here = AppContext.BaseDirectory;
                 string root = Path.GetFullPath(Path.Combine(here, "..", "..", "..", "..", "Server", "bin"));
                 if (!Directory.Exists(root)) return null;
+                // This runner lives in SimRunner/bin/<configuration>/<framework>/.
+                string config = new DirectoryInfo(here.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)).Parent?.Name;
+                string mine = config == null ? null : Path.Combine(root, config);
+                if (mine != null && Directory.Exists(mine))
+                {
+                    string same = Directory.GetFiles(mine, "Coachbots.Server.dll", SearchOption.AllDirectories)
+                        .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+                    if (same != null) return same;
+                }
                 return Directory.GetFiles(root, "Coachbots.Server.dll", SearchOption.AllDirectories)
                     .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
             }

@@ -33,6 +33,9 @@ namespace Coachbots.Net
         CancelCoach = 17, // stop your running rewrite
         GetBotCode = 18,  // string bot id (yours, or one revealed to the room) -> BotCode
         VoteRematch = 19, // bool: after a match or series, vote to go again with the same seats and settings
+        PressButton = 20, // byte OrderButton: an instant button for your own robot, mid-match (free; order fields share the order cooldown; energy, repair, mine and drone buttons have their own limits)
+        UseAbility = 21,  // fire your robot's one-shot ability, mid-match
+        PickAbility = 22, // byte AbilityType: your seat's ability for the next match (room waiting or series break)
 
         // server -> client
         Welcome = 101,    // int clientId, int protocol, bool signedIn, string userId, string name
@@ -51,6 +54,7 @@ namespace Coachbots.Net
         CoachStatus = 114,// CoachStatusInfo, to the coaching player only, on every change of their rewrite
         RoundReveal = 115,// RoundRevealInfo, to everyone after each series round: the code changes that fought in it
         BotCode = 116,    // BotCodeInfo
+        OrdersState = 117,// OrdersStateInfo, to one player: their robot's orders in force, energy routing, cooldowns, mines and drone (after a press or typed order, and on rejoining)
     }
 
     /// <summary>
@@ -235,15 +239,62 @@ namespace Coachbots.Net
         public string Who = "";
     }
 
-    /// <summary>One order given during a match, revealed to everyone after it ends.</summary>
+    /// <summary>What an <see cref="OrderLogEntry"/> records.</summary>
+    public enum OrderLogKind : byte
+    {
+        /// <summary>A typed (or spoken) order, translated by the AI.</summary>
+        Typed = 0,
+        /// <summary>An order button press. Code = (int)OrderButton; Words = its label.</summary>
+        Button = 1,
+        /// <summary>The robot's ability fired. Code = (int)AbilityType; Words = its name.</summary>
+        Ability = 2,
+        /// <summary>The ability picked for the match (at time 0, used or not). Code = (int)AbilityType; Words = its name.</summary>
+        AbilityPick = 3,
+    }
+
+    /// <summary>One order, button press or ability given during a match, revealed to everyone after it ends.</summary>
     public sealed class OrderLogEntry
     {
         public float Time;
+        /// <summary>The match tick it was given before (it took effect at the start of this tick).</summary>
+        public int Tick;
         public int Robot;
         public string Player = "";
         public string Words = "";
         public string Summary = "";
         public string Reply = "";
+        public OrderLogKind Kind;
+        public int Code;
+    }
+
+    /// <summary>A player's own robot's orders in force, from the server. MatchMirror.ApplyOrders copies them into the mirror.</summary>
+    public sealed class OrdersStateInfo
+    {
+        public int Robot = -1;
+        public CoachOrders Orders = CoachOrders.None;
+        /// <summary>Match seconds when orders were last given (the cooldown runs from here), or -infinity.</summary>
+        public float LastOrderTime = float.NegativeInfinity;
+        /// <summary>The robot's energy routing (pending switch included).</summary>
+        public EnergyMode Energy;
+        /// <summary>Match seconds of the last energy switch (its 8 s cooldown runs from here), or -infinity.</summary>
+        public float LastEnergyTime = float.NegativeInfinity;
+        /// <summary>Match seconds of the last repair-priority press (its cooldown runs from here), or -infinity.</summary>
+        public float LastRepairTime = float.NegativeInfinity;
+        /// <summary>Mines left to drop (one about to drop counts as dropped).</summary>
+        public int MinesLeft = -1;
+        /// <summary>True once the drone has been called this round.</summary>
+        public bool DroneCalled;
+
+        /// <summary>The robot's state as its owner's bar needs it, read from the (server's) match.</summary>
+        public static OrdersStateInfo Of(Match m, int robot)
+        {
+            Robot r = m.Robots[robot];
+            return new OrdersStateInfo
+            {
+                Robot = robot, Orders = r.PendingOrders ?? r.Orders, LastOrderTime = r.LastOrderTime, Energy = r.PendingEnergy ?? r.EnergyMode,
+                LastEnergyTime = r.LastEnergyTime, LastRepairTime = r.LastRepairOrderTime, MinesLeft = m.MinesLeft(robot), DroneCalled = m.DroneCalled(robot),
+            };
+        }
     }
 
     /// <summary>One line of the lobby list.</summary>
@@ -301,6 +352,11 @@ namespace Coachbots.Net
         public bool Ready;
         /// <summary>The seat's person is connected (a seat stays theirs through a match if they drop).</summary>
         public bool Connected;
+        /// <summary>
+        /// The one-shot ability picked for this seat. Only its own player sees it: everyone else gets None (designer
+        /// 2026-12-16: picks stay hidden until the ability is fired or the match's reveal).
+        /// </summary>
+        public AbilityType Ability;
         public bool Taken => UserId != null;
     }
 
@@ -342,6 +398,11 @@ namespace Coachbots.Net
         /// <summary>The part being repaired, or -1.</summary>
         public sbyte Repairing;
         public float[] PartHealth, PartArmor;
+        /// <summary>The robot's ability once it has been fired; None before (picks stay hidden until used).</summary>
+        public AbilityType Ability;
+        public bool AbilityUsed;
+        /// <summary>Ticks left of its running ability effect.</summary>
+        public ushort AbilityTicks;
     }
 
     public struct ProjectileState
@@ -363,6 +424,44 @@ namespace Coachbots.Net
         public Vec2 Position, Velocity;
         public float GunHeading, Health, MaxHealth;
         public sbyte Target;
+        /// <summary>The robot whose coach called it, or -1 for a hostile drone.</summary>
+        public sbyte Owner;
+        /// <summary>Tick a called drone leaves (0 for hostile drones).</summary>
+        public int ExpireTick;
+    }
+
+    /// <summary>A robot's player-decision state. Energy routing and mines left are hidden from other teams (Even and -1 in their frames).</summary>
+    public struct TacticsState
+    {
+        public EnergyMode Energy;
+        /// <summary>Mines left, or -1 when this viewer isn't told.</summary>
+        public sbyte MinesLeft;
+        public bool DroneCalled;
+        /// <summary>Ticks left of a mine's slow.</summary>
+        public ushort SlowTicks;
+    }
+
+    public struct MineState
+    {
+        public int Id;
+        public sbyte Owner;
+        public Vec2 Position;
+        public bool Armed;
+        /// <summary>Bit t: team t knows this mine.</summary>
+        public byte RevealedTo;
+    }
+
+    /// <summary>The zone and the hold times (the same for every viewer).</summary>
+    public sealed class ZoneState
+    {
+        public bool Active;
+        public Vec2 Center;
+        public float Radius;
+        public int NextMoveTick, Spots;
+        public sbyte Holder = -1;
+        public bool Contested;
+        /// <summary>Hold ticks by team.</summary>
+        public int[] HoldTicks = Array.Empty<int>();
     }
 
     /// <summary>One snapshot of the whole match, plus the events since the previous frame.</summary>
@@ -373,7 +472,54 @@ namespace Coachbots.Net
         public ProjectileState[] Projectiles = Array.Empty<ProjectileState>();
         public PickupState[] Pickups = Array.Empty<PickupState>();
         public DroneState[] Drones = Array.Empty<DroneState>();
+        /// <summary>Health of every cover chunk, in Match.CoverChunks order (0 = destroyed). Sent whole in every frame, so a late joiner is exact.</summary>
+        public float[] Cover = Array.Empty<float>();
+        /// <summary>Health of an undamaged chunk. Lets the encoding spend 2 bits on each chunk that is whole or gone.</summary>
+        public float CoverFull;
+        /// <summary>Each robot's energy routing, mines left, drone and slow (redacted per viewer, see <see cref="For"/>).</summary>
+        public TacticsState[] Tactics = Array.Empty<TacticsState>();
+        /// <summary>The mines this viewer may know (see <see cref="For"/>); a captured frame holds them all.</summary>
+        public MineState[] Mines = Array.Empty<MineState>();
+        public ZoneState Zone = new ZoneState();
         public SimEvent[] Events = Array.Empty<SimEvent>();
+
+        /// <summary>
+        /// Hidden information this viewer may not have: events only a robot's own team gets (a mine drop, an energy switch).
+        /// </summary>
+        public static bool TeamPrivate(SimEvent e) => e.Type == SimEventType.MineDropped || e.Type == SimEventType.EnergyModeChanged;
+
+        /// <summary>
+        /// This frame as one viewer may see it (designer 2026-12-16: choices stay hidden from opponents). viewerTeam is the
+        /// team of the robot the viewer coaches, or -1 for a watcher. Other teams' energy routing reads Even and their mines
+        /// left -1; mines are listed only if they're the viewer team's own or revealed to that team (a watcher sees mines
+        /// revealed to anyone); team-private events (TeamPrivate) of other teams are left out. Everything else is shared.
+        /// The arrays that change are copies; the rest is shared with this frame.
+        /// </summary>
+        public Frame For(int viewerTeam, IReadOnlyList<int> robotTeams)
+        {
+            int TeamOf(int robot) => robotTeams != null && robot >= 0 && robot < robotTeams.Count ? robotTeams[robot] : robot;
+            var f = (Frame)MemberwiseClone();
+            f.Tactics = new TacticsState[Tactics.Length];
+            for (int i = 0; i < Tactics.Length; i++)
+            {
+                TacticsState t = Tactics[i];
+                if (TeamOf(i) != viewerTeam) { t.Energy = EnergyMode.Even; t.MinesLeft = -1; }
+                f.Tactics[i] = t;
+            }
+            var mines = new List<MineState>(Mines.Length);
+            foreach (MineState k in Mines)
+            {
+                int team = TeamOf(k.Owner);
+                bool known = viewerTeam < 0 ? k.RevealedTo != 0 : team == viewerTeam || (viewerTeam < 8 && (k.RevealedTo & (1 << viewerTeam)) != 0);
+                if (known) mines.Add(k);
+            }
+            f.Mines = mines.ToArray();
+            var events = new List<SimEvent>(Events.Length);
+            foreach (SimEvent e in Events)
+                if (!TeamPrivate(e) || TeamOf(e.Robot) == viewerTeam) events.Add(e);
+            f.Events = events.ToArray();
+            return f;
+        }
 
         /// <summary>Takes a snapshot of a match, with its events from index <paramref name="firstEvent"/> on.</summary>
         public static Frame Capture(Match m, int firstEvent)
@@ -391,6 +537,9 @@ namespace Coachbots.Net
                     PartHealth = new float[Robot.PartCount], PartArmor = new float[Robot.PartCount],
                 };
                 for (int p = 0; p < Robot.PartCount; p++) { s.PartHealth[p] = r.Parts[p].Health; s.PartArmor[p] = r.Parts[p].Armor; }
+                s.AbilityUsed = r.AbilityUsed;
+                s.Ability = r.AbilityUsed ? r.Ability : AbilityType.None;
+                s.AbilityTicks = (ushort)Math.Min(ushort.MaxValue, Math.Max(0, r.AbilityTicksLeft));
                 f.Robots[i] = s;
             }
             f.Projectiles = new ProjectileState[m.Projectiles.Count];
@@ -408,9 +557,34 @@ namespace Coachbots.Net
                 f.Drones[i] = new DroneState
                 {
                     Id = d.Id, Position = d.Position, Velocity = d.Velocity, GunHeading = d.GunHeading,
-                    Health = d.Health, MaxHealth = d.MaxHealth, Target = (sbyte)d.Target,
+                    Health = d.Health, MaxHealth = d.MaxHealth, Target = (sbyte)d.Target, Owner = (sbyte)d.Owner, ExpireTick = d.ExpireTick,
                 };
             }
+            f.Tactics = new TacticsState[m.Robots.Count];
+            for (int i = 0; i < f.Tactics.Length; i++)
+            {
+                Robot r = m.Robots[i];
+                f.Tactics[i] = new TacticsState
+                {
+                    Energy = r.EnergyMode, MinesLeft = (sbyte)Math.Max(-1, Math.Min(100, r.MinesLeft)), DroneCalled = r.DroneCalled,
+                    SlowTicks = (ushort)Math.Min(ushort.MaxValue, Math.Max(0, r.SlowTicksLeft)),
+                };
+            }
+            f.Mines = new MineState[m.Mines.Count];
+            for (int i = 0; i < f.Mines.Length; i++)
+            {
+                Mine k = m.Mines[i];
+                f.Mines[i] = new MineState { Id = k.Id, Owner = (sbyte)k.Owner, Position = k.Position, Armed = k.Armed, RevealedTo = (byte)k.RevealedTo };
+            }
+            Zone z = m.Zone;
+            f.Zone = new ZoneState
+            {
+                Active = z != null, Center = z?.Center ?? Vec2.Zero, Radius = z?.Radius ?? 0f, NextMoveTick = z?.NextMoveTick ?? 0, Spots = z?.Spots ?? 0,
+                Holder = (sbyte)m.ZoneHolder, Contested = m.ZoneContested, HoldTicks = (int[])m.ZoneHoldTicks.Clone(),
+            };
+            f.Cover = new float[m.CoverChunks.Count];
+            for (int i = 0; i < f.Cover.Length; i++) f.Cover[i] = m.CoverChunks[i].Health;
+            f.CoverFull = f.Cover.Length > 0 ? m.CoverChunks[0].MaxHealth : 0f;
             int n = Math.Max(0, m.Events.Count - firstEvent);
             f.Events = new SimEvent[n];
             for (int i = 0; i < n; i++) f.Events[i] = m.Events[firstEvent + i];
@@ -432,7 +606,7 @@ namespace Coachbots.Net
     /// </summary>
     public static class Codec
     {
-        public const int ProtocolVersion = 5;
+        public const int ProtocolVersion = 6;
         /// <summary>Largest message a client may send; anything bigger is refused (bot uploads are the big ones).</summary>
         public const int MaxClientMessage = 320 * 1024;
 
@@ -483,6 +657,31 @@ namespace Coachbots.Net
         public static byte[] CancelCoach() => Build(MsgType.CancelCoach);
         public static byte[] GetBotCode(string id) => Build(MsgType.GetBotCode, w => WriteString(w, id));
         public static byte[] VoteRematch(bool yes) => Build(MsgType.VoteRematch, w => w.Write(yes));
+        public static byte[] PressButton(OrderButton b) => Build(MsgType.PressButton, w => w.Write((byte)b));
+        public static byte[] UseAbility() => Build(MsgType.UseAbility);
+        public static byte[] PickAbility(AbilityType a) => Build(MsgType.PickAbility, w => w.Write((byte)a));
+
+        public static byte[] OrdersState(OrdersStateInfo o) => Build(MsgType.OrdersState, w =>
+        {
+            CoachOrders c = o.Orders ?? CoachOrders.None;
+            w.Write(o.Robot); w.Write(o.LastOrderTime);
+            w.Write((byte)c.Stance); w.Write(c.PreferredRange); w.Write((byte)c.Flank); w.Write((byte)c.Cover); w.Write(c.RetreatBelow);
+            w.Write(c.TargetPart.HasValue ? (sbyte)c.TargetPart.Value : (sbyte)-1); w.Write((byte)c.Pickups);
+            WriteString(w, c.Note); w.Write(c.Version); w.Write(c.IssuedAt);
+            w.Write((byte)c.RepairFirst); w.Write((byte)c.Zone);
+            w.Write((byte)o.Energy); w.Write(o.LastEnergyTime); w.Write(o.LastRepairTime); w.Write(o.MinesLeft); w.Write(o.DroneCalled);
+        });
+        public static OrdersStateInfo ReadOrdersState(BinaryReader r)
+        {
+            var o = new OrdersStateInfo { Robot = r.ReadInt32(), LastOrderTime = r.ReadSingle() };
+            var stance = (Stance)r.ReadByte(); float range = r.ReadSingle(); var flank = (FlankSide)r.ReadByte(); var cover = (CoverUse)r.ReadByte();
+            float retreat = r.ReadSingle(); sbyte part = r.ReadSByte(); var pickups = (PickupPolicy)r.ReadByte();
+            string note = ReadString(r, 4096) ?? ""; int version = r.ReadInt32(); float issued = r.ReadSingle();
+            var repair = (RepairPriority)r.ReadByte(); var zone = (ZonePolicy)r.ReadByte();
+            o.Orders = new CoachOrders(stance, range, flank, cover, retreat, part >= 0 ? (PartId?)part : null, pickups, note, version, issued, repair, zone);
+            o.Energy = (EnergyMode)r.ReadByte(); o.LastEnergyTime = r.ReadSingle(); o.LastRepairTime = r.ReadSingle(); o.MinesLeft = r.ReadInt32(); o.DroneCalled = r.ReadBoolean();
+            return o;
+        }
 
         public static void Write(BinaryWriter w, BotEntry b)
         {
@@ -589,6 +788,7 @@ namespace Coachbots.Net
             foreach (OrderLogEntry e in log)
             {
                 w.Write(e.Time); w.Write(e.Robot); WriteString(w, e.Player); WriteString(w, e.Words); WriteString(w, e.Summary); WriteString(w, e.Reply);
+                w.Write(e.Tick); w.Write((byte)e.Kind); w.Write(e.Code);
             }
         });
         public static List<OrderLogEntry> ReadMatchOrders(BinaryReader r)
@@ -600,7 +800,7 @@ namespace Coachbots.Net
                 list.Add(new OrderLogEntry
                 {
                     Time = r.ReadSingle(), Robot = r.ReadInt32(), Player = ReadString(r) ?? "", Words = ReadString(r) ?? "",
-                    Summary = ReadString(r) ?? "", Reply = ReadString(r) ?? "",
+                    Summary = ReadString(r) ?? "", Reply = ReadString(r) ?? "", Tick = r.ReadInt32(), Kind = (OrderLogKind)r.ReadByte(), Code = r.ReadInt32(),
                 });
             return list;
         }
@@ -663,6 +863,8 @@ namespace Coachbots.Net
             WriteString(w, s.RoomName); w.Write(s.Arena); w.Write(s.Seed);
             w.Write(s.Bots.Length); foreach (string b in s.Bots) WriteString(w, b);
             w.Write(s.Teams); w.Write(s.Drones); w.Write(s.RadarThroughCover); w.Write(s.RadarMoving); w.Write(s.RadarStill); w.Write(s.Speed);
+            w.Write(s.Abilities?.Length ?? 0); if (s.Abilities != null) foreach (AbilityType a in s.Abilities) w.Write((byte)a);
+            w.Write(s.Cpu?.Length ?? 0); if (s.Cpu != null) foreach (bool c in s.Cpu) w.Write(c);
         }
 
         public static MatchSettings ReadSettings(BinaryReader r)
@@ -672,6 +874,12 @@ namespace Coachbots.Net
             for (int i = 0; i < s.Bots.Length; i++) s.Bots[i] = ReadString(r, 64);
             s.Teams = r.ReadBoolean(); s.Drones = r.ReadInt32(); s.RadarThroughCover = r.ReadBoolean();
             s.RadarMoving = r.ReadSingle(); s.RadarStill = r.ReadSingle(); s.Speed = r.ReadSingle();
+            int na = ReadCount(r, 8);
+            s.Abilities = na == 0 ? null : new AbilityType[na];
+            for (int i = 0; i < na; i++) s.Abilities[i] = (AbilityType)r.ReadByte();
+            int nc = ReadCount(r, 8);
+            s.Cpu = nc == 0 ? null : new bool[nc];
+            for (int i = 0; i < nc; i++) s.Cpu[i] = r.ReadBoolean();
             return s;
         }
 
@@ -713,7 +921,7 @@ namespace Coachbots.Net
             foreach (SeatInfo seat in s.Seats)
             {
                 WriteString(w, seat.UserId); WriteString(w, seat.Name); WriteString(w, seat.Bot); WriteString(w, seat.BotName); w.Write((byte)seat.Coach);
-                w.Write(seat.Ready); w.Write(seat.Connected); w.Write(seat.Rematch);
+                w.Write(seat.Ready); w.Write(seat.Connected); w.Write(seat.Rematch); w.Write((byte)seat.Ability);
             }
             w.Write(s.Watchers); w.Write(s.LastWinner); WriteString(w, s.LastReason); WriteString(w, s.LastWinnerName);
             SeriesInfo x = s.Series ?? new SeriesInfo();
@@ -731,7 +939,7 @@ namespace Coachbots.Net
                 s.Seats[i] = new SeatInfo
                 {
                     UserId = ReadString(r), Name = ReadString(r) ?? "", Bot = ReadString(r) ?? "", BotName = ReadString(r) ?? "", Coach = (CoachPhase)r.ReadByte(),
-                    Ready = r.ReadBoolean(), Connected = r.ReadBoolean(), Rematch = r.ReadBoolean(),
+                    Ready = r.ReadBoolean(), Connected = r.ReadBoolean(), Rematch = r.ReadBoolean(), Ability = (AbilityType)r.ReadByte(),
                 };
             s.Watchers = r.ReadInt32(); s.LastWinner = r.ReadInt32(); s.LastReason = ReadString(r) ?? ""; s.LastWinnerName = ReadString(r) ?? "";
             var x = new SeriesInfo { BestOf = r.ReadInt32(), Round = r.ReadInt32(), Phase = (SeriesPhase)r.ReadByte(), SecondsLeft = r.ReadSingle() };
@@ -785,9 +993,10 @@ namespace Coachbots.Net
             {
                 Write(w, s.Position);
                 w.Write(s.Heading); w.Write(s.Speed); w.Write(s.Turret); w.Write(s.Radar); w.Write(s.RadarRange); w.Write(s.Energy); w.Write(s.Integrity); w.Write(s.StillUpClose);
-                w.Write((byte)((s.Alive ? 1 : 0) | (s.CanMove ? 2 : 0) | (s.SittingDuck ? 4 : 0)));
+                w.Write((byte)((s.Alive ? 1 : 0) | (s.CanMove ? 2 : 0) | (s.SittingDuck ? 4 : 0) | (s.AbilityUsed ? 8 : 0)));
                 w.Write(s.Repairing);
                 for (int p = 0; p < Robot.PartCount; p++) { w.Write(s.PartHealth[p]); w.Write(s.PartArmor[p]); }
+                w.Write((byte)s.Ability); w.Write(s.AbilityTicks);
             }
             w.Write((ushort)f.Projectiles.Length);
             foreach (ProjectileState p in f.Projectiles) { w.Write(p.Owner); w.Write((byte)p.Weapon); Write(w, p.Position); Write(w, p.Velocity); }
@@ -797,9 +1006,59 @@ namespace Coachbots.Net
             foreach (DroneState d in f.Drones)
             {
                 w.Write(d.Id); Write(w, d.Position); Write(w, d.Velocity); w.Write(d.GunHeading); w.Write(d.Health); w.Write(d.MaxHealth); w.Write(d.Target);
+                w.Write(d.Owner); if (d.Owner >= 0) w.Write(d.ExpireTick);
             }
+            WriteCover(w, f.Cover, f.CoverFull);
+            w.Write((byte)f.Tactics.Length);
+            foreach (TacticsState t in f.Tactics)
+            {
+                w.Write((byte)((int)t.Energy | (t.DroneCalled ? 8 : 0) | (t.SlowTicks > 0 ? 16 : 0))); w.Write(t.MinesLeft);
+                if (t.SlowTicks > 0) w.Write(t.SlowTicks);
+            }
+            w.Write((ushort)f.Mines.Length);
+            foreach (MineState k in f.Mines) { w.Write(k.Id); w.Write(k.Owner); Write(w, k.Position); w.Write(k.Armed); w.Write(k.RevealedTo); }
+            ZoneState z = f.Zone ?? new ZoneState();
+            w.Write(z.Active);
+            if (z.Active) { Write(w, z.Center); w.Write(z.Radius); w.Write(z.NextMoveTick); w.Write(z.Spots); w.Write(z.Holder); w.Write(z.Contested); }
+            w.Write((byte)z.HoldTicks.Length);
+            foreach (int h in z.HoldTicks) w.Write(h);
             w.Write((ushort)f.Events.Length);
             foreach (SimEvent e in f.Events) Write(w, e);
+        }
+
+        // Cover: chunk count, the health of a whole chunk, then 2 bits per chunk (0 = whole, 1 = gone, 2 = damaged),
+        // four chunks to a byte, then the exact health of each damaged chunk in order. Exact both ways, and short:
+        // most chunks are whole or gone.
+        private static int CoverCode(float health, float full) =>
+            BitConverter.SingleToInt32Bits(health) == BitConverter.SingleToInt32Bits(full) ? 0 : BitConverter.SingleToInt32Bits(health) == 0 ? 1 : 2;
+
+        private static void WriteCover(BinaryWriter w, float[] cover, float full)
+        {
+            w.Write((ushort)cover.Length);
+            if (cover.Length == 0) return;
+            w.Write(full);
+            for (int i = 0; i < cover.Length; i += 4)
+            {
+                int b = 0;
+                for (int k = 0; k < 4 && i + k < cover.Length; k++) b |= CoverCode(cover[i + k], full) << (k * 2);
+                w.Write((byte)b);
+            }
+            foreach (float h in cover) if (CoverCode(h, full) == 2) w.Write(h);
+        }
+
+        private static void ReadCover(BinaryReader r, Frame f)
+        {
+            int n = r.ReadUInt16();
+            f.Cover = new float[n];
+            if (n == 0) return;
+            f.CoverFull = r.ReadSingle();
+            var codes = new byte[(n + 3) / 4];
+            for (int i = 0; i < codes.Length; i++) codes[i] = r.ReadByte();
+            for (int i = 0; i < n; i++)
+            {
+                int code = (codes[i / 4] >> (i % 4 * 2)) & 3;
+                f.Cover[i] = code == 0 ? f.CoverFull : code == 1 ? 0f : r.ReadSingle();
+            }
         }
 
         public static Frame ReadFrame(BinaryReader r)
@@ -814,10 +1073,11 @@ namespace Coachbots.Net
                     RadarRange = r.ReadSingle(), Energy = r.ReadSingle(), Integrity = r.ReadSingle(), StillUpClose = r.ReadSingle(),
                 };
                 byte flags = r.ReadByte();
-                s.Alive = (flags & 1) != 0; s.CanMove = (flags & 2) != 0; s.SittingDuck = (flags & 4) != 0;
+                s.Alive = (flags & 1) != 0; s.CanMove = (flags & 2) != 0; s.SittingDuck = (flags & 4) != 0; s.AbilityUsed = (flags & 8) != 0;
                 s.Repairing = r.ReadSByte();
                 s.PartHealth = new float[Robot.PartCount]; s.PartArmor = new float[Robot.PartCount];
                 for (int p = 0; p < Robot.PartCount; p++) { s.PartHealth[p] = r.ReadSingle(); s.PartArmor[p] = r.ReadSingle(); }
+                s.Ability = (AbilityType)r.ReadByte(); s.AbilityTicks = r.ReadUInt16();
                 f.Robots[i] = s;
             }
             f.Projectiles = new ProjectileState[r.ReadUInt16()];
@@ -827,11 +1087,32 @@ namespace Coachbots.Net
             for (int i = 0; i < f.Pickups.Length; i++) f.Pickups[i] = new PickupState { Position = ReadVec(r), Energy = r.ReadSingle() };
             f.Drones = new DroneState[r.ReadByte()];
             for (int i = 0; i < f.Drones.Length; i++)
-                f.Drones[i] = new DroneState
+            {
+                var d = new DroneState
                 {
                     Id = r.ReadInt32(), Position = ReadVec(r), Velocity = ReadVec(r), GunHeading = r.ReadSingle(),
-                    Health = r.ReadSingle(), MaxHealth = r.ReadSingle(), Target = r.ReadSByte(),
+                    Health = r.ReadSingle(), MaxHealth = r.ReadSingle(), Target = r.ReadSByte(), Owner = r.ReadSByte(),
                 };
+                if (d.Owner >= 0) d.ExpireTick = r.ReadInt32();
+                f.Drones[i] = d;
+            }
+            ReadCover(r, f);
+            f.Tactics = new TacticsState[r.ReadByte()];
+            for (int i = 0; i < f.Tactics.Length; i++)
+            {
+                byte b = r.ReadByte();
+                var t = new TacticsState { Energy = (EnergyMode)(b & 7), DroneCalled = (b & 8) != 0, MinesLeft = r.ReadSByte() };
+                if ((b & 16) != 0) t.SlowTicks = r.ReadUInt16();
+                f.Tactics[i] = t;
+            }
+            f.Mines = new MineState[r.ReadUInt16()];
+            for (int i = 0; i < f.Mines.Length; i++)
+                f.Mines[i] = new MineState { Id = r.ReadInt32(), Owner = r.ReadSByte(), Position = ReadVec(r), Armed = r.ReadBoolean(), RevealedTo = r.ReadByte() };
+            var z = new ZoneState { Active = r.ReadBoolean() };
+            if (z.Active) { z.Center = ReadVec(r); z.Radius = r.ReadSingle(); z.NextMoveTick = r.ReadInt32(); z.Spots = r.ReadInt32(); z.Holder = r.ReadSByte(); z.Contested = r.ReadBoolean(); }
+            z.HoldTicks = new int[r.ReadByte()];
+            for (int i = 0; i < z.HoldTicks.Length; i++) z.HoldTicks[i] = r.ReadInt32();
+            f.Zone = z;
             f.Events = new SimEvent[r.ReadUInt16()];
             for (int i = 0; i < f.Events.Length; i++) f.Events[i] = ReadEvent(r);
             return f;

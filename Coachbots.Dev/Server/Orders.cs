@@ -15,6 +15,8 @@ namespace Coachbots.Server
         public bool Ok;
         public string Error = "";
         public CoachOrders Orders;
+        /// <summary>An energy routing the words asked for, or null to leave it as it is (applied under its own cooldown).</summary>
+        public EnergyMode? Energy;
         public string Reply = "";
         public int Milliseconds;
         /// <summary>What the call used, for the server's daily AI budget (SpendTracker).</summary>
@@ -25,7 +27,7 @@ namespace Coachbots.Server
     /// <summary>Turns a player's words into live orders for their robot.</summary>
     public interface IOrderService
     {
-        Task<OrderOutcome> Translate(string robot, string words, CoachOrders current, string situation, CancellationToken ct);
+        Task<OrderOutcome> Translate(string robot, string words, CoachOrders current, string situation, CancellationToken ct, EnergyMode energy = EnergyMode.Even);
     }
 
     /// <summary>
@@ -36,7 +38,7 @@ namespace Coachbots.Server
     {
         private readonly OrderTranslator _translator = new OrderTranslator();
 
-        public async Task<OrderOutcome> Translate(string robot, string words, CoachOrders current, string situation, CancellationToken ct)
+        public async Task<OrderOutcome> Translate(string robot, string words, CoachOrders current, string situation, CancellationToken ct, EnergyMode energy = EnergyMode.Even)
         {
             current ??= CoachOrders.None;
             var req = new OrderRequest
@@ -46,7 +48,8 @@ namespace Coachbots.Server
                 {
                     Stance = OrderKeys.Stance(current.Stance), PreferredRange = current.PreferredRange, Flank = OrderKeys.Flank(current.Flank),
                     Cover = OrderKeys.Cover(current.Cover), RetreatBelow = current.RetreatBelow, TargetPart = OrderKeys.Part(current.TargetPart),
-                    Pickups = OrderKeys.Pickups(current.Pickups),
+                    Pickups = OrderKeys.Pickups(current.Pickups), RepairFirst = OrderKeys.RepairFirst(current.RepairFirst), Zone = OrderKeys.Zone(current.Zone),
+                    Energy = OrderKeys.Energy(energy),
                 },
             };
             OrderResult r = await _translator.TranslateAsync(req, ct);
@@ -58,7 +61,8 @@ namespace Coachbots.Server
             if (r.Success)
             {
                 OrderSet s = r.Orders;
-                o.Orders = OrderKeys.Make(s.Stance, s.PreferredRange, s.Flank, s.Cover, s.RetreatBelow, s.TargetPart, s.Pickups, words);
+                o.Orders = OrderKeys.Make(s.Stance, s.PreferredRange, s.Flank, s.Cover, s.RetreatBelow, s.TargetPart, s.Pickups, s.RepairFirst, s.Zone, words);
+                o.Energy = OrderKeys.ParseEnergy(s.Energy);
             }
             return o;
         }
@@ -66,15 +70,15 @@ namespace Coachbots.Server
 
     /// <summary>
     /// A stand-in for tests (--fake-orders, only with --dev-auth): reads a few keywords instead of calling Claude, so the
-    /// checks never spend money. "aggressive", "cautious", "balanced", "left", "right", "cover", "open", "chase",
-    /// "ignore"; "fail" fails; "slow" takes 1.5 s. Every call reports the same made-up token use (worth $0.005 at Sonnet
+    /// checks never spend money. "aggressive", "cautious", "balanced", "left", "right", "blast", "cover", "open", "chase",
+    /// "ignore"; "hold the zone" contests the zone; "engine", "guns" (as a word), "armor" switch energy; "treads" repairs treads first; "fail" fails; "slow" takes 1.5 s. Every call reports the same made-up token use (worth $0.005 at Sonnet
     /// prices), failed ones too, so the daily budget can be checked without spending anything.
     /// </summary>
     public sealed class FakeOrders : IOrderService
     {
         public const long FakeInputTokens = 1000, FakeOutputTokens = 300;
 
-        public async Task<OrderOutcome> Translate(string robot, string words, CoachOrders current, string situation, CancellationToken ct)
+        public async Task<OrderOutcome> Translate(string robot, string words, CoachOrders current, string situation, CancellationToken ct, EnergyMode energy = EnergyMode.Even)
         {
             var sw = Stopwatch.StartNew();
             string w = (words ?? "").ToLowerInvariant();
@@ -88,12 +92,15 @@ namespace Coachbots.Server
             current ??= CoachOrders.None;
             string stance = w.Contains("aggressive") ? "aggressive" : w.Contains("cautious") ? "cautious" : w.Contains("balanced") ? "balanced" : OrderKeys.Stance(current.Stance);
             string flank = w.Contains("left") ? "left" : w.Contains("right") ? "right" : OrderKeys.Flank(current.Flank);
-            string cover = w.Contains("cover") ? "hug_cover" : w.Contains("open") ? "fight_in_open" : OrderKeys.Cover(current.Cover);
+            string cover = w.Contains("blast") ? "blast_cover" : w.Contains("cover") ? "hug_cover" : w.Contains("open") ? "fight_in_open" : OrderKeys.Cover(current.Cover);
             string pickups = w.Contains("chase") ? "chase" : w.Contains("ignore") ? "ignore" : OrderKeys.Pickups(current.Pickups);
-            CoachOrders o = OrderKeys.Make(stance, current.PreferredRange, flank, cover, current.RetreatBelow, OrderKeys.Part(current.TargetPart), pickups, words);
+            string zone = w.Contains("hold the zone") ? "contest" : OrderKeys.Zone(current.Zone);
+            string repair = w.Contains("treads") ? "treads" : OrderKeys.RepairFirst(current.RepairFirst);
+            EnergyMode? power = w.Contains("engine") ? EnergyMode.Engine : w.Contains("armor") ? EnergyMode.Armor : System.Text.RegularExpressions.Regex.IsMatch(w, @"\bguns\b") ? EnergyMode.Guns : (EnergyMode?)null;
+            CoachOrders o = OrderKeys.Make(stance, current.PreferredRange, flank, cover, current.RetreatBelow, OrderKeys.Part(current.TargetPart), pickups, repair, zone, words);
             return new OrderOutcome
             {
-                Ok = true, Orders = o, Reply = "Copy, " + o, Milliseconds = (int)sw.ElapsedMilliseconds,
+                Ok = true, Orders = o, Energy = power, Reply = "Copy, " + o, Milliseconds = (int)sw.ElapsedMilliseconds,
                 InputTokens = FakeInputTokens, OutputTokens = FakeOutputTokens,
             };
         }

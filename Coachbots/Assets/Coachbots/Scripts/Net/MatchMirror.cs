@@ -41,10 +41,15 @@ namespace Coachbots.Net
             var chassis = new ChassisType?[n];
             for (int i = 0; i < n; i++) { bots[i] = new IdleBot(); chassis[i] = start.Chassis[i]; }
             Match = new Match(MatchSetup.Config(s), s.Seed, bots, start.Names, chassis);
+            // Abilities as this client knows them: its own pick; the others read None until fired (frames reveal them).
+            for (int i = 0; i < n; i++) Match.SetAbility(i, s.AbilityOf(i));
             Match.MirrorEvents.Clear();
             Match.MirrorProjectiles.Clear();
             Match.MirrorPickups.Clear();
             Match.MirrorDrones.Clear();
+            Match.MirrorMines.Clear();
+            // Until frames say otherwise: other robots' mines left are unknown.
+            for (int i = 0; i < n; i++) Match.MirrorSetTactics(i, EnergyMode.Even, -1, false, 0);
         }
 
         public void Push(Frame f)
@@ -60,6 +65,20 @@ namespace Coachbots.Net
                 HasState = true;
                 CheckEnd();
             }
+        }
+
+        /// <summary>
+        /// The server's word on this player's own robot's orders (MsgType.OrdersState): copied into the mirror's robot, so
+        /// Robot.Orders, Match.OrderCooldownLeft, EnergyCooldownLeft, RepairCooldownLeft, Robot.EnergyMode, MinesLeft and
+        /// DroneCalled read the same online as offline (frames then keep the routing, mines and drone up to date).
+        /// </summary>
+        public void ApplyOrders(OrdersStateInfo o)
+        {
+            if (o == null || o.Robot < 0 || o.Robot >= Match.Robots.Count) return;
+            Match.MirrorSetOrders(o.Robot, o.Orders, o.LastOrderTime);
+            Match.MirrorSetCooldowns(o.Robot, o.LastEnergyTime, o.LastRepairTime);
+            Robot r = Match.Robots[o.Robot];
+            Match.MirrorSetTactics(o.Robot, o.Energy, o.MinesLeft, o.DroneCalled, r.SlowTicksLeft);
         }
 
         public void PushEnd(MatchEndInfo end)
@@ -113,17 +132,64 @@ namespace Coachbots.Net
         {
             Match.MirrorSetTick(f.Tick);
             for (int i = 0; i < f.Robots.Length && i < Match.Robots.Count; i++) SetRobot(Match.Robots[i], f.Robots[i], f.Robots[i], 0f);
+            SetAbilities(f);
             SetProjectiles(f, 0);
             SetPickups(f);
             SetDrones(f, f, 0f);
+            Match.MirrorSetCover(f.Cover);
+            SetTactics(f, 0);
         }
 
         private void ApplyBetween(Frame a, Frame b, float alpha, int ticksAfterA)
         {
             for (int i = 0; i < a.Robots.Length && i < Match.Robots.Count; i++) SetRobot(Match.Robots[i], a.Robots[i], b.Robots[i], alpha);
+            SetAbilities(a, ticksAfterA);
             SetProjectiles(a, ticksAfterA);
             SetPickups(a);
             SetDrones(a, b, alpha);
+            // Cover changes in steps, like parts: it holds until the next frame.
+            Match.MirrorSetCover(a.Cover);
+            SetTactics(a, ticksAfterA);
+        }
+
+        /// <summary>
+        /// Energy routing, mines left, drone, slow, the mines this client may know, and the zone: held from the frame (the
+        /// slow counts down tick by tick in between).
+        /// </summary>
+        private void SetTactics(Frame f, int ticksAfter)
+        {
+            for (int i = 0; i < f.Tactics.Length && i < Match.Robots.Count; i++)
+            {
+                TacticsState t = f.Tactics[i];
+                Match.MirrorSetTactics(i, t.Energy, t.MinesLeft, t.DroneCalled, Math.Max(0, t.SlowTicks - ticksAfter));
+            }
+            List<Mine> mines = Match.MirrorMines;
+            Resize(mines, f.Mines.Length, () => new Mine());
+            for (int i = 0; i < f.Mines.Length; i++)
+            {
+                MineState s = f.Mines[i];
+                Mine k = mines[i];
+                k.Id = s.Id; k.Owner = s.Owner; k.Position = s.Position; k.Armed = s.Armed; k.RevealedTo = s.RevealedTo;
+                k.Team = s.Owner >= 0 && s.Owner < Match.Robots.Count ? Match.Robots[s.Owner].Team : s.Owner;
+            }
+            ZoneState zs = f.Zone ?? new ZoneState();
+            Zone z = null;
+            if (zs.Active)
+            {
+                z = Match.Zone ?? new Zone();
+                z.Center = zs.Center; z.Radius = zs.Radius; z.NextMoveTick = zs.NextMoveTick; z.Spots = zs.Spots;
+            }
+            Match.MirrorSetZone(z, zs.Holder, zs.Contested, zs.HoldTicks);
+        }
+
+        /// <summary>Ability state holds from the frame; a running effect counts down tick by tick in between.</summary>
+        private void SetAbilities(Frame f, int ticksAfter = 0)
+        {
+            for (int i = 0; i < f.Robots.Length && i < Match.Robots.Count; i++)
+            {
+                RobotState s = f.Robots[i];
+                Match.MirrorSetAbility(i, s.Ability, s.AbilityUsed, Math.Max(0, s.AbilityTicks - ticksAfter));
+            }
         }
 
         private static float LerpAngle(float a, float b, float t) => ArenaMath.NormalizeAngle(a + ArenaMath.NormalizeAngle(b - a) * t);
@@ -186,6 +252,8 @@ namespace Coachbots.Net
                 d.Velocity = Lerp(s.Velocity, e.Velocity, t);
                 d.GunHeading = LerpAngle(s.GunHeading, e.GunHeading, t);
                 d.Health = h.Health; d.MaxHealth = h.MaxHealth; d.Target = h.Target;
+                d.Owner = s.Owner; d.ExpireTick = s.ExpireTick;
+                d.Team = s.Owner >= 0 && s.Owner < Match.Robots.Count ? Match.Robots[s.Owner].Team : -1;
             }
         }
 

@@ -113,6 +113,7 @@ namespace Coachbots.Viewer
                 summary = OrderKeys.Situation(_match, side),
                 stance = OrderKeys.Stance(cur.Stance), preferredRange = cur.PreferredRange, flank = OrderKeys.Flank(cur.Flank), cover = OrderKeys.Cover(cur.Cover),
                 retreatBelow = cur.RetreatBelow, targetPart = OrderKeys.Part(cur.TargetPart), pickups = OrderKeys.Pickups(cur.Pickups),
+                repairFirst = OrderKeys.RepairFirst(cur.RepairFirst), zone = OrderKeys.Zone(cur.Zone), energy = OrderKeys.Energy(r.EnergyMode),
             };
             Match sentFor = _match;
             _orderMatch = _match;
@@ -129,11 +130,21 @@ namespace Coachbots.Viewer
                 Flash($"{Name(side)} ORDER FAILED: {(reply?.error ?? "no answer").ToUpperInvariant()}", 5f);
                 return;
             }
-            CoachOrders orders = OrderKeys.Make(reply.stance, reply.preferredRange, reply.flank, reply.cover, reply.retreatBelow, reply.targetPart, reply.pickups, words);
+            CoachOrders orders = OrderKeys.Make(reply.stance, reply.preferredRange, reply.flank, reply.cover, reply.retreatBelow, reply.targetPart, reply.pickups,
+                reply.repairFirst, reply.zone, words);
             if (!_match.GiveOrders(side, orders, out float wait))
             {
                 Flash(_match.IsOver ? "MATCH OVER: ORDERS NOT GIVEN" : $"{Name(side)}: NEXT ORDER IN {wait:0.0} S");
                 return;
+            }
+            // A typed energy change ("go engine") is a press of that energy preset, on its own cooldown.
+            EnergyMode? power = OrderKeys.ParseEnergy(reply.energy);
+            if (power.HasValue && power.Value != _match.Robots[side].EnergyMode)
+            {
+                OrderButton b = power.Value == EnergyMode.Guns ? OrderButton.EnergyGuns : power.Value == EnergyMode.Engine ? OrderButton.EnergyEngine
+                    : power.Value == EnergyMode.Armor ? OrderButton.EnergyArmor : OrderButton.EnergyEven;
+                if (!_match.PressButton(side, b, out float energyWait))
+                    Flash($"{Name(side)}: ENERGY CHANGE IN {energyWait:0.0} S");
             }
             ShowOrderAck(side, reply.text, reply.milliseconds / 1000f);
         }
@@ -177,6 +188,7 @@ namespace Coachbots.Viewer
                     }
                     continue;
                 }
+                if (!OrdersVisible(i)) continue;
                 float cd = _match.OrderCooldownLeft(i);
                 string head = _orderPending[i] != null ? "ORDERS: SENDING" + new string('.', 1 + (int)(Time.unscaledTime * 3f) % 3)
                     : cd > 0f ? $"ORDERS  ·  NEXT IN {cd:0.0}S" : "ORDERS";

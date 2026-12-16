@@ -82,6 +82,16 @@ namespace Coachbots.Sim
             new CoverSpec(700f, 560f, 780f, 750f),
             new CoverSpec(820f, 150f, 900f, 340f),
         };
+        /// <summary>
+        /// Destructible cover (designer 2026-12-16): every cover block is cut into a grid of square-ish chunks about
+        /// this size (one robot diameter). Each side is cut into the number of pieces that comes closest to it.
+        /// </summary>
+        public float CoverChunkSize = 60f;
+        /// <summary>
+        /// Health of one cover chunk. Every shot that hits it (main gun, machine gun, drone gun) takes its weapon's
+        /// full Damage off, no armor: 90 is 3 main-gun hits or 18 machine-gun hits. At 0 the chunk is gone.
+        /// </summary>
+        public float CoverChunkHealth = 90f;
         public float SpawnInsetX = 200f;
         /// <summary>When true, robots start at the Spawn fields below instead of mid-height at SpawnInsetX.</summary>
         public bool CustomSpawns;
@@ -193,6 +203,16 @@ namespace Coachbots.Sim
         /// <summary>Seconds of match time a coach must wait between orders to the same robot.</summary>
         public float OrderCooldownSeconds = 5f;
 
+        // --- One-shot abilities (designer 2026-12-16: pick one of three before the match, one use per match) ---
+        /// <summary>Overdrive lasts this long.</summary>
+        public float OverdriveSeconds = 5f;
+        /// <summary>Overdrive multiplies top speed and acceleration by this.</summary>
+        public float OverdriveSpeedMultiplier = 1.6f;
+        /// <summary>Overdrive multiplies every gun's fire rate by this (reload times are divided by it).</summary>
+        public float OverdriveFireRateMultiplier = 1.6f;
+        /// <summary>Smoke hides the robot from enemy radar and drones for this long.</summary>
+        public float SmokeSeconds = 6f;
+
         // --- Energy, repair, pickups ---
         public float MaxEnergy = 100f;
         public float StartEnergy = 40f;
@@ -211,6 +231,48 @@ namespace Coachbots.Sim
         public float PickupMargin = 60f;
         /// <summary>If false, robots only know about pickups inside their radar cone.</summary>
         public bool PickupsAlwaysVisible = false;
+
+        // --- Player decisions (designer 2026-12-16): energy routing, repair priority, mines, called drone, the zone ---
+        /// <summary>Seconds between energy-routing switches (its own cooldown, separate from the order cooldown).</summary>
+        public float EnergyCooldownSeconds = 8f;
+        /// <summary>The favoured system's multiplier: Guns fire rate, Engine top speed and acceleration.</summary>
+        public float EnergyFavouredMultiplier = 1.3f;
+        /// <summary>Speed and fire-rate multiplier of a system that isn't favoured (when one is).</summary>
+        public float EnergyWeakMultiplier = 0.85f;
+        /// <summary>Damage taken with ARMOR routing.</summary>
+        public float EnergyArmorDamageTaken = 0.75f;
+        /// <summary>Damage taken with GUNS or ENGINE routing.</summary>
+        public float EnergyWeakDamageTaken = 1.15f;
+        /// <summary>Seconds between repair-priority presses (own cooldown; the designer gave no length, 5 s is a placeholder).</summary>
+        public float RepairOrderCooldownSeconds = 5f;
+        public int MinesPerRound = 3;
+        public float MineArmSeconds = 1f;
+        /// <summary>An enemy mine becomes known to a team once one of its robots comes this close (and stays known).</summary>
+        public float MineRevealRange = 120f;
+        /// <summary>An armed mine goes off when an enemy robot's centre comes this close (about where its body covers the mine).</summary>
+        public float MineTriggerRadius = 36f;
+        /// <summary>How far behind the robot's centre a mine is dropped.</summary>
+        public float MineDropDistance = 45f;
+        /// <summary>Damage to the tread on the mine's side (a tread has 60), armor ignored; scaled by the victim's damage-taken multiplier.</summary>
+        public float MineTreadDamage = 40f;
+        public float MineSlowSeconds = 3f;
+        /// <summary>Top speed multiplier while slowed by a mine.</summary>
+        public float MineSlowMultiplier = 0.5f;
+        public float CallDroneEnergy = 30f;
+        public float CalledDroneSeconds = 15f;
+        /// <summary>A called drone flies this fast (hostile drones drift at DroneSpeed), so it keeps up with its robot.</summary>
+        public float CalledDroneSpeed = 70f;
+        /// <summary>The moving zone. Off: no zone at all.</summary>
+        public bool ZoneEnabled = true;
+        /// <summary>The zone appears at this fraction of MaxMatchSeconds.</summary>
+        public float ZoneAppearFraction = 0.3f;
+        public float ZoneMoveSeconds = 5f;
+        public float ZoneRadius = 90f;
+        /// <summary>Total seconds a team must hold the zone alone to win the round.</summary>
+        public float ZoneHoldToWin = 15f;
+        public float ZoneEnergyPerSecond = 4f;
+        /// <summary>Free repair of the holder's most damaged (not destroyed) part, health per second.</summary>
+        public float ZoneRepairPerSecond = 2f;
 
         // --- Robots and teams (designer 2026-12-16) ---
         /// <summary>With 4 robots: 2v2, robots 0 and 2 (cyan, lime) against 1 and 3 (magenta, white). Otherwise every robot for itself.</summary>

@@ -16,7 +16,7 @@ namespace Coachbots.Viewer
         public string id, op, target, name, botName, code, summary, note, model, effort;
         public List<string> previousNotes = new List<string>();
         // Live orders in force (op "order").
-        public string stance, flank, cover, targetPart, pickups;
+        public string stance, flank, cover, targetPart, pickups, repairFirst, zone, energy;
         public float preferredRange, retreatBelow;
     }
 
@@ -28,8 +28,8 @@ namespace Coachbots.Viewer
         public int attempts;
         public long inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens;
         public List<string> compileErrors = new List<string>();
-        // Op "order": the new orders, and text = the robot's reply.
-        public string stance, flank, cover, targetPart, pickups;
+        // Op "order": the new orders, and text = the robot's reply. energy: a preset to switch to, or "keep".
+        public string stance, flank, cover, targetPart, pickups, repairFirst, zone, energy;
         public float preferredRange, retreatBelow;
         public long milliseconds;
     }

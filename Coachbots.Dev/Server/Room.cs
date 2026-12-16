@@ -38,6 +38,8 @@ namespace Coachbots.Server
         private sealed class Seat
         {
             public string UserId, Name = "", Bot = "", BotName = "";
+            /// <summary>The seat's one-shot ability; kept through a series and rematches, like the bot.</summary>
+            public AbilityType Ability;
             public bool Ready;
             /// <summary>Voted REMATCH after the last match or series.</summary>
             public bool Rematch;
@@ -55,7 +57,7 @@ namespace Coachbots.Server
 
             public void Clear()
             {
-                UserId = null; Name = ""; Bot = ""; BotName = ""; Ready = false; Rematch = false; PendingBot = null; PendingBotName = null;
+                UserId = null; Name = ""; Bot = ""; BotName = ""; Ability = AbilityType.None; Ready = false; Rematch = false; PendingBot = null; PendingBotName = null;
                 ResetCoach();
             }
 
@@ -148,12 +150,14 @@ namespace Coachbots.Server
         private int SeatOf(string userId) => userId == null ? -1 : Array.FindIndex(_seats, 0, _config.Robots, s => s.UserId == userId);
         private int WatcherCount() => _members.Count(c => SeatOf(c.User?.Id) < 0);
 
-        private RoomStateInfo State() => new RoomStateInfo
+        /// <summary>The room as <paramref name="viewer"/> sees it: a seat's ability shows only to that seat's own player.</summary>
+        private RoomStateInfo State(string viewer) => new RoomStateInfo
         {
             Id = Id, Config = _config.Clone(), State = _state, HostUserId = _hostUserId, Watchers = WatcherCount(),
             Seats = _seats.Take(_config.Robots).Select(s => new SeatInfo
             {
                 UserId = s.UserId, Name = s.Name, Bot = s.Bot, BotName = s.BotName, Coach = s.Coach, Rematch = s.Rematch, Ready = s.Ready, Connected = IsConnected(s.UserId),
+                Ability = viewer != null && s.UserId == viewer ? s.Ability : AbilityType.None,
             }).ToArray(),
             LastWinner = _lastWinner, LastReason = _lastReason, LastWinnerName = _lastWinnerName,
             Series = new SeriesInfo
@@ -171,7 +175,21 @@ namespace Coachbots.Server
 
         private static string SampleName(string bot) => MatchSetup.SampleNames.FirstOrDefault(n => string.Equals(n, bot, StringComparison.OrdinalIgnoreCase)) ?? bot;
 
-        private void Changed() => Broadcast(Codec.RoomState(State()));
+        /// <summary>Everyone gets the room state, each with only their own seat's ability shown.</summary>
+        private void Changed()
+        {
+            lock (_lock) foreach (Connection c in _members) c.Send(Codec.RoomState(State(c.User?.Id)));
+        }
+
+        /// <summary>The match start as <paramref name="viewer"/> may see it: other players' abilities read None until fired.</summary>
+        private static MatchStartInfo StartFor(MatchStartInfo start, string viewer)
+        {
+            var s = start.Settings.Clone();
+            if (s.Abilities != null)
+                for (int i = 0; i < s.Abilities.Length; i++)
+                    if (viewer == null || i >= start.Owners.Length || start.Owners[i] != viewer) s.Abilities[i] = AbilityType.None;
+            return new MatchStartInfo { RoomId = start.RoomId, Settings = s, Names = start.Names, Chassis = start.Chassis, Teams = start.Teams, Owners = start.Owners };
+        }
 
         // ------------------------------------------------------------------ people
 
@@ -190,9 +208,16 @@ namespace Coachbots.Server
                 Changed();
                 if (_state == 1 && _start != null)
                 {
-                    c.Send(Codec.MatchStart(_start)); // joining mid-match: frames follow from here
+                    c.Send(Codec.MatchStart(StartFor(_start, c.User?.Id))); // joining mid-match: frames follow from here
                     SendStatus(c);
                     c.Send(Codec.SlowMoState(SlowMoNow()));
+                    // A player back at their robot: the orders in force, read on the match thread.
+                    int robot = c.User == null ? -1 : Array.IndexOf(_start.Owners, c.User.Id);
+                    if (robot >= 0)
+                    {
+                        Match sentFor = _match;
+                        _loopWork.Enqueue(m => { if (m == sentFor) c.Send(Codec.OrdersState(OrdersOf(m, robot))); });
+                    }
                 }
                 // Joining in a break or after a series: what the last round revealed.
                 if (_state == 2 || (_state == 0 && _phase == SeriesPhase.Over))
@@ -251,8 +276,10 @@ namespace Coachbots.Server
                 if (_seats[seat].UserId != null) return "that seat is taken";
                 int old = SeatOf(c.User.Id);
                 string bot = old >= 0 ? _seats[old].Bot : "", botName = old >= 0 ? _seats[old].BotName : "";
+                AbilityType ability = old >= 0 ? _seats[old].Ability : AbilityType.None;
                 if (old >= 0) _seats[old].Clear();
                 _seats[seat].UserId = c.User.Id; _seats[seat].Name = c.User.Name; _seats[seat].Bot = bot; _seats[seat].BotName = botName; _seats[seat].Ready = false;
+                _seats[seat].Ability = ability;
                 Changed();
                 return null;
             }
@@ -293,6 +320,25 @@ namespace Coachbots.Server
                 }
                 else name = "";
                 _seats[seat].Bot = bot; _seats[seat].BotName = name;
+                Changed();
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// The seat's one-shot ability for the coming match: while the room waits or in a series break (it then holds for
+        /// the rest of the series and rematches). Only that player sees the pick until the ability is fired.
+        /// </summary>
+        public string PickAbility(Connection c, AbilityType a)
+        {
+            lock (_lock)
+            {
+                if (c.User == null) return "sign in to pick an ability";
+                int seat = SeatOf(c.User.Id);
+                if (seat < 0) return "take a seat first";
+                if (_state == 1) return "pick your ability before the match or in the break";
+                if (!OrderButtons.IsValid(a)) return "unknown ability";
+                _seats[seat].Ability = a;
                 Changed();
                 return null;
             }
@@ -414,15 +460,20 @@ namespace Coachbots.Server
             var bots = new string[used.Length];
             var names = new string[used.Length];
             var owners = new string[used.Length];
+            var abilities = new AbilityType[used.Length];
+            var cpu = new bool[used.Length];
             for (int i = 0; i < used.Length; i++)
             {
                 bool human = used[i].UserId != null;
+                // Seats without a person get a CPU coach, which picks their ability in the match (designer 2026-12-16).
+                abilities[i] = human ? used[i].Ability : AbilityType.None;
+                cpu[i] = !human;
                 bots[i] = human && used[i].Bot.Length > 0 ? used[i].Bot : human ? MatchSetup.RandomSample(_rng) : _aiBots[i];
                 names[i] = human ? used[i].Name : bots[i];
                 owners[i] = used[i].UserId;
                 if (used[i].Coach != CoachPhase.Rewriting) used[i].ResetCoach();
             }
-            MatchSettings settings = MatchSetup.FromRoom(_config, bots, _rng);
+            MatchSettings settings = MatchSetup.FromRoom(_config, bots, _rng, abilities, cpu);
             var loads = new BotLoads();
             try { _match = MatchSetup.Build(settings, names, id => _lobby.Library.CreateBot(id, loads)); }
             catch (Exception e)
@@ -447,8 +498,8 @@ namespace Coachbots.Server
             while (_loopWork.TryDequeue(out _)) { }
             foreach (string uid in owners) if (uid != null) _slowLeft[uid] = SlowMoBudget;
             Changed();
-            Broadcast(Codec.MatchStart(_start));
-            Broadcast(Codec.FrameMessage(Frame.Capture(_match, 0)));
+            foreach (Connection m in _members) m.Send(Codec.MatchStart(StartFor(_start, m.User?.Id)));
+            BroadcastFrame(Frame.Capture(_match, 0), _start);
             foreach (Connection m in _members) SendStatus(m);
             _log.LogInformation("Room {Id} started round {Round}/{BestOf}: {Bots}, arena {Arena}, seed {Seed}", Id, _round, _seriesBestOf,
                 string.Join(", ", bots), settings.Arena, settings.Seed);
@@ -461,6 +512,7 @@ namespace Coachbots.Server
         private async Task RunLoop()
         {
             Match m = _match;
+            MatchStartInfo start = _start;
             BotLoads loads = _botLoads;
             float speed = _start.Settings.Speed;
             int sentEvents = m.Events.Count;
@@ -486,7 +538,7 @@ namespace Coachbots.Server
                         {
                             Frame f = Frame.Capture(m, sentEvents);
                             sentEvents = m.Events.Count;
-                            Broadcast(Codec.FrameMessage(Redact(f)));
+                            BroadcastFrame(f, start);
                         }
                     }
                     await Task.Delay(4);
@@ -497,7 +549,16 @@ namespace Coachbots.Server
                 {
                     _slowHolders.Clear();
                     SendSlowMoState();
-                    _lastOrders = _orderLog.ToList();
+                    // The reveal: every robot's ability pick (used or not), then every order, press and ability use.
+                    _lastOrders = new List<OrderLogEntry>();
+                    for (int i = 0; i < m.Robots.Count; i++)
+                        if (m.AbilityOf(i) != AbilityType.None)
+                            _lastOrders.Add(new OrderLogEntry
+                            {
+                                Robot = i, Player = _start.Names[i], Kind = OrderLogKind.AbilityPick, Code = (int)m.AbilityOf(i),
+                                Words = OrderButtons.AbilityLabel(m.AbilityOf(i)), Summary = m.AbilityUsed(i) ? "used" : "not used",
+                            });
+                    _lastOrders.AddRange(_orderLog);
                     Broadcast(Codec.MatchOrders(_lastOrders)); // the reveal: every order of the match, for everyone
                 }
                 _log.LogInformation("Room {Id} finished in {Seconds:0.0}s: {Reason}", Id, r.Seconds, r.Reason);
@@ -611,6 +672,33 @@ namespace Coachbots.Server
                     return;
                 }
             }
+        }
+
+        /// <summary>
+        /// Sends a frame to everyone in the room, each as they may see it (designer 2026-12-16: choices stay hidden): order
+        /// words blanked for all (Redact), and Frame.For per viewer's team, so a player's team gets its own mines, energy
+        /// routing, mines left and private events (mine drops, energy switches), while other teams and watchers get only
+        /// mines revealed to them (watchers: revealed to anyone). Encoded once per audience.
+        /// </summary>
+        private void BroadcastFrame(Frame f, MatchStartInfo start)
+        {
+            f = Redact(f);
+            var byTeam = new Dictionary<int, byte[]>();
+            lock (_lock)
+                foreach (Connection c in _members)
+                {
+                    int team = ViewerTeam(start, c.User?.Id);
+                    if (!byTeam.TryGetValue(team, out byte[] msg)) byTeam[team] = msg = Codec.FrameMessage(f.For(team, start?.Teams));
+                    c.Send(msg);
+                }
+        }
+
+        /// <summary>The team of the robot this user coaches in the match, or -1 (a watcher, or not signed in).</summary>
+        private static int ViewerTeam(MatchStartInfo start, string uid)
+        {
+            if (start == null || uid == null) return -1;
+            int robot = Array.IndexOf(start.Owners, uid);
+            return robot < 0 || robot >= start.Teams.Length ? -1 : start.Teams[robot];
         }
 
         private void Broadcast(byte[] msg)
@@ -764,6 +852,7 @@ namespace Coachbots.Server
             Robot r = m.Robots[robot];
             string line = OrderKeys.RobotLine(r), situation = OrderKeys.Situation(m, robot);
             CoachOrders current = r.Orders;
+            EnergyMode energy = r.EnergyMode;
             _ = Task.Run(async () =>
             {
                 OrderOutcome o;
@@ -771,7 +860,7 @@ namespace Coachbots.Server
                 try
                 {
                     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-                    o = await _lobby.Orders.Translate(line, words, current, situation, cts.Token);
+                    o = await _lobby.Orders.Translate(line, words, current, situation, cts.Token, energy);
                 }
                 catch (Exception e)
                 {
@@ -802,12 +891,99 @@ namespace Coachbots.Server
             }
             string summary = o.Orders.ToString();
             lock (_lock)
-                _orderLog.Add(new OrderLogEntry { Time = now.Time, Robot = robot, Player = NameOf(uid), Words = words, Summary = summary, Reply = o.Reply ?? "" });
+                _orderLog.Add(new OrderLogEntry { Time = now.Time, Tick = now.Tick, Robot = robot, Player = NameOf(uid), Words = words, Summary = summary, Reply = o.Reply ?? "" });
+            // Words that ask for a new energy routing switch it too, under its own cooldown (logged as that button, for the reveal and rebuilds).
+            Robot rr = now.Robots[robot];
+            if (o.Energy != null && o.Energy.Value != (rr.PendingEnergy ?? rr.EnergyMode))
+            {
+                OrderButton eb = OrderButtons.EnergyButton(o.Energy.Value);
+                if (now.PressButton(robot, eb, out _))
+                {
+                    summary += " · ENERGY " + OrderButtons.EnergyLabel(o.Energy.Value);
+                    lock (_lock)
+                        _orderLog.Add(new OrderLogEntry { Time = now.Time, Tick = now.Tick, Robot = robot, Player = NameOf(uid), Words = OrderButtons.Label(eb), Summary = "ENERGY " + OrderButtons.EnergyLabel(o.Energy.Value), Kind = OrderLogKind.Button, Code = (int)eb });
+                }
+                else summary += " · ENERGY: " + now.LastRefusal(robot);
+            }
+            SendTo(uid, Codec.OrdersState(OrdersOf(now, robot)));
             Reply(uid, new OrderReplyInfo
             {
                 Ok = true, Robot = robot, Words = words, Reply = o.Reply ?? "", Summary = summary, Cooldown = now.Config.OrderCooldownSeconds,
                 Milliseconds = o.Milliseconds,
             });
+        }
+
+        // ------------------------------------------------------------------ order buttons and abilities (free, no AI)
+
+        /// <summary>The robot's orders as the owner's mirror should hold them: pending ones count as given.</summary>
+        private static OrdersStateInfo OrdersOf(Match m, int robot) => OrdersStateInfo.Of(m, robot);
+
+        /// <summary>Under the lock: the robot the player coaches in the running match, or an error.</summary>
+        private string PlayerRobot(Connection c, string what, out string uid, out int robot)
+        {
+            uid = c.User?.Id; robot = -1;
+            if (uid == null) return $"sign in to {what}";
+            if (_state != 1 || _start == null) return $"{what} works during a match";
+            robot = Array.IndexOf(_start.Owners, uid);
+            return robot < 0 ? $"only players can {what}" : null;
+        }
+
+        /// <summary>
+        /// A button for the player's own robot: applied on the match thread through Match.PressButton (order fields share the
+        /// order cooldown; energy and repair have their own; mines and the drone their own limits; no AI call, no hourly
+        /// limit). Success: OrdersState to that player; refusal: OrderReply with the wait and Match.LastRefusal's reason.
+        /// Logged for the reveal after the match (presses stay hidden from everyone else until then).
+        /// </summary>
+        public string PressButton(Connection c, OrderButton b)
+        {
+            string uid; int robot; Match sentFor;
+            lock (_lock)
+            {
+                string bad = PlayerRobot(c, "press order buttons", out uid, out robot);
+                if (bad != null) return bad;
+                if (!OrderButtons.IsValid(b)) return "unknown button";
+                sentFor = _match;
+            }
+            string label = OrderButtons.Label(b);
+            _loopWork.Enqueue(m =>
+            {
+                if (m != sentFor || m.IsOver) { Reply(uid, new OrderReplyInfo { Robot = robot, Words = label, Error = "the match is over" }); return; }
+                if (!m.PressButton(robot, b, out float wait))
+                {
+                    string why = m.LastRefusal(robot);
+                    Reply(uid, new OrderReplyInfo { Robot = robot, Words = label, Cooldown = wait, Error = why.Length > 0 ? why : $"next order in {wait:0.0} s" });
+                    return;
+                }
+                OrdersStateInfo state = OrdersOf(m, robot);
+                ButtonKind kind = OrderButtons.KindOf(b);
+                string summary = kind == ButtonKind.Energy ? "ENERGY " + OrderButtons.EnergyLabel(state.Energy)
+                    : kind == ButtonKind.Mine ? $"MINE DROPPED ({state.MinesLeft} left)" : kind == ButtonKind.Drone ? "DRONE CALLED" : state.Orders.ToString();
+                lock (_lock)
+                    _orderLog.Add(new OrderLogEntry { Time = m.Time, Tick = m.Tick, Robot = robot, Player = NameOf(uid), Words = label, Summary = summary, Kind = OrderLogKind.Button, Code = (int)b });
+                SendTo(uid, Codec.OrdersState(state));
+            });
+            return null;
+        }
+
+        /// <summary>Fires the player's robot's ability on the match thread. Everyone sees it fire through the frames; a refusal goes to the player as an error.</summary>
+        public string UseAbility(Connection c)
+        {
+            string uid; int robot; Match sentFor;
+            lock (_lock)
+            {
+                string bad = PlayerRobot(c, "use abilities", out uid, out robot);
+                if (bad != null) return bad;
+                sentFor = _match;
+            }
+            _loopWork.Enqueue(m =>
+            {
+                if (m != sentFor) { SendTo(uid, Codec.Error("the match is over")); return; }
+                if (!m.UseAbility(robot, out string reason)) { SendTo(uid, Codec.Error(reason)); return; }
+                AbilityType a = m.AbilityOf(robot);
+                lock (_lock)
+                    _orderLog.Add(new OrderLogEntry { Time = m.Time, Tick = m.Tick, Robot = robot, Player = NameOf(uid), Words = OrderButtons.AbilityLabel(a), Kind = OrderLogKind.Ability, Code = (int)a });
+            });
+            return null;
         }
 
         // ------------------------------------------------------------------ code coaching (series breaks)

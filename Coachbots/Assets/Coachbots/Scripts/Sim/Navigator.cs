@@ -5,10 +5,66 @@ using Coachbots.Api;
 namespace Coachbots.Sim
 {
     /// <summary>
-    /// The arena's route map, built once per match. Every cover block is grown by the robot's clearance,
+    /// One robot's route variety for a match (seeded, so a seed always replays the same): how far out each corner
+    /// waypoint sits, the cost factor of each link, and the sideways swing on long runs. It outlives the route map,
+    /// which is rebuilt whenever cover is destroyed: a corner or link that is still there keeps its numbers, so routes
+    /// around untouched cover don't change when a chunk dies somewhere else.
+    /// The map of the untouched arena draws its numbers in order from the seed's random stream. Corners and links that
+    /// only appear once cover has broken get theirs from the seed and the corner's own key, so the result depends only
+    /// on which chunks stand, not on when the map was rebuilt.
+    /// </summary>
+    internal sealed class NavVariety
+    {
+        private readonly DeterministicRandom _rng;
+        private readonly int _seed;
+        private readonly float _wideMax, _costVariety;
+        private readonly Dictionary<int, float> _corner = new Dictionary<int, float>();
+        private readonly Dictionary<long, float> _weight = new Dictionary<long, float>();
+        private bool _frozen;
+        /// <summary>This robot's sideways swing on long straight runs, in units (signed; fixed for the match).</summary>
+        public readonly float Wander;
+
+        public NavVariety(ArenaConfig c, int seed)
+        {
+            _seed = seed;
+            _rng = new DeterministicRandom(seed);
+            _wideMax = Math.Max(0f, c.NavCornerVariety);
+            _costVariety = ArenaMath.Clamp(c.NavRouteVariety, 0f, 1f);
+            Wander = Math.Max(0f, c.NavWander) * _rng.NextSigned();
+        }
+
+        /// <summary>Called once the first map (the untouched arena) is built: later corners and links are keyed.</summary>
+        public void Freeze() => _frozen = true;
+
+        /// <summary>Extra distance a corner waypoint sits out from cover. <paramref name="key"/> names the corner (see CoverField.SolidCornerKeys).</summary>
+        public float Corner(int key)
+        {
+            if (_corner.TryGetValue(key, out float v)) return v;
+            if (_frozen) return new DeterministicRandom(unchecked(_seed * 486187739 + key * 16777619 + 1)).Range(0f, _wideMax);
+            v = _rng.Range(0f, _wideMax);
+            _corner[key] = v;
+            return v;
+        }
+
+        /// <summary>Cost factor of the link between two corner waypoints (same either way round).</summary>
+        public float Weight(int keyA, int keyB)
+        {
+            int lo = Math.Min(keyA, keyB), hi = Math.Max(keyA, keyB);
+            long pair = ((long)lo << 32) | (uint)hi;
+            if (_weight.TryGetValue(pair, out float v)) return v;
+            if (_frozen) return 1f + _costVariety * new DeterministicRandom(unchecked((_seed * 31 + lo) * 486187739 + hi * 16777619 + 7)).NextFloat();
+            v = 1f + _costVariety * _rng.NextFloat();
+            _weight[pair] = v;
+            return v;
+        }
+    }
+
+    /// <summary>
+    /// The arena's route map for the cover standing right now (rebuilt when a chunk is destroyed, see Navigator).
+    /// Every cover rectangle is grown by the robot's clearance,
     /// and the grown corners become waypoints; two waypoints connect when a robot can drive straight between
     /// them. Routes are shortest paths over that graph (A*), so they hug corners and never miss a gap a robot fits.
-    /// Each robot gets its own copy, varied a little per match (seeded, so a seed always replays the same):
+    /// Each robot gets its own copy, varied a little per match (see NavVariety):
     /// corner waypoints sit a random bit further out, and each link's cost is scaled by a random factor, so
     /// near-equal routes (left or right round a pillar) don't always go the same way.
     /// </summary>
@@ -22,16 +78,17 @@ namespace Coachbots.Sim
         private readonly ArenaRect[] _grown;
         private readonly float _minX, _minY, _maxX, _maxY;
         private readonly List<Vec2> _nodes = new List<Vec2>();
+        private readonly List<int> _nodeKeys = new List<int>();
         private readonly bool[,] _vis;
         private readonly float[,] _weight;
         /// <summary>This robot's sideways swing on long straight runs, in units (signed; fixed for the match).</summary>
         public readonly float Wander;
 
-        public NavGraph(ArenaConfig c, IReadOnlyList<ArenaRect> cover, int seed = 0)
+        /// <param name="cover">The standing cover as merged rectangles (CoverField.Solid).</param>
+        /// <param name="cornerKeys">Four per rectangle (CoverField.SolidCornerKeys).</param>
+        public NavGraph(ArenaConfig c, IReadOnlyList<ArenaRect> cover, IReadOnlyList<int> cornerKeys, NavVariety variety)
         {
-            var rng = new DeterministicRandom(seed);
-            float wideMax = Math.Max(0f, c.NavCornerVariety), costVariety = ArenaMath.Clamp(c.NavRouteVariety, 0f, 1f);
-            Wander = Math.Max(0f, c.NavWander) * rng.NextSigned();
+            Wander = variety.Wander;
             Clearance = c.CollisionRadius + c.NavClearanceMargin;
             _raw = new ArenaRect[cover.Count];
             _grown = new ArenaRect[cover.Count];
@@ -42,13 +99,15 @@ namespace Coachbots.Sim
             }
             _minX = Clearance; _minY = Clearance; _maxX = c.ArenaWidth - Clearance; _maxY = c.ArenaHeight - Clearance;
 
-            foreach (ArenaRect g in _grown)
+            for (int i = 0; i < _grown.Length; i++)
             {
                 // Each corner sits CornerOffset outside the grown box, plus a random extra (both axes, so it stays diagonal).
-                AddCorner(g.MinX, g.MinY, -1f, -1f, CornerOffset + rng.Range(0f, wideMax));
-                AddCorner(g.MaxX, g.MinY, 1f, -1f, CornerOffset + rng.Range(0f, wideMax));
-                AddCorner(g.MaxX, g.MaxY, 1f, 1f, CornerOffset + rng.Range(0f, wideMax));
-                AddCorner(g.MinX, g.MaxY, -1f, 1f, CornerOffset + rng.Range(0f, wideMax));
+                ArenaRect g = _grown[i];
+                int k0 = cornerKeys[i * 4], k1 = cornerKeys[i * 4 + 1], k2 = cornerKeys[i * 4 + 2], k3 = cornerKeys[i * 4 + 3];
+                AddCorner(g.MinX, g.MinY, -1f, -1f, CornerOffset + variety.Corner(k0), k0);
+                AddCorner(g.MaxX, g.MinY, 1f, -1f, CornerOffset + variety.Corner(k1), k1);
+                AddCorner(g.MaxX, g.MaxY, 1f, 1f, CornerOffset + variety.Corner(k2), k2);
+                AddCorner(g.MinX, g.MaxY, -1f, 1f, CornerOffset + variety.Corner(k3), k3);
             }
             int n = _nodes.Count;
             _vis = new bool[n, n];
@@ -57,17 +116,18 @@ namespace Coachbots.Sim
                 for (int j = i + 1; j < n; j++)
                 {
                     _vis[i, j] = _vis[j, i] = Visible(_nodes[i], _nodes[j], null);
-                    _weight[i, j] = _weight[j, i] = 1f + costVariety * rng.NextFloat();
+                    _weight[i, j] = _weight[j, i] = variety.Weight(_nodeKeys[i], _nodeKeys[j]);
                 }
+            variety.Freeze();
         }
 
         /// <summary>Adds a corner waypoint pushed out by <paramref name="o"/>; falls back to the tight spot if that isn't free.</summary>
-        private void AddCorner(float x, float y, float sx, float sy, float o)
+        private void AddCorner(float x, float y, float sx, float sy, float o, int key)
         {
             var wide = new Vec2(x + sx * o, y + sy * o);
-            if (IsFree(wide, null)) { _nodes.Add(wide); return; }
+            if (IsFree(wide, null)) { _nodes.Add(wide); _nodeKeys.Add(key); return; }
             var tight = new Vec2(x + sx * CornerOffset, y + sy * CornerOffset);
-            if (IsFree(tight, null)) _nodes.Add(tight);
+            if (IsFree(tight, null)) { _nodes.Add(tight); _nodeKeys.Add(key); }
         }
 
         public int StaticNodeCount => _nodes.Count;
@@ -100,7 +160,7 @@ namespace Coachbots.Sim
             return Geometry.SegmentVsBox(a, d, g.MinX + s, g.MinY + s, g.MaxX - s, g.MaxY - s, out float t, out _) && t < 1f;
         }
 
-        /// <summary>True if no cover block sits on the straight line (what stops shots).</summary>
+        /// <summary>True if no standing cover sits on the straight line (what stops shots).</summary>
         public bool ShotClear(Vec2 a, Vec2 b)
         {
             Vec2 d = b - a;
@@ -112,6 +172,7 @@ namespace Coachbots.Sim
         /// <summary>The nearest point a robot fits at: pushed out of grown cover and in from the walls.</summary>
         public Vec2 NearestFree(Vec2 p, ArenaRect? extra)
         {
+            Vec2 from = p;
             for (int pass = 0; pass < 6; pass++)
             {
                 p = new Vec2(ArenaMath.Clamp(p.X, _minX, _maxX), ArenaMath.Clamp(p.Y, _minY, _maxY));
@@ -120,7 +181,37 @@ namespace Coachbots.Sim
                 if (extra.HasValue && Inside(extra.Value, p)) { p = PushOut(extra.Value, p); moved = true; }
                 if (!moved) break;
             }
-            return new Vec2(ArenaMath.Clamp(p.X, _minX, _maxX), ArenaMath.Clamp(p.Y, _minY, _maxY));
+            p = new Vec2(ArenaMath.Clamp(p.X, _minX, _maxX), ArenaMath.Clamp(p.Y, _minY, _maxY));
+            return IsFree(p, extra) ? p : NearestFreeSearch(from, p, extra);
+        }
+
+        /// <summary>
+        /// For points deep in a broken block, where the leftover rectangles overlap once grown and pushing out of one
+        /// lands in the next: tries every crossing of the lines just outside the rectangles' sides (and through the
+        /// point itself) and takes the nearest one a robot fits at.
+        /// </summary>
+        private Vec2 NearestFreeSearch(Vec2 from, Vec2 fallback, ArenaRect? extra)
+        {
+            int n = _grown.Length + (extra.HasValue ? 1 : 0);
+            var xs = new float[2 * n + 1];
+            var ys = new float[2 * n + 1];
+            xs[0] = ArenaMath.Clamp(from.X, _minX, _maxX); ys[0] = ArenaMath.Clamp(from.Y, _minY, _maxY);
+            for (int i = 0; i < n; i++)
+            {
+                ArenaRect g = i < _grown.Length ? _grown[i] : extra.Value;
+                xs[1 + 2 * i] = ArenaMath.Clamp(g.MinX - CornerOffset, _minX, _maxX); xs[2 + 2 * i] = ArenaMath.Clamp(g.MaxX + CornerOffset, _minX, _maxX);
+                ys[1 + 2 * i] = ArenaMath.Clamp(g.MinY - CornerOffset, _minY, _maxY); ys[2 + 2 * i] = ArenaMath.Clamp(g.MaxY + CornerOffset, _minY, _maxY);
+            }
+            Vec2 best = fallback;
+            float bestD = float.MaxValue;
+            foreach (float x in xs)
+                foreach (float y in ys)
+                {
+                    var q = new Vec2(x, y);
+                    float d = (q - from).LengthSquared;
+                    if (d < bestD && IsFree(q, extra)) { bestD = d; best = q; }
+                }
+            return best;
         }
 
         private static Vec2 PushOut(ArenaRect g, Vec2 p)
@@ -246,10 +337,16 @@ namespace Coachbots.Sim
         }
     }
 
-    /// <summary>One robot's view of the navigation service. Charges each call to the robot's operation budget.</summary>
+    /// <summary>
+    /// One robot's view of the navigation service. Charges each call to the robot's operation budget.
+    /// The route map follows the cover as it breaks: when chunks have been destroyed since the map was built, the
+    /// next call builds a new one from the cover still standing (nothing is rebuilt for robots that don't ask).
+    /// </summary>
     internal sealed class Navigator : INavigation
     {
-        private readonly NavGraph _g;
+        private NavGraph _g;
+        private int _coverVersion;
+        private readonly NavVariety _variety;
         private readonly Robot _r;
         private readonly Match _m;
         /// <summary>Takes operations from the bot's budget; null for built-in bots that aren't sandboxed.</summary>
@@ -258,7 +355,29 @@ namespace Coachbots.Sim
         private Vec2 _enemyAt;
         private int _enemySeenTick = -1_000_000;
 
-        internal Navigator(NavGraph g, Robot r, Match m) { _g = g; _r = r; _m = m; }
+        internal Navigator(NavVariety variety, Robot r, Match m)
+        {
+            _variety = variety; _r = r; _m = m;
+            Build();
+        }
+
+        /// <summary>How many times this robot's route map was rebuilt because cover was destroyed.</summary>
+        internal int Rebuilds { get; private set; }
+
+        private void Build()
+        {
+            CoverField cover = _m.CoverField;
+            _g = new NavGraph(_m.Config, cover.Solid, cover.SolidCornerKeys, _variety);
+            _coverVersion = cover.Version;
+        }
+
+        /// <summary>Makes sure the route map matches the cover standing now. Every query starts here.</summary>
+        private void Sync()
+        {
+            if (_coverVersion == _m.CoverVersion) return;
+            Build();
+            Rebuilds++;
+        }
 
         /// <summary>Called every tick before the bot thinks: remembers where radar last showed the enemy.</summary>
         internal void Observe()
@@ -267,7 +386,11 @@ namespace Coachbots.Sim
                 if (c.RobotIndex != _r.Index) { _enemyAt = c.Position; _enemySeenTick = _m.Tick; }
         }
 
-        private void Charge(int ops) => Spend?.Invoke(ops);
+        private void Charge(int ops)
+        {
+            Spend?.Invoke(ops);
+            Sync();
+        }
 
         /// <summary>The box around the last-seen enemy that routes steer around, or null if it's stale or irrelevant.</summary>
         private ArenaRect? EnemyBox(bool avoid, Vec2 start, Vec2 goal)

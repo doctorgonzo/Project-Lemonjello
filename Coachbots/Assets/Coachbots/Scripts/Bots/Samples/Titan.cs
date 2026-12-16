@@ -14,6 +14,12 @@ namespace Coachbots.Bots.Samples
         /// <summary>The range this bot normally fights at; coach range orders scale its other distances from it.</summary>
         protected override float MainRange => 520f;
 
+        /// <summary>
+        /// Eager: shoots away cover that has blocked its shot at an enemy on radar for this many seconds. With no
+        /// machine gun, that means main-gun shots, so only with plenty of energy (BlastCoverMainGunEnergy).
+        /// </summary>
+        protected override float BlastCoverAfter => 1f;
+
         public ChassisType Chassis => ChassisType.Titan;
 
         private const float PreferredRange = 520f;

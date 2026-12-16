@@ -13,6 +13,9 @@ namespace Coachbots.Bots.Samples
         /// <summary>The range this bot normally fights at; coach range orders scale its other distances from it.</summary>
         protected override float MainRange => 450f;
 
+        /// <summary>Patient: only shoots cover away once the enemy has stayed hidden behind it for this many seconds.</summary>
+        protected override float BlastCoverAfter => 2f;
+
         private enum Mode { Plant, Run }
 
         private Mode _mode = Mode.Plant;

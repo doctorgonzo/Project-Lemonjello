@@ -14,6 +14,9 @@ namespace Coachbots.Bots.Samples
         /// <summary>The range this bot normally fights at; coach range orders scale its other distances from it.</summary>
         protected override float MainRange => 500f;
 
+        /// <summary>Patient: only shoots cover away once the enemy has stayed hidden behind it for this many seconds.</summary>
+        protected override float BlastCoverAfter => 2f;
+
         public ChassisType Chassis => ChassisType.Dart;
 
         private const float OrbitRadius = 500f;

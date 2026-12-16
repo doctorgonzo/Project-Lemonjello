@@ -2,14 +2,28 @@ using System.Collections.Generic;
 
 namespace Coachbots.Api
 {
-    /// <summary>Fixed facts about the match and your robot's specs, given once at the start.</summary>
+    /// <summary>
+    /// Facts about the match and your robot's specs, given once at the start. Everything here is fixed for the
+    /// match except <see cref="Cover"/>, which shrinks as cover is shot away.
+    /// </summary>
     public sealed class BotInfo
     {
         public int RobotIndex { get; }
         public float ArenaWidth { get; }
         public float ArenaHeight { get; }
-        /// <summary>Cover blocks. They stop robots and shots.</summary>
+        /// <summary>
+        /// The cover still standing, as rectangles. They stop robots and shots. Cover is destructible: every cover
+        /// block is made of square chunks about the size of a robot, each rectangle here is one chunk, and a block
+        /// several chunks across is several rectangles side by side. Every shot that hits a chunk (main gun, machine
+        /// gun, drone gun, yours or anyone's) is stopped and takes its full damage off the chunk's health
+        /// (<see cref="CoverChunkHealth"/>, no armor); at 0 the chunk disappears and stops blocking robots, shots and
+        /// radar. This list is live: destroyed chunks drop out of it, so it gets shorter during the match and the
+        /// index of a chunk can change. Read it afresh each tick and never keep your own copy of it (or of a spot
+        /// "behind cover": check the cover is still there). sensors.Nav always plans with the cover standing now.
+        /// </summary>
         public IReadOnlyList<ArenaRect> Cover { get; }
+        /// <summary>Health of one undamaged cover chunk. A chunk takes CoverChunkHealth / weapon Damage hits to destroy.</summary>
+        public float CoverChunkHealth { get; }
         /// <summary>Ticks per second. One OnTick call per tick.</summary>
         public int TickRate { get; }
         public float SecondsPerTick => 1f / TickRate;
@@ -101,8 +115,9 @@ namespace Coachbots.Api
             Loadout loadout = null, IReadOnlyList<Loadout> loadouts = null,
             int navPlanCost = 2000, int navQueryCost = 6000, int navCheckCost = 50,
             int robotCount = 2, int team = -1, IReadOnlyList<int> teammates = null, bool friendlyFire = false,
-            int droneCount = 0, float droneRange = 0f, float droneSpeed = 0f, float droneHealth = 0f)
+            int droneCount = 0, float droneRange = 0f, float droneSpeed = 0f, float droneHealth = 0f, float coverChunkHealth = 90f)
         {
+            CoverChunkHealth = coverChunkHealth;
             RobotCount = robotCount; Team = team >= 0 ? team : robotIndex; Teammates = teammates ?? System.Array.Empty<int>();
             FriendlyFire = friendlyFire; DroneCount = droneCount; DroneRange = droneRange; DroneSpeed = droneSpeed; DroneHealth = droneHealth;
             NavPlanCost = navPlanCost; NavQueryCost = navQueryCost; NavCheckCost = navCheckCost;

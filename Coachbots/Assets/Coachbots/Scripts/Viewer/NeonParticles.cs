@@ -152,6 +152,24 @@ namespace Coachbots.Viewer
             for (int i = 0; i < 8; i++) Smoke(at + Random.insideUnitCircle * 8f, 1.6f);
         }
 
+        /// <summary>A chunk of cover breaking apart: fragments in the cover color, a short flash and a little dust.</summary>
+        public void CoverDebris(Vector2 at, float size, Color color)
+        {
+            Burst(at, size * 0.6f, 12, color);
+            for (int i = 0; i < 16; i++)
+            {
+                Add(new P
+                {
+                    Kind = ParticleKind.Shard, Pos = at + new Vector2(Random.Range(-0.4f, 0.4f), Random.Range(-0.4f, 0.4f)) * size,
+                    Vel = Random.insideUnitCircle * 140f,
+                    Life = Random.Range(0.7f, 1.5f), Size = Random.Range(4f, 9f), Drag = 2.2f,
+                    Angle = Random.Range(0f, 360f), Spin = Random.Range(-700f, 700f),
+                    Start = color, End = NeonPalette.WithAlpha(NeonPalette.Dead, 0.5f),
+                });
+            }
+            for (int i = 0; i < 4; i++) Smoke(at + Random.insideUnitCircle * size * 0.3f, 1.2f);
+        }
+
         /// <summary>The big one: a robot is out.</summary>
         public void RobotExplosion(Vector2 at, Color team)
         {

@@ -14,6 +14,9 @@ namespace Coachbots.Bots.Samples
         /// <summary>The range this bot normally fights at; coach range orders scale its other distances from it.</summary>
         protected override float MainRange => 820f;
 
+        /// <summary>Never shoots cover away on purpose (negative = never): it moves to a nest with a clear shot instead.</summary>
+        protected override float BlastCoverAfter => -1f;
+
         public ChassisType Chassis => ChassisType.Sniper;
 
         private const float NestRange = 820f;
@@ -146,7 +149,7 @@ namespace Coachbots.Bots.Samples
                     Consider(p);
                 }
             }
-            // Spots tucked beside each cover block.
+            // Spots tucked beside each piece of cover still standing (Info.Cover is live: destroyed chunks drop out of it).
             foreach (ArenaRect box in Info.Cover)
             {
                 Vec2 ctr = box.Center;

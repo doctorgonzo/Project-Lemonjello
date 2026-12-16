@@ -88,6 +88,13 @@ namespace Coachbots.Net
 
         public bool TryReceive(out byte[] message) => _in.TryDequeue(out message);
 
+        /// <summary>Presses an order button for your own robot (mid-match). Refusals come back as OrderReply; success as OrdersState.</summary>
+        public void SendPressButton(Sim.OrderButton b) => Send(Codec.PressButton(b));
+        /// <summary>Fires your robot's ability (mid-match). It shows in frames (AbilityUsed event); a refusal comes back as Error.</summary>
+        public void SendUseAbility() => Send(Codec.UseAbility());
+        /// <summary>Picks your seat's ability (room waiting or series break). It shows in your RoomState seat only.</summary>
+        public void SendPickAbility(Api.AbilityType a) => Send(Codec.PickAbility(a));
+
         private async Task Run(Uri url, string token)
         {
             try

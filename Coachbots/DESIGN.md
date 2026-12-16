@@ -51,6 +51,93 @@ chance to hit a mounted part instead: front hull → main gun or machine gun, re
 - **Machine gun:** fast, does little against armor, wears armor down very slowly; shreds parts
   whose armor is gone.
 
+## Destructible cover (decided 2026-12-16)
+- **Chips away in chunks:** every cover block is made of square chunks about one robot wide. A shot damages the chunk it hits, and a chunk at zero disappears, so you can blast a hole or gnaw off a corner.
+- **Everything damages it** at full value: main gun, machine gun and drone fire.
+- **Toughness:** a chunk takes 3 main-gun hits.
+- **Always on:** all cover in every match, with no setting.
+- **Built 2026-12-16:**
+  - Chunks aim for 60 units (one robot wide) and come out 50 to 67; health is 90, so 3 main-gun, 18 machine-gun or 23 drone hits.
+  - Chunks per arena: Two Pillars 6, Crossroads 36, The Wall 11, Open Floor 4, Bunkers 12.
+  - Robots, shots, radar, pickups and navigation all follow the cover that still stands. Online, chunk health travels in every frame (protocol 6).
+  - Intact cover looks as before. Damaged chunks dim and crack at two-thirds and one-third health. A destroyed chunk bursts into shards, and the outline closes around the hole.
+- **My calls, flagged (🔧):**
+  - A robot needs a gap about 76 wide, so a one-chunk hole lets shots through but usually takes two chunks to drive through.
+  - Bots are told a chunk's full health but not each chunk's current health.
+  - Pickups can spawn where cover used to stand.
+  - No feed line when cover is hit or destroyed.
+  - The coach's match summary gets one "cover destroyed" line.
+- **Sample bots shoot cover (decided 2026-12-16):** by personality. Brawler and Titan start after 1 s (changed from 2 s on 2026-12-16) of a blocked shot at an enemy they can see on radar; Skirmisher and Dart after 2 s (your call, changed from 4 s); Sniper never. They chew it with the machine gun and add the main gun only at 60% energy or more (🔧) with no repair wanted. They stop as soon as the line clears or contact is lost.
+  - Result: 22 chunks destroyed across 50 test 1v1 matches (4 before bots shot cover). Win rates: Brawler 27%, Skirmisher 81%, Dart 78%, Titan 28%, Sniper 35%.
+  - Known: Titan has no machine gun and starts at 40 energy, so it can't blast cover until it has picked up energy. A bot that loses radar contact (or with radar blocked by cover) never blasts.
+
+## Order buttons and abilities (decided 2026-12-16)
+- **Goal:** give the player more decisions during a match.
+- **Bottom bar** of buttons with hotkeys, hidden from the opponent. Each press sets one live order instantly and free (no AI call):
+  - Attitude: AGGRESSIVE / BALANCED / TIMID.
+  - Cover: HUG COVER / FIGHT IN OPEN / BLAST COVER.
+  - Target: REAR / LEFT TREAD / RIGHT TREAD / GUN.
+  - Pickups: CHASE / IGNORE, plus RETREAT NOW.
+- **Cooldown:** 5 s after any press.
+- **Abilities:** each player picks one of three before the match, one use per round. Strong values:
+  - Overdrive: 5 s of +60% speed and fire rate.
+  - Emergency repair: restores the most damaged part fully.
+  - Smoke: 6 s hidden from enemy radar and aim.
+- **Computer opponents** imitate a player: they press the buttons and use an ability too.
+- **Built 2026-12-16** (not yet seen in play):
+  - Hotkeys: 1-0 for attitude, cover and target; Q chase, W ignore, E retreat now; F fires the ability. The bar is a strip under the arena; the camera shows more below the arena so nothing is covered.
+  - Effects: overdrive is a yellow pulsing ring with speed streaks; repair is a green flash and a "part restored" card; smoke is a drifting cloud with the robot dimmed. A feed line appears when an ability is used.
+  - Computer coach: checks every quarter second, presses a non-urgent button every 7-13 s. It goes timid or aggressive by the health gap, blasts cover after 3 s blocked, targets the enemy's weakest part, and retreats when a hull is under 30%. It repairs a part under 25%, smokes when hurt and under fire, and overdrives when closing on a weak enemy. It picks its personality's favourite ability half the time (Brawler and Dart overdrive, Skirmisher and Sniper smoke, Titan repair), otherwise random.
+- **My calls, flagged (🔧):**
+  - You start with no ability until you pick one.
+  - Retreat now pulls back until 15% healthier than when pressed, like a typed "fall back and repair".
+  - Emergency repair brings back a destroyed part.
+  - Blast cover overrides Sniper's never-blast personality.
+  - Buttons share the 5 s cooldown with typed orders, and don't count against the hourly typed-order limit.
+  - Ability picks stay hidden from the opponent until used or revealed after the match.
+  - Offline, computer robots' orders are hidden, including typed orders when you switch to viewing another robot.
+  - Smoke hides a robot only from enemies; teammates and coaches still see it.
+- **Known gaps:**
+  - No ability picker on the online series-break screen.
+  - "Before coaching" comparison matches get no computer coach or abilities.
+  - The cooldown runs in match time, so slower during slow-mo.
+  - A typed order still waiting on the AI is refused if a button press lands first.
+  - Bots following the computer coach's orders simulate about 2.5 times slower (still far above real time).
+
+## Tactics: energy, repair, mines, drone, zone (decided 2026-12-16)
+- **Energy routing:** presets EVEN / GUNS / ENGINE / ARMOR on their own 8 s cooldown. The favoured system gets +30% (fire rate, speed, or 25% less damage taken); the other two get -15%.
+- **Repair priority:** TREADS / HULL / GUNS / BOT DECIDES on its own cooldown (🔧 5 s, my number).
+- **Mines:** 3 per round, dropped behind the robot. They arm after 1 s and stay hidden from the enemy until it's within 120 units. A hit does heavy tread damage and slows the victim for 3 s.
+- **Call a drone:** once per round for 30 energy. A friendly drone fights for 15 s, attacking the nearest enemy robot or drone.
+- **Zone:** appears at 30% of the match timer and moves to a new spot every 5 s. Standing in it alone gives energy and slow repair, and builds hold time. Holding it 15 s in total wins the round. CONTEST / IGNORE order buttons.
+- **Computer coach** uses all of these too.
+- **Built 2026-12-16** (not yet seen in play):
+  - Hotkeys: Y U I O energy (even, guns, engine, armor); H J K L repair (treads, hull, guns, bot decides); Z X zone (contest, ignore); M mine; D drone. They sit on a second row of the bottom bar, and each group shows its own cooldown.
+  - Numbers chosen by the agents (🔧 all):
+    - Armor preset takes 0.75× damage; the guns and engine presets take 1.15×.
+    - Mines drop 45 behind the robot, trigger within 36, do 40 tread damage ignoring armor, and halve speed for 3 s.
+    - The called drone moves at speed 70.
+    - The zone has radius 90 and jumps 1.5 to 3 radii each move. Holding it alone gives 4 energy/s and 2 health/s.
+  - Hidden information: the server sends each team its own version of every frame, so the opponent's game never holds your unrevealed mines. Energy presets are visible only to your own team. Watchers see only revealed mines.
+  - Computer coach:
+    - Armor when badly hurt; engine when retreating or far from a wanted zone; guns at range with a clear line.
+    - Repairs its worst part group first.
+    - Drops a mine when chased or at the zone edge.
+    - Calls the drone with 40 or more energy and the enemy within 600.
+    - Contests the zone unless badly hurt, and always contests once the enemy has held it 8 s.
+- **My calls, flagged (🔧):**
+  - A revealed mine stays revealed.
+  - A dead robot's mines stay live.
+  - Drones don't trigger mines.
+  - Called drones drop nothing and hostile drones ignore them.
+  - The zone counts a robot as inside when its centre is.
+  - Zone policy shares the order cooldown.
+  - The engine preset also boosts acceleration.
+- **Known gaps:**
+  - No marker for the zone's next spot.
+  - The coach's match summary doesn't mention mines or the zone.
+  - No key legend in the online room screen.
+
 ## Energy, repair, pickups
 - Energy pays for main-gun shots and repairs.
 - **Repair** works only on damaged parts. A destroyed part is gone for good.

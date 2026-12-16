@@ -134,7 +134,8 @@ namespace Coachbots.Dev
                 first.Ok && lefts.SequenceEqual(Enumerable.Range(0, TestOrdersPerHour).Select(i => TestOrdersPerHour - 1 - i)) && !refused.Ok
                 && refused.Error.Contains("out of orders") && refused.OrdersLeft == 0);
 
-            List<OrderLogEntry> log = Codec.ReadMatchOrders(Codec.Body(await watcher.Expect(MsgType.MatchOrders, 60)));
+            // (The AI seat's CPU coach also shows its ability pick in the reveal; only typed orders are counted here.)
+            List<OrderLogEntry> log = Codec.ReadMatchOrders(Codec.Body(await watcher.Expect(MsgType.MatchOrders, 60))).Where(e => e.Kind == OrderLogKind.Typed).ToList();
             OrderLogEntry entry = log.FirstOrDefault();
             check($"after the match every order is revealed to everyone, watchers included ({log.Count} order: {entry?.Player} said \"{entry?.Words}\" → {entry?.Summary})",
                 log.Count == 1 && entry.Robot == 0 && entry.Player == "CARA4" | entry.Player == "Cara4" && entry.Words == "chase pickups, hug cover" && entry.Summary.Contains("CHASE PICKUPS"));

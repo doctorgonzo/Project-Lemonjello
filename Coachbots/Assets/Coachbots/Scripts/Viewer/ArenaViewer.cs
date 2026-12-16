@@ -114,6 +114,7 @@ namespace Coachbots.Viewer
             var names = new string[n];
             for (int i = 0; i < n; i++) { bots[i] = MakeBot(_botPicked[i]); names[i] = Library.Bots[_botPicked[i]].Name; }
             _match = new Match(_cfg, seed, bots, names);
+            ApplyLocalCoaching(_match);
             ResetMatchVisuals();
             StartGhosts();
         }
@@ -129,6 +130,7 @@ namespace Coachbots.Viewer
             _lastParticleTime = 0f;
             _feed.Clear(); _feedColors.Clear();
             ResetOrders();
+            ResetField();
             foreach (List<Vector2> t in _trails) t.Clear();
             _popups.Clear();
             _labels.Clear();
@@ -147,7 +149,7 @@ namespace Coachbots.Viewer
             if (_screen != NetScreen.None) { UpdateNetScreen(); return; }
             if (_inSetup) { UpdateSetup(); return; }
             if (_match != null) UpdateVoice();
-            if (_orderOpen) UpdateOrderLine(); else HandleInput();
+            if (_orderOpen) UpdateOrderLine(); else { HandleInput(); UpdateBar(); }
             if (_match == null) return;
             StepGhosts();
 
@@ -225,10 +227,12 @@ namespace Coachbots.Viewer
         {
             if (_cfg == null) return;
             float w = _cfg.ArenaWidth + Margin * 2f;
-            float h = _cfg.ArenaHeight + Margin * 2f + TopStripHeight;
+            // The order bar (ArenaViewer.Buttons.cs) gets its own strip under the arena, so it never covers the fight.
+            float bar = BarExtraHeight;
+            float h = _cfg.ArenaHeight + Margin * 2f + TopStripHeight + bar;
             float aspect = Mathf.Max(0.1f, _cam.aspect);
             _cam.orthographicSize = Mathf.Max(h * 0.5f, w * 0.5f / aspect);
-            _cam.transform.position = new Vector3(_cfg.ArenaWidth * 0.5f, (_cfg.ArenaHeight + TopStripHeight) * 0.5f, -10f);
+            _cam.transform.position = new Vector3(_cfg.ArenaWidth * 0.5f, (_cfg.ArenaHeight + TopStripHeight - bar) * 0.5f, -10f);
         }
 
         // ============================================================ events → effects
@@ -317,17 +321,22 @@ namespace Coachbots.Viewer
                     }
                     case SimEventType.OrdersGiven:
                         // Online the words are blanked for everyone: show your own from the server's reply, others' not at all.
+                        // Offline the computer coaches' button presses stay hidden too (only their effects show).
+                        if (!Online && !OrdersVisible(e.Robot)) break;
                         if (!string.IsNullOrEmpty(e.Text)) AddFeed(e, $"{Name(e.Robot)} ORDERS: {e.Text}", NeonPalette.Teams[e.Robot]);
                         else if (Online && e.Robot == _myRobot && _onlineOrdersSummary != null) AddFeed(e, $"{Name(e.Robot)} ORDERS: {_onlineOrdersSummary}", NeonPalette.Teams[e.Robot]);
                         break;
                     case SimEventType.MatchEnded:
                         AddFeed(e, e.Robot < 0 ? "DRAW" : $"{WinnerName(e.Robot)} {(_match.Teams ? "WIN" : "WINS")}", NeonPalette.Bright);
                         break;
+                    case SimEventType.AbilityUsed:
+                        OnAbilityEvent(e);
+                        break;
                     case SimEventType.DroneSpawned:
                         _fx.Add(new Fx(FxType.Ring, p, Now, 0.8f) { Color = NeonPalette.Drone });
                         break;
                     case SimEventType.DroneFired:
-                        _fx.Add(new Fx(FxType.Muzzle, p + NeonCanvas.Dir(e.Value2) * (_cfg.DroneRadius + 4f), Now, 0.05f) { Angle = e.Value2, Robot = -1 });
+                        _fx.Add(new Fx(FxType.Muzzle, p + NeonCanvas.Dir(e.Value2) * (_cfg.DroneRadius + 4f), Now, 0.05f) { Angle = e.Value2, Robot = DroneOwnerById((int)e.Value) });
                         break;
                     case SimEventType.DroneHit:
                         _fx.Add(new Fx(FxType.Spark, p, Now, 0.18f) { Big = e.Weapon == WeaponType.MainGun });
@@ -341,6 +350,9 @@ namespace Coachbots.Viewer
                             if (card != null) { card.Accent = NeonPalette.Drone; card.Lines.Add(new PopupLine("DRONE DOWN", 11f, NeonPalette.Drone)); }
                         }
                         AddFeed(e, $"{Name(e.Robot)} SHOT DOWN A DRONE", NeonPalette.Drone);
+                        break;
+                    default:
+                        OnFieldEvent(e); // mines, called drones, the zone (ArenaViewer.Field.cs)
                         break;
                 }
             }
@@ -402,10 +414,19 @@ namespace Coachbots.Viewer
                     _particles.EnergyBurst(p);
                     break;
                 case SimEventType.DroneFired:
-                    _particles.Muzzle(p + NeonCanvas.Dir(e.Value2) * (_cfg.DroneRadius + 4f), e.Value2, false, NeonPalette.Drone);
+                {
+                    int owner = DroneOwnerById((int)e.Value); // a called drone fires in its owner's colour
+                    _particles.Muzzle(p + NeonCanvas.Dir(e.Value2) * (_cfg.DroneRadius + 4f), e.Value2, false, owner >= 0 && owner < NeonPalette.Teams.Length ? NeonPalette.Teams[owner] : NeonPalette.Drone);
                     break;
+                }
                 case SimEventType.DroneHit:
                     _particles.HitSparks(p, Random.Range(0f, 360f), 3, 200f, NeonPalette.Spark);
+                    break;
+                case SimEventType.CoverHit:
+                    EmitCoverHit(e, p);
+                    break;
+                case SimEventType.CoverDestroyed:
+                    EmitCoverDestroyed(e, p);
                     break;
                 case SimEventType.DroneDestroyed:
                     _particles.PartBlowout(p, NeonPalette.Drone);
@@ -447,6 +468,7 @@ namespace Coachbots.Viewer
                 if (pr.Weapon == WeaponType.MainGun && pr.Owner >= 0 && Random.value < 90f * dt)
                     _particles.ShellEmber(V(pr.Position), V(pr.Velocity), NeonPalette.Teams[pr.Owner]);
             }
+            EmitAbilityContinuous(dt);
         }
 
         /// <summary>Roughly where a part sits on the robot, in arena coordinates.</summary>
@@ -542,6 +564,7 @@ namespace Coachbots.Viewer
             DrawMatchScene();
             DrawHud();
             DrawOrders();
+            DrawBar();
             _canvas.End();
         }
 
@@ -550,12 +573,17 @@ namespace Coachbots.Viewer
         {
             DrawArena();
             DrawPickups();
+            DrawZone();
+            DrawMines();
             int count = _match.Robots.Count;
             for (int i = 0; i < count; i++) DrawRadar(_match.Robots[i]);
             for (int i = 0; i < count; i++) DrawTrail(i);
             DrawGhosts();
             DrawDistance();
+            for (int i = 0; i < count; i++) DrawAbilityUnder(_match.Robots[i]);
             for (int i = 0; i < count; i++) DrawRobotWithData(_match.Robots[i]);
+            for (int i = 0; i < count; i++) DrawAbilityOver(_match.Robots[i]);
+            for (int i = 0; i < count; i++) DrawSlowed(_match.Robots[i]);
             DrawDrones();
             DrawProjectiles();
             _particles.Draw(_canvas);
@@ -594,14 +622,7 @@ namespace Coachbots.Viewer
             }
             _canvas.Rect(Vector2.zero, new Vector2(w, h), 2.5f, NeonPalette.Border, 1f);
 
-            foreach (ArenaRect c in _match.Cover)
-            {
-                Vector2 min = new Vector2(c.MinX, c.MinY), max = new Vector2(c.MaxX, c.MaxY);
-                _canvas.FillRect(min, max, NeonPalette.WithAlpha(NeonPalette.Cover, 0.10f));
-                _canvas.Rect(min, max, 2.4f, NeonPalette.Cover, 1.2f);
-                for (float x = c.MinX + 12f; x < c.MaxX; x += 12f)
-                    _canvas.Line(new Vector2(x, c.MinY + 4f), new Vector2(x, c.MaxY - 4f), 0.8f, NeonPalette.WithAlpha(NeonPalette.Cover, 0.18f), 0f);
-            }
+            DrawCover();
         }
 
         private void DrawPickups()
@@ -683,7 +704,11 @@ namespace Coachbots.Viewer
                 }
             }
 
+            // Inside its smoke the robot is drawn dimmer (the cloud goes over it in DrawAbilityOver).
+            float fade = _canvas.Fade;
+            if (InSmoke(r)) _canvas.Fade = fade * 0.4f;
             DrawRobot(r, pos, r.Heading, 1f, team, false);
+            _canvas.Fade = fade;
             if (r.Alive) DrawLockIn(r, pos);
 
             // Name and status under the robot.
@@ -849,20 +874,24 @@ namespace Coachbots.Viewer
         /// <summary>
         /// Hostile drones (designer 2026-12-16): a small red X-frame quad-rotor with four spinning rotor rings,
         /// a gun nub pointing at its target, a health arc and a faint circle showing its firing range.
+        /// A coach's called drone is drawn in its owner's colour with a "+" frame and a halo, fading out at the end.
         /// </summary>
         private void DrawDrones()
         {
             float rad = _cfg.DroneRadius;
+            float fade0 = _canvas.Fade;
             foreach (Drone d in _match.Drones)
             {
                 if (!d.Alive) continue;
                 Vector2 c = V(d.Position);
-                Color red = NeonPalette.Drone;
+                DroneLook(d, out Color red, out float droneFade, out float frame, out bool friendly);
+                _canvas.Fade = fade0 * droneFade;
                 bool firing = d.Target >= 0;
                 _canvas.Circle(c, _cfg.DroneRange, 1f, NeonPalette.WithAlpha(red, firing ? 0.16f : 0.07f), 0f, 64);
+                if (friendly) DrawFriendlyDroneExtras(d, c, red);
 
                 float spin = Time.unscaledTime * 900f;
-                _canvas.PushTransform(c, 45f);
+                _canvas.PushTransform(c, frame);
                 for (int k = 0; k < 4; k++)
                 {
                     Vector2 arm = NeonCanvas.Dir(k * 90f) * rad;
@@ -877,6 +906,7 @@ namespace Coachbots.Viewer
                 if (d.Fraction < 0.999f)
                     _canvas.Arc(c, rad + 9f, 90f, 90f + 360f * d.Fraction, 1.6f, d.Fraction < 0.35f ? NeonPalette.Amber : red, 0.6f, 24);
             }
+            _canvas.Fade = fade0;
         }
 
         private void DrawProjectiles()
@@ -974,6 +1004,8 @@ namespace Coachbots.Viewer
                 }
                 DrawSchematic(_match.Robots[0], new Vector2(10f, _cfg.ArenaHeight - 230f));
                 DrawSchematic(_match.Robots[1], new Vector2(w - 350f, _cfg.ArenaHeight - 230f));
+                DrawZoneHold(_match.Robots[0], new Vector2(14f, _cfg.ArenaHeight - 246f), 160f, 7.5f);
+                DrawZoneHold(_match.Robots[1], new Vector2(w - 346f, _cfg.ArenaHeight - 246f), 160f, 7.5f);
             }
             else
             {
@@ -1023,6 +1055,7 @@ namespace Coachbots.Viewer
                 }
                 DrawSeriesCard(center, gy - 4f);
                 _canvas.Text(headline, center + new Vector2(0f, 18f), 34f, c, TextAlign.Center, 1.4f);
+                DrawZoneWinRibbon(center, c);
                 _canvas.Text(res.Reason.ToUpperInvariant(), center + new Vector2(0f, -16f), 11f, NeonPalette.Text, TextAlign.Center, 0.4f);
                 if (Online) _canvas.Text("ENTER BACK TO THE ROOM", center + new Vector2(0f, -40f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
                 else _canvas.Text(InSeries ? (SeriesDecided ? "C COACH  ·  R REPLAY THE LAST ROUND" : "COACHING BREAK IN A MOMENT  ·  C NOW  ·  N SKIP TO NEXT ROUND") : autoNextMatch ? "C COACH THE ROBOTS  ·  R REPLAY  ·  NEXT MATCH SOON" : "C COACH THE ROBOTS  ·  R REPLAY  ·  N NEXT SEED", center + new Vector2(0f, -40f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
@@ -1068,6 +1101,7 @@ namespace Coachbots.Viewer
             else if (r.Repairing != null) status = $"REPAIRING {PartName(r.Repairing.Value)} · GUNS LOCKED";
             else status = GunStatus(r);
             _canvas.Text(status, origin + new Vector2(160f, 12f), 7.5f, r.Repairing != null ? NeonPalette.Amber : NeonPalette.Text, TextAlign.Left, 0.2f);
+            DrawEnergyModeTag(r, origin + new Vector2(40f, 26f), 7f);
         }
 
         // ============================================================ text helpers
@@ -1088,7 +1122,7 @@ namespace Coachbots.Viewer
             _canvas.Text(r.Name.ToUpperInvariant(), origin + new Vector2(10f, size.y - 16f), 10f, team, TextAlign.Left, 0.6f);
             _canvas.Text(ChassisTag(r) + teamTag, origin + new Vector2(10f, size.y - 29f), 7f, ChassisColor(r.Chassis), TextAlign.Left, 0.3f);
             _canvas.Text(r.Alive ? $"INTEGRITY {r.Integrity * 100f:0}%" : "OUT", origin + new Vector2(size.x - 10f, size.y - 16f), 9f, r.Alive ? NeonPalette.Bright : NeonPalette.Red, TextAlign.Right, 0.3f);
-            if (!r.Orders.IsEmpty)
+            if (!r.Orders.IsEmpty && OrdersVisible(r.Index))
                 _canvas.Text(r.Orders.ToString(), origin + new Vector2(size.x - 10f, size.y - 29f), 7f, team, TextAlign.Right, 0.4f);
 
             DrawRobot(r, origin + new Vector2(40f, 46f), 90f, 0.95f, team, true);
@@ -1113,6 +1147,8 @@ namespace Coachbots.Viewer
             _canvas.FillRect(eMin, new Vector2(eMin.x + (eMax.x - eMin.x) * r.Energy / _cfg.MaxEnergy, eMax.y), NeonPalette.Energy);
             string status = !r.Alive ? "OUT" : r.Repairing != null ? $"REPAIRING {PartName(r.Repairing.Value)}" : GunStatus(r);
             _canvas.Text(status, origin + new Vector2(178f, 10f), 6.5f, r.Repairing != null ? NeonPalette.Amber : NeonPalette.Text, TextAlign.Left, 0.2f);
+            DrawZoneHold(r, origin + new Vector2(84f, 21f), 120f, 6.5f);
+            DrawEnergyModeTag(r, origin + new Vector2(size.x - 70f, 20f), 6.5f);
         }
 
         private static string ShortPart(PartId id)

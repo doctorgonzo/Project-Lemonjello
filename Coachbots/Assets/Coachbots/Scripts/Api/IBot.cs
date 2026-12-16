@@ -62,7 +62,10 @@ namespace Coachbots.Api
         IReadOnlyList<RadarContact> Contacts { get; }
         /// <summary>Your living teammates, always known wherever they are (empty in a free-for-all). See BotInfo.Teammates.</summary>
         IReadOnlyList<RadarContact> Allies { get; }
-        /// <summary>Hostile drones inside the radar cone this tick. Shooting one down leaves an energy pickup where it fell.</summary>
+        /// <summary>
+        /// Drones: hostile ones and enemy called drones inside the radar cone this tick, plus your own team's called drone
+        /// wherever it is (DroneContact.Friendly; never shoot it). Shooting a hostile drone down leaves an energy pickup.
+        /// </summary>
         IReadOnlyList<DroneContact> Drones { get; }
         /// <summary>Hits taken this tick, including rams.</summary>
         IReadOnlyList<HitReport> HitsTaken { get; }
@@ -90,13 +93,47 @@ namespace Coachbots.Api
 
         /// <summary>
         /// The coach's live orders: stance, range, flank side, cover use, when to retreat, which enemy part to go
-        /// after, pickups. Given during the match; fields at their "bot decides" value carry no order. Never null.
+        /// after, pickups, which parts to repair first, the zone. Given during the match; fields at their "bot decides" value carry no order. Never null.
         /// Follow them when they're set: they're how the coach steers the robot without changing its code.
         /// </summary>
         CoachOrders Orders { get; }
 
         /// <summary>Your overall health, 0..1, as shown on the HUD (hulls count double). Time-ups are decided on this.</summary>
         float Integrity { get; }
+
+        /// <summary>
+        /// The one-shot ability your coach picked for this match (AbilityType.None if none). Only the coach fires it;
+        /// your code can't. You aren't told the enemy's ability.
+        /// </summary>
+        AbilityType Ability { get; }
+        /// <summary>True while the ability is picked and not yet used this match (the coach can still fire it).</summary>
+        bool AbilityReady { get; }
+        /// <summary>
+        /// Seconds left of your own ability's running effect, 0 if none is running. While Overdrive runs you move and
+        /// fire 60% faster: a good moment to close in and shoot. While Smoke runs enemies can't see you on radar: a good
+        /// moment to reposition or flank.
+        /// </summary>
+        float AbilityActiveLeft { get; }
+
+        /// <summary>
+        /// Where your coach routes power right now (see EnergyMode for the numbers). Only the coach switches it. Engine is
+        /// a good moment to reposition or chase, Guns to trade shots, Armor to hold ground. You aren't told the enemy's.
+        /// </summary>
+        EnergyMode EnergyMode { get; }
+        /// <summary>Mines your coach can still drop this round (3 at the start). Only the coach drops them, behind your robot.</summary>
+        int MinesLeft { get; }
+        /// <summary>
+        /// The mines you know about: your own and your teammates' (Own = true, harmless to you), and enemy mines once your
+        /// robot or a teammate has come within 120 units of one (Own = false: steer around it, an armed one wrecks a
+        /// tread and slows you). Enemy mines you haven't come near are not listed.
+        /// </summary>
+        IReadOnlyList<MineInfo> Mines { get; }
+        /// <summary>
+        /// The zone: where it is, how long until it jumps, and both sides' hold time. Holding it alone for
+        /// ZoneInfo.HoldToWin seconds in total wins the round; Orders.Zone says whether your coach wants it contested.
+        /// Always known (no radar needed); Active is false before it appears.
+        /// </summary>
+        ZoneInfo Zone { get; }
     }
 
     /// <summary>

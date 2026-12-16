@@ -30,7 +30,7 @@ namespace Coachbots.Sim
             bool duel = n == 2;
             CultureInfo ci = CultureInfo.InvariantCulture;
 
-            sb.AppendLine($"Arena: {arenaName} ({m.Config.ArenaWidth:0} x {m.Config.ArenaHeight:0}), {m.Cover.Count} cover blocks. Radar sees through cover: {(m.Config.RadarSeesThroughCover ? "yes" : "no")}.");
+            sb.AppendLine($"Arena: {arenaName} ({m.Config.ArenaWidth:0} x {m.Config.ArenaHeight:0}), {m.Config.Cover.Count} cover blocks in {m.CoverChunks.Count} destructible chunks. Radar sees through cover: {(m.Config.RadarSeesThroughCover ? "yes" : "no")}.");
             if (duel)
             {
                 int foe = enemies[0];
@@ -59,6 +59,24 @@ namespace Coachbots.Sim
                 foreach (int i in allies) parts.Add($"teammate {m.Robots[i].Name} {m.Robots[i].Integrity:P0}");
                 foreach (int i in enemies) parts.Add($"enemy {m.Robots[i].Name} {m.Robots[i].Integrity:P0}");
                 sb.AppendLine("Integrity at the end: " + string.Join(", ", parts) + ".");
+            }
+            if (m.CoverChunks.Count > 0)
+            {
+                int byMe = 0, byAllies = 0, byEnemies = 0, byDrones = 0;
+                foreach (SimEvent e in m.Events)
+                {
+                    if (e.Type != SimEventType.CoverDestroyed) continue;
+                    if (e.Robot == me) byMe++;
+                    else if (e.Robot < 0 || e.Robot >= n) byDrones++;
+                    else if (m.Robots[e.Robot].Team == rMe.Team) byAllies++;
+                    else byEnemies++;
+                }
+                int gone = m.CoverChunksDestroyed;
+                var who = new List<string> { $"your shots {byMe}" };
+                if (allies.Count > 0) who.Add($"teammate {byAllies}");
+                who.Add($"{(enemies.Count > 1 ? "enemies" : "enemy")} {byEnemies}");
+                if (m.Drones.Count > 0) who.Add($"drones {byDrones}");
+                sb.AppendLine($"Cover destroyed: {gone} of {m.CoverChunks.Count} chunks{(gone > 0 ? " (" + string.Join(", ", who) + ")" : "")}. Each chunk has {m.Config.CoverChunkHealth:0} health and every shot that hits it takes its full damage off; a destroyed chunk no longer blocks anything.");
             }
             sb.AppendLine();
 
@@ -122,6 +140,12 @@ namespace Coachbots.Sim
                             timeline.Add($"{t} YOUR COACH gave live orders: {e.Text}");
                         }
                         break;
+                    case SimEventType.AbilityUsed:
+                    {
+                        var a = (AbilityType)(int)e.Value;
+                        timeline.Add($"{t} {Who(who)} {(who == me ? "(your coach) " : "")}fired the {a} ability{(a == AbilityType.EmergencyRepair ? $" (restored the {e.Part})" : "")}");
+                        break;
+                    }
                     case SimEventType.SittingDuck:
                         if (valid) stats[who].SittingDucks++;
                         timeline.Add($"{t} {Who(who)} became a SITTING DUCK (stopped up close too long, taking x{e.Value:0.##} damage)");

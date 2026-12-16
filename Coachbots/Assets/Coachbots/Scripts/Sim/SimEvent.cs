@@ -30,6 +30,34 @@ namespace Coachbots.Sim
         DroneHit,
         /// <summary>A drone was shot down. Robot = the shooter, Value = drone id. It drops an energy pickup.</summary>
         DroneDestroyed,
+        /// <summary>A shot hit a cover chunk. Robot = the shooter (-1 for a drone), Value = damage, Value2 = chunk index (Match.CoverChunks), Position = where it hit.</summary>
+        CoverHit,
+        /// <summary>A cover chunk was destroyed. Robot = the shooter (-1 for a drone), Value2 = chunk index, Position = the chunk's centre.</summary>
+        CoverDestroyed,
+        /// <summary>
+        /// A robot's coach fired its one-shot ability. Value = (float)AbilityType. For EmergencyRepair, Part = the part
+        /// restored and Value2 = the health it got back. Everyone sees this (the pick itself stays hidden until fired).
+        /// </summary>
+        AbilityUsed,
+        /// <summary>A robot's ability effect ran out (Overdrive, Smoke), or an instant one (EmergencyRepair) finished. Value = (float)AbilityType.</summary>
+        AbilityEnded,
+        /// <summary>
+        /// A coach dropped a mine behind its robot. Robot = the owner, Value = mine id, Position = the mine. Online only the
+        /// owner's team gets this event (mines are hidden from enemies until revealed).
+        /// </summary>
+        MineDropped,
+        /// <summary>A mine went off. Robot = the victim, Value2 = the mine's owner (OtherRobot too), Value = mine id, Part = the part hit, Position = the mine.</summary>
+        MineTriggered,
+        /// <summary>A coach called its robot's drone. Robot = the owner, Value = drone id, Position = where it appeared. (No DroneSpawned for called drones.)</summary>
+        DroneCalled,
+        /// <summary>The zone appeared. Position = its centre, Value = its radius.</summary>
+        ZoneAppeared,
+        /// <summary>The zone jumped to a new spot. Position = the new centre, Value = its radius.</summary>
+        ZoneMoved,
+        /// <summary>A coach switched its robot's energy routing. Robot = the robot, Value = (float)EnergyMode. Online only the robot's team gets this event.</summary>
+        EnergyModeChanged,
+        /// <summary>A called drone's 15 seconds ran out and it left. Robot = its owner, Value = drone id.</summary>
+        DroneExpired,
     }
 
     /// <summary>Something that happened during a match. The viewer and match summaries are built from these.</summary>
@@ -77,6 +105,17 @@ namespace Coachbots.Sim
                 case SimEventType.DroneFired: return $"{t} drone {Value:0} fired at R{OtherRobot}";
                 case SimEventType.DroneHit: return $"{t} drone {Value2:0} hit by R{Robot} {Weapon}: -{Value:0.#}";
                 case SimEventType.DroneDestroyed: return $"{t} drone {Value:0} shot down by R{Robot}";
+                case SimEventType.CoverHit: return $"{t} cover chunk {Value2:0} hit by {(Robot >= 0 ? "R" + Robot : "a drone")} {Weapon}: -{Value:0.#}";
+                case SimEventType.AbilityUsed: return $"{t} R{Robot} used {(AbilityType)(int)Value}{((AbilityType)(int)Value == AbilityType.EmergencyRepair ? $" on its {Part} (+{Value2:0})" : "")}";
+                case SimEventType.AbilityEnded: return $"{t} R{Robot} {(AbilityType)(int)Value} ended";
+                case SimEventType.MineDropped: return $"{t} R{Robot} dropped mine {Value:0} at {Position}";
+                case SimEventType.MineTriggered: return $"{t} R{Robot} hit R{(int)Value2}'s mine {Value:0} ({Part})";
+                case SimEventType.DroneCalled: return $"{t} R{Robot} called drone {Value:0}";
+                case SimEventType.DroneExpired: return $"{t} R{Robot}'s drone {Value:0} left";
+                case SimEventType.ZoneAppeared: return $"{t} zone appeared at {Position}";
+                case SimEventType.ZoneMoved: return $"{t} zone moved to {Position}";
+                case SimEventType.EnergyModeChanged: return $"{t} R{Robot} energy {(EnergyMode)(int)Value}";
+                case SimEventType.CoverDestroyed: return $"{t} cover chunk {Value2:0} DESTROYED by {(Robot >= 0 ? "R" + Robot : "a drone")}";
                 default: return $"{t} {Type}";
             }
         }

@@ -53,6 +53,7 @@ namespace Coachbots.Viewer
             if (k == null) return false;
             if (k.tKey.wasPressedThisFrame && CanOrderOnline) { OpenOrderLine(_myRobot); return false; }
             if (k.escapeKey.wasPressedThisFrame) { LeaveRoom(); return true; }
+            if (CanOrderOnline) UpdateBar();
             return false;
         }
 
@@ -96,6 +97,25 @@ namespace Coachbots.Viewer
             }
             _onlineOrdersSummary = r.Summary;
             ShowOrderAck(r.Robot, r.Reply, r.Milliseconds / 1000f);
+        }
+
+        /// <summary>The server's word on your robot's orders (after a button press or typed order, and on rejoining).</summary>
+        private void OnOrdersState(OrdersStateInfo o)
+        {
+            if (o == null || _mirror == null) return;
+            _mirror.ApplyOrders(o);
+            if (o.Robot == _myRobot && o.Orders != null)
+            {
+                _onlineOrdersSummary = o.Orders.IsEmpty ? null : o.Orders.ToString();
+                if (_match != null && _match == _mirror.Match && !float.IsInfinity(o.LastOrderTime))
+                    _onlineCooldownUntil = o.LastOrderTime + _match.Config.OrderCooldownSeconds;
+                // The energy and repair cooldowns: the server's times replace the local guesses made at the press.
+                if (_match != null && _match == _mirror.Match)
+                {
+                    _onlineEnergyUntil = float.IsInfinity(o.LastEnergyTime) ? -1f : o.LastEnergyTime + _match.Config.EnergyCooldownSeconds;
+                    _onlineRepairUntil = float.IsInfinity(o.LastRepairTime) ? -1f : o.LastRepairTime + _match.Config.RepairOrderCooldownSeconds;
+                }
+            }
         }
 
         private void OnPlayerStatus(PlayerStatusInfo s)

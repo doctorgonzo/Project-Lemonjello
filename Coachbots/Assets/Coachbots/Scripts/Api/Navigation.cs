@@ -5,7 +5,10 @@ namespace Coachbots.Api
 {
     /// <summary>
     /// The arena's built-in navigation service, on <see cref="ISensors.Nav"/>. It knows where every cover
-    /// block is and plans routes a robot actually fits through. Each call costs a fixed number of operations
+    /// block is and plans routes a robot actually fits through. Cover is destructible (see BotInfo.Cover): every
+    /// call answers for the cover standing at that moment, so routes can go through a hole shot in a block once
+    /// it is wide enough for a robot, and FindCover never offers cover that is gone. An answer you kept from an
+    /// earlier tick can go stale when cover is destroyed, so ask again every so often. Each call costs a fixed number of operations
     /// from your per-tick budget (see <see cref="BotInfo.NavPlanCost"/> and <see cref="BotInfo.NavQueryCost"/>),
     /// so plan when something changes rather than every tick if you're doing a lot of other thinking.
     /// </summary>
@@ -29,7 +32,7 @@ namespace Coachbots.Api
         /// <summary>
         /// The nearest spot you can drive to that cover hides from <paramref name="threat"/> (shots from there
         /// would hit cover). False if there's none within <paramref name="maxTravel"/> units of driving.
-        /// Cost: NavQueryCost.
+        /// The cover it found can be shot away later: ask again while you're hiding. Cost: NavQueryCost.
         /// </summary>
         bool FindCover(Vec2 threat, out Vec2 spot, float maxTravel = 900f);
 
@@ -50,7 +53,7 @@ namespace Coachbots.Api
         /// <summary>True if a robot fits at this point (not in cover, not against a wall). Cost: NavCheckCost.</summary>
         bool IsFree(Vec2 point);
 
-        /// <summary>True if nothing blocks a shot along the straight line between two points. Cost: NavCheckCost.</summary>
+        /// <summary>True if no standing cover blocks a shot along the straight line between two points. Cost: NavCheckCost.</summary>
         bool ClearShot(Vec2 from, Vec2 to);
     }
 
