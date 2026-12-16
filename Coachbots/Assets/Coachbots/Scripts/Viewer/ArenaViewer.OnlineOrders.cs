@@ -154,21 +154,21 @@ namespace Coachbots.Viewer
             return count + "ENTER SEND  ·  ESC CANCEL  ·  " + slow;
         }
 
-        /// <summary>Every order of the last match (the latest four), revealed on the room screen.</summary>
-        private void DrawOrderReveal(float cx, float top)
+        /// <summary>Every order of the last match (the latest few), revealed on the room screen.</summary>
+        private void DrawOrderReveal(float cx, float top, int maxLines = 4)
         {
             if (_lastMatchOrders.Count == 0) return;
             _canvas.Text("ORDERS GIVEN LAST MATCH", new Vector2(cx, top), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
             int shown = 0;
-            for (int i = _lastMatchOrders.Count - 1; i >= 0 && shown < 4; i--, shown++)
+            for (int i = _lastMatchOrders.Count - 1; i >= 0 && shown < maxLines; i--, shown++)
             {
                 OrderLogEntry e = _lastMatchOrders[i];
                 Color c = e.Robot >= 0 && e.Robot < NeonPalette.Teams.Length ? NeonPalette.Teams[e.Robot] : NeonPalette.Text;
                 string words = e.Words.Length > 60 ? e.Words.Substring(0, 60) + "..." : e.Words;
                 _canvas.Text($"{FormatTime(e.Time)}  {e.Player.ToUpperInvariant()}: \"{words.ToUpperInvariant()}\"  →  {e.Summary}", new Vector2(cx, top - 14f - shown * 13f), 8f, c, TextAlign.Center, 0.2f);
             }
-            if (_lastMatchOrders.Count > 4)
-                _canvas.Text($"AND {_lastMatchOrders.Count - 4} EARLIER", new Vector2(cx, top - 14f - 4 * 13f), 7f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            if (_lastMatchOrders.Count > maxLines)
+                _canvas.Text($"AND {_lastMatchOrders.Count - maxLines} EARLIER", new Vector2(cx, top - 14f - maxLines * 13f), 7f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
         }
     }
 }

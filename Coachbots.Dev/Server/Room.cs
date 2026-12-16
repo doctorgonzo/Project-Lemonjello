@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Coachbots.Api;
+using Coachbots.Coach;
 using Coachbots.Net;
 using Coachbots.Sim;
 using Microsoft.Extensions.Logging;
@@ -20,6 +21,11 @@ namespace Coachbots.Server
     /// Live orders (phase 4): each player orders only their own robot; the words go to the order translator and the answer
     /// back to that player only; order text is blanked in the frames everyone gets and revealed after the match. Opening
     /// the order line slows the match to x0.25 for everyone, up to 10 s per player per match (designer 2026-12-16).
+    /// Series and code coaching (phase 5): the host picks best of 1/3/5/7; between rounds a coaching break (150 s, or until
+    /// every seated, connected player is READY) lets each player send coaching notes for their seat's bot, rewritten on the
+    /// server; rewrites still running when the break ends get up to 60 s more. A finished rewrite saves a new version to the
+    /// player's library and fights from the next round. Seats are locked from series start to series end. After each round,
+    /// the code changes that fought in it are revealed to the room.
     /// </summary>
     public sealed class Room
     {
@@ -31,9 +37,31 @@ namespace Coachbots.Server
 
         private sealed class Seat
         {
-            public string UserId, Name = "", Bot = "";
+            public string UserId, Name = "", Bot = "", BotName = "";
             public bool Ready;
-            public void Clear() { UserId = null; Name = ""; Ready = false; }
+            // This seat's rewrite (series breaks). CoachJob changes whenever a rewrite starts or is cancelled, so a late
+            // answer for an old one is recognised and ignored.
+            public CoachPhase Coach;
+            public string CoachNote = "", CoachProgress = "", CoachError = "";
+            public BotEntry CoachNewBot;
+            public DateTime CoachStarted;
+            public float CoachSeconds;
+            public int CoachJob;
+            public CancellationTokenSource CoachCts;
+            /// <summary>A rewrite that finished during a round: it fights from the round after.</summary>
+            public string PendingBot, PendingBotName;
+
+            public void Clear()
+            {
+                UserId = null; Name = ""; Bot = ""; BotName = ""; Ready = false; PendingBot = null; PendingBotName = null;
+                ResetCoach();
+            }
+
+            public void ResetCoach()
+            {
+                if (Coach == CoachPhase.Rewriting) { CoachCts?.Cancel(); CoachJob++; }
+                Coach = CoachPhase.None; CoachNote = ""; CoachProgress = ""; CoachError = ""; CoachNewBot = null; CoachSeconds = 0f; CoachCts = null;
+            }
         }
 
         private readonly object _lock = new object();
@@ -44,12 +72,26 @@ namespace Coachbots.Server
         private readonly Random _rng = new Random();
         private RoomConfig _config;
         private string _hostUserId;
-        private byte _state; // 0 waiting, 1 playing
+        private byte _state; // 0 waiting, 1 playing, 2 series break (coaching)
         private Match _match;
         private MatchStartInfo _start;
         private int _lastWinner = -2;
         private string _lastReason = "", _lastWinnerName = "";
         private bool _closed;
+
+        // The series: rounds, wins, the break clock. _seriesId changes with each series (and when the room closes) so a
+        // stale break timer stops.
+        private int _seriesId;
+        private int _seriesBestOf = 1, _round;
+        private SeriesPhase _phase;
+        private int[] _wins = Array.Empty<int>();
+        private readonly List<int> _roundWinners = new List<int>();
+        private int _seriesWinner = -1;
+        private DateTime _phaseEnds;
+        private string[] _aiBots = new string[MaxSeats];
+        private string[] _roundBots, _prevRoundBots;
+        private Match _lastRoundMatch;
+        private string _lastArenaName = "";
 
         // Live orders and slow-mo for the running match. Match state is only touched on the match loop's thread:
         // requests from connections are queued as work for it.
@@ -98,10 +140,23 @@ namespace Coachbots.Server
             Id = Id, Config = _config.Clone(), State = _state, HostUserId = _hostUserId, Watchers = WatcherCount(),
             Seats = _seats.Take(_config.Robots).Select(s => new SeatInfo
             {
-                UserId = s.UserId, Name = s.Name, Bot = s.Bot, Ready = s.Ready, Connected = IsConnected(s.UserId),
+                UserId = s.UserId, Name = s.Name, Bot = s.Bot, BotName = s.BotName, Coach = s.Coach, Ready = s.Ready, Connected = IsConnected(s.UserId),
             }).ToArray(),
             LastWinner = _lastWinner, LastReason = _lastReason, LastWinnerName = _lastWinnerName,
+            Series = new SeriesInfo
+            {
+                BestOf = _phase == SeriesPhase.None ? _config.BestOf : _seriesBestOf, Round = _round, Phase = _phase,
+                SecondsLeft = _phase == SeriesPhase.Break || _phase == SeriesPhase.Late ? (float)Math.Max(0, (_phaseEnds - DateTime.UtcNow).TotalSeconds) : 0f,
+                Wins = _wins.ToArray(), RoundWinners = _roundWinners.ToArray(), Winner = _seriesWinner,
+            },
         };
+
+        /// <summary>True from series start to series end: seats and bots are locked.</summary>
+        private bool InSeries => _state != 0;
+
+        private string Locked() => _state == 2 || _seriesBestOf > 1 ? "seats are locked until the series ends" : "wait for this match to end";
+
+        private static string SampleName(string bot) => MatchSetup.SampleNames.FirstOrDefault(n => string.Equals(n, bot, StringComparison.OrdinalIgnoreCase)) ?? bot;
 
         private void Changed() => Broadcast(Codec.RoomState(State()));
 
@@ -126,6 +181,8 @@ namespace Coachbots.Server
                     SendStatus(c);
                     c.Send(Codec.SlowMoState(SlowMoNow()));
                 }
+                int mine = SeatOf(c.User?.Id);
+                if (_state == 2 && mine >= 0) c.Send(Codec.CoachStatus(CoachStatusOf(_seats[mine], c.User.Id)));
             }
         }
 
@@ -145,9 +202,9 @@ namespace Coachbots.Server
                     if (_slowHolders.Remove(uid)) SendSlowMoState();
                     if (_hostUserId == uid) PickNewHost();
                 }
-                close = _members.Count == 0 && _state == 0;
+                close = _members.Count == 0 && _state != 1; // a running match closes the room when it ends
                 if (!close) Changed();
-                if (close) _closed = true;
+                if (close) { _closed = true; _seriesId++; }
             }
             if (close) _lobby.Close(this);
         }
@@ -166,14 +223,14 @@ namespace Coachbots.Server
             lock (_lock)
             {
                 if (c.User == null) return "sign in to take a seat";
-                if (_state != 0) return "wait for this match to end";
+                if (_state != 0) return Locked();
                 if (seat < 0 || seat >= _config.Robots) return "no such seat";
                 if (_seats[seat].UserId == c.User.Id) return null;
                 if (_seats[seat].UserId != null) return "that seat is taken";
                 int old = SeatOf(c.User.Id);
-                string bot = old >= 0 ? _seats[old].Bot : "";
+                string bot = old >= 0 ? _seats[old].Bot : "", botName = old >= 0 ? _seats[old].BotName : "";
                 if (old >= 0) _seats[old].Clear();
-                _seats[seat].UserId = c.User.Id; _seats[seat].Name = c.User.Name; _seats[seat].Bot = bot; _seats[seat].Ready = false;
+                _seats[seat].UserId = c.User.Id; _seats[seat].Name = c.User.Name; _seats[seat].Bot = bot; _seats[seat].BotName = botName; _seats[seat].Ready = false;
                 Changed();
                 return null;
             }
@@ -183,7 +240,7 @@ namespace Coachbots.Server
         {
             lock (_lock)
             {
-                if (_state != 0) return "wait for this match to end";
+                if (_state != 0) return Locked();
                 int seat = SeatOf(c.User?.Id);
                 if (seat < 0) return "you're not in a seat";
                 _seats[seat].Clear();
@@ -196,11 +253,24 @@ namespace Coachbots.Server
         {
             lock (_lock)
             {
-                if (_state != 0) return "wait for this match to end";
+                if (_state != 0) return Locked();
                 int seat = SeatOf(c.User?.Id);
                 if (seat < 0) return "take a seat first";
-                if (!string.IsNullOrEmpty(bot) && MatchSetup.MakeSample(bot) == null) return $"unknown bot '{bot}'";
-                _seats[seat].Bot = bot ?? "";
+                bot ??= "";
+                string name;
+                if (OnlineCoaching.IsLibrary(bot))
+                {
+                    LibraryBot mine = _lobby.Library.Get(c.User.Id, bot);
+                    if (mine == null) return "that bot isn't in your library";
+                    bot = OnlineCoaching.LibraryPrefix + mine.Id; name = mine.Name;
+                }
+                else if (bot.Length > 0)
+                {
+                    if (MatchSetup.MakeSample(bot) == null) return $"unknown bot '{bot}'";
+                    name = SampleName(bot);
+                }
+                else name = "";
+                _seats[seat].Bot = bot; _seats[seat].BotName = name;
                 Changed();
                 return null;
             }
@@ -210,7 +280,7 @@ namespace Coachbots.Server
         {
             lock (_lock)
             {
-                if (_state != 0) return "wait for this match to end";
+                if (_state == 1) return "wait for this match to end";
                 int seat = SeatOf(c.User?.Id);
                 if (seat < 0) return "take a seat first";
                 _seats[seat].Ready = ready;
@@ -224,16 +294,17 @@ namespace Coachbots.Server
             lock (_lock)
             {
                 if (c.User == null || c.User.Id != _hostUserId) return "only the host can change the room";
-                if (_state != 0) return "wait for this match to end";
+                if (_state != 0) return Locked();
                 for (int i = config.Robots; i < MaxSeats; i++) _seats[i].Clear(); // people in removed seats become watchers
                 foreach (Seat s in _seats) s.Ready = false;                          // new rules: everyone confirms again
                 _config = config.Clone();
+                ClearSeries();
                 Changed();
                 return null;
             }
         }
 
-        /// <summary>Starts the match: host only, once every seated person is ready.</summary>
+        /// <summary>Starts the match (a series of BestOf rounds): host only, once every seated person is ready.</summary>
         public string Start(Connection c)
         {
             lock (_lock)
@@ -243,37 +314,76 @@ namespace Coachbots.Server
                 Seat[] used = _seats.Take(_config.Robots).ToArray();
                 if (!used.Any(s => s.UserId != null)) return "take a seat first";
                 if (used.Any(s => s.UserId != null && !s.Ready)) return "waiting for everyone to be ready";
+                foreach (Seat s in used)
+                    if (OnlineCoaching.IsLibrary(s.Bot) && _lobby.Library.Get(s.UserId, s.Bot) == null) { s.Bot = ""; s.BotName = ""; }
 
-                var bots = new string[used.Length];
-                var names = new string[used.Length];
-                var owners = new string[used.Length];
+                // A new series. AI seats keep one sample bot through it; with more than one round, a player who chose
+                // "random" gets one sample for the whole series too (it's the bot they coach).
+                ClearSeries();
+                _seriesId++;
+                _seriesBestOf = _config.BestOf;
+                _round = 1;
+                _wins = new int[_config.Teams ? 2 : _config.Robots];
                 for (int i = 0; i < used.Length; i++)
                 {
-                    bool human = used[i].UserId != null;
-                    bots[i] = human && used[i].Bot.Length > 0 ? used[i].Bot : MatchSetup.RandomSample(_rng);
-                    names[i] = human ? used[i].Name : bots[i];
-                    owners[i] = used[i].UserId;
+                    _aiBots[i] = MatchSetup.RandomSample(_rng);
+                    if (_seriesBestOf > 1 && used[i].UserId != null && used[i].Bot.Length == 0) { used[i].Bot = _aiBots[i]; used[i].BotName = _aiBots[i]; }
                 }
-                MatchSettings settings = MatchSetup.FromRoom(_config, bots, _rng);
-                _match = MatchSetup.Build(settings, names);
-                _start = new MatchStartInfo
-                {
-                    RoomId = Id, Settings = settings, Names = names, Owners = owners,
-                    Chassis = _match.Robots.Select(r => r.Chassis).ToArray(), Teams = _match.Robots.Select(r => r.Team).ToArray(),
-                };
-                _state = 1;
-                _slowLeft.Clear();
-                _slowHolders.Clear();
-                Array.Clear(_orderBusy, 0, _orderBusy.Length);
-                _orderLog.Clear();
-                while (_loopWork.TryDequeue(out _)) { }
-                foreach (string uid in owners) if (uid != null) _slowLeft[uid] = SlowMoBudget;
-                Changed();
-                Broadcast(Codec.MatchStart(_start));
-                Broadcast(Codec.FrameMessage(Frame.Capture(_match, 0)));
-                foreach (Connection m in _members) SendStatus(m);
-                _log.LogInformation("Room {Id} started: {Bots}, arena {Arena}, seed {Seed}", Id, string.Join(", ", bots), settings.Arena, settings.Seed);
+                string error = StartRound();
+                if (error != null) { ClearSeries(); return error; }
             }
+            return null;
+        }
+
+        /// <summary>Back to no series (a new one starting, or the rules changed after one ended).</summary>
+        private void ClearSeries()
+        {
+            _phase = SeriesPhase.None; _round = 0; _seriesBestOf = _config.BestOf; _wins = Array.Empty<int>(); _roundWinners.Clear(); _seriesWinner = -1;
+            _roundBots = null; _prevRoundBots = null; _lastRoundMatch = null;
+        }
+
+        /// <summary>Under the lock: builds this round's match from the seats and starts it running.</summary>
+        private string StartRound()
+        {
+            Seat[] used = _seats.Take(_config.Robots).ToArray();
+            var bots = new string[used.Length];
+            var names = new string[used.Length];
+            var owners = new string[used.Length];
+            for (int i = 0; i < used.Length; i++)
+            {
+                bool human = used[i].UserId != null;
+                bots[i] = human && used[i].Bot.Length > 0 ? used[i].Bot : human ? MatchSetup.RandomSample(_rng) : _aiBots[i];
+                names[i] = human ? used[i].Name : bots[i];
+                owners[i] = used[i].UserId;
+                if (used[i].Coach != CoachPhase.Rewriting) used[i].ResetCoach();
+            }
+            MatchSettings settings = MatchSetup.FromRoom(_config, bots, _rng);
+            try { _match = MatchSetup.Build(settings, names, _lobby.Library.CreateBot); }
+            catch (Exception e)
+            {
+                _log.LogError(e, "Room {Id} couldn't build its match", Id);
+                return "a bot couldn't be loaded";
+            }
+            _start = new MatchStartInfo
+            {
+                RoomId = Id, Settings = settings, Names = names, Owners = owners,
+                Chassis = _match.Robots.Select(r => r.Chassis).ToArray(), Teams = _match.Robots.Select(r => r.Team).ToArray(),
+            };
+            _roundBots = bots;
+            _state = 1;
+            _phase = SeriesPhase.Playing;
+            _slowLeft.Clear();
+            _slowHolders.Clear();
+            Array.Clear(_orderBusy, 0, _orderBusy.Length);
+            _orderLog.Clear();
+            while (_loopWork.TryDequeue(out _)) { }
+            foreach (string uid in owners) if (uid != null) _slowLeft[uid] = SlowMoBudget;
+            Changed();
+            Broadcast(Codec.MatchStart(_start));
+            Broadcast(Codec.FrameMessage(Frame.Capture(_match, 0)));
+            foreach (Connection m in _members) SendStatus(m);
+            _log.LogInformation("Room {Id} started round {Round}/{BestOf}: {Bots}, arena {Arena}, seed {Seed}", Id, _round, _seriesBestOf,
+                string.Join(", ", bots), settings.Arena, settings.Seed);
             _ = Task.Run(RunLoop);
             return null;
         }
@@ -336,19 +446,92 @@ namespace Coachbots.Server
                 _lastWinner = r?.Winner ?? -1;
                 _lastReason = error ?? r?.Reason ?? "";
                 _lastWinnerName = r == null || r.Winner < 0 ? "" : m.Teams ? (r.Winner == 0 ? "CYAN TEAM" : "MAGENTA TEAM") : _start.Names[r.Winner];
-                _state = 0;
-                // Back to waiting: everyone confirms again, and seats of people who left open up.
+                _lastRoundMatch = m;
+                _lastArenaName = ArenaLayouts.All[_start.Settings.Arena].Name;
+
+                // The series: count the round, reveal the code changes that fought in it.
+                int side = r?.Winner ?? -1;
+                _roundWinners.Add(side);
+                if (side >= 0 && side < _wins.Length) _wins[side]++;
+                RoundRevealInfo reveal = Reveal();
+                if (reveal.Entries.Count > 0) Broadcast(Codec.RoundReveal(reveal));
+                _prevRoundBots = _roundBots;
                 foreach (Seat s in _seats)
                 {
                     s.Ready = false;
-                    if (s.UserId != null && !IsConnected(s.UserId)) s.Clear();
+                    if (s.PendingBot != null) { s.Bot = s.PendingBot; s.BotName = s.PendingBotName ?? ""; s.PendingBot = null; s.PendingBotName = null; }
                 }
-                if (_hostUserId == null || !IsConnected(_hostUserId)) PickNewHost();
+                int majority = _seriesBestOf / 2 + 1;
+                bool over = error != null || _wins.Any(w => w >= majority) || _round >= _seriesBestOf;
                 _match = null; _start = null;
                 close = _members.Count == 0;
-                if (close) _closed = true; else Changed();
+                if (over || close)
+                {
+                    int best = _wins.Length == 0 ? 0 : _wins.Max();
+                    _seriesWinner = _wins.Length > 0 && _wins.Count(w => w == best) == 1 && best > 0 ? Array.IndexOf(_wins, best) : -1;
+                    _phase = SeriesPhase.Over;
+                    _state = 0;
+                    // Back to waiting: everyone confirms again, and seats of people who left open up.
+                    foreach (Seat s in _seats)
+                        if (s.UserId != null && !IsConnected(s.UserId)) s.Clear();
+                    if (_hostUserId == null || !IsConnected(_hostUserId)) PickNewHost();
+                }
+                else
+                {
+                    // The coaching break before the next round.
+                    _state = 2;
+                    _phase = SeriesPhase.Break;
+                    _round++;
+                    _phaseEnds = DateTime.UtcNow.AddSeconds(_lobby.BreakSeconds);
+                    foreach (Seat s in _seats.Take(_config.Robots))
+                        if (s.UserId != null) SendTo(s.UserId, Codec.CoachStatus(CoachStatusOf(s, s.UserId)));
+                    int series = _seriesId;
+                    _ = Task.Run(() => BreakLoop(series));
+                }
+                if (close) { _closed = true; _seriesId++; } else Changed();
             }
             if (close) _lobby.Close(this);
+        }
+
+        /// <summary>The break clock: ends the break on time or once everyone is ready, waits for late rewrites, starts the next round.</summary>
+        private async Task BreakLoop(int series)
+        {
+            while (true)
+            {
+                await Task.Delay(100);
+                lock (_lock)
+                {
+                    if (_closed || series != _seriesId || _state != 2) return;
+                    DateTime now = DateTime.UtcNow;
+                    bool rewriting = _seats.Take(_config.Robots).Any(s => s.Coach == CoachPhase.Rewriting);
+                    bool startNow = false;
+                    if (_phase == SeriesPhase.Break)
+                    {
+                        Seat[] people = _seats.Take(_config.Robots).Where(s => s.UserId != null && IsConnected(s.UserId)).ToArray();
+                        if (now >= _phaseEnds || people.All(s => s.Ready))
+                        {
+                            if (rewriting)
+                            {
+                                _phase = SeriesPhase.Late;
+                                _phaseEnds = now.AddSeconds(_lobby.LateSeconds);
+                                Changed();
+                            }
+                            else startNow = true;
+                        }
+                    }
+                    else if (_phase == SeriesPhase.Late) startNow = !rewriting || now >= _phaseEnds;
+                    if (!startNow) continue;
+                    string error = StartRound();
+                    if (error != null)
+                    {
+                        Broadcast(Codec.Error(error));
+                        _phase = SeriesPhase.Over; _state = 0;
+                        foreach (Seat s in _seats) { s.Ready = false; if (s.UserId != null && !IsConnected(s.UserId)) s.Clear(); }
+                        Changed();
+                    }
+                    return;
+                }
+            }
         }
 
         private void Broadcast(byte[] msg)
@@ -530,6 +713,204 @@ namespace Coachbots.Server
                 Ok = true, Robot = robot, Words = words, Reply = o.Reply ?? "", Summary = summary, Cooldown = now.Config.OrderCooldownSeconds,
                 Milliseconds = o.Milliseconds,
             });
+        }
+
+        // ------------------------------------------------------------------ code coaching (series breaks)
+
+        private CoachStatusInfo CoachStatusOf(Seat s, string uid) => new CoachStatusInfo
+        {
+            Phase = s.Coach, Note = s.CoachNote, Progress = s.CoachProgress, Error = s.CoachError, NewBot = s.CoachNewBot,
+            RewritesLeft = _lobby.Rewrites.Left(uid), RewritesPerHour = _lobby.Rewrites.PerHour,
+            Seconds = s.Coach == CoachPhase.Rewriting ? (float)(DateTime.UtcNow - s.CoachStarted).TotalSeconds : s.CoachSeconds,
+        };
+
+        /// <summary>Display name of a bot as it travels in seats and settings.</summary>
+        private string BotDisplayName(string bot) =>
+            OnlineCoaching.IsLibrary(bot) ? _lobby.Library.Find(bot)?.Name ?? bot : SampleName(bot ?? "");
+
+        private string CodeOf(string bot)
+        {
+            if (OnlineCoaching.IsLibrary(bot)) { LibraryBot b = _lobby.Library.Find(bot); return b == null ? "" : _lobby.Library.Code(b); }
+            try { return BotSources.Sample(SampleName(bot)); } catch (Exception) { return ""; }
+        }
+
+        /// <summary>For each robot whose bot changed since the previous round: who coached it, what they said, and both codes.</summary>
+        private RoundRevealInfo Reveal()
+        {
+            var v = new RoundRevealInfo { Round = _round };
+            if (_prevRoundBots == null || _roundBots == null || _start == null) return v;
+            for (int i = 0; i < _roundBots.Length && i < _prevRoundBots.Length; i++)
+            {
+                string was = _prevRoundBots[i], now = _roundBots[i];
+                if (was == now) continue;
+                // The versions between the two (several rewrites can land in one break), oldest first.
+                var chain = new List<LibraryBot>();
+                LibraryBot cur = OnlineCoaching.IsLibrary(now) ? _lobby.Library.Find(now) : null;
+                while (cur != null && chain.Count < 20 && OnlineCoaching.LibraryPrefix + cur.Id != was)
+                {
+                    chain.Insert(0, cur);
+                    if (cur.ParentId.Length == 0) break;
+                    cur = _lobby.Library.Find(cur.ParentId);
+                }
+                v.Entries.Add(new RevealEntry
+                {
+                    Robot = i, Player = _start.Names[i],
+                    Note = string.Join("\n", chain.Select(b => b.Note).Where(n => n.Length > 0)),
+                    Changes = string.Join("\n", chain.Select(b => b.Changes).Where(n => n.Length > 0)),
+                    OldName = BotDisplayName(was), NewName = BotDisplayName(now), OldCode = CodeOf(was), NewCode = CodeOf(now),
+                });
+            }
+            return v;
+        }
+
+        /// <summary>
+        /// A coaching note for the player's seat's bot, during a series break. One rewrite at a time per seat; each one sent
+        /// counts against the player's hourly limit (refusals here don't). Progress and the result go to the player only.
+        /// </summary>
+        public string CoachNote(Connection c, string note)
+        {
+            note = (note ?? "").Trim();
+            string uid;
+            int seat, job;
+            CoachRequest req;
+            LibraryBot parent;
+            string parentSample, baseName;
+            CancellationTokenSource cts;
+            lock (_lock)
+            {
+                uid = c.User?.Id;
+                if (uid == null) return "sign in to coach";
+                seat = SeatOf(uid);
+                if (seat < 0) return "only seated players can coach";
+                if (_state != 2 || _phase != SeriesPhase.Break) return "coaching happens in the break between rounds";
+                if (note.Length == 0) return "write a note first";
+                if (note.Length > OnlineCoaching.MaxNoteChars) return $"notes are {OnlineCoaching.MaxNoteChars} characters at most";
+                Seat s = _seats[seat];
+                if (s.Coach == CoachPhase.Rewriting) return "your last rewrite is still running";
+                string bot = s.Bot;
+                parent = OnlineCoaching.IsLibrary(bot) ? _lobby.Library.Get(uid, bot) : null;
+                if (OnlineCoaching.IsLibrary(bot) && parent == null) return "that bot isn't in your library";
+                parentSample = parent == null ? SampleName(bot) : "";
+                if (parent == null && MatchSetup.MakeSample(parentSample) == null) return "this seat has no bot to coach";
+                string code = parent != null ? _lobby.Library.Code(parent) : BotSources.Sample(parentSample);
+                baseName = parent != null ? parent.BaseName : parentSample;
+                if (!_lobby.Rewrites.TryTake(uid, out _, out int minutes)) return $"out of rewrites this hour, back in {minutes} min";
+
+                req = new CoachRequest
+                {
+                    BotName = parent != null ? parent.Name : parentSample, Code = code, CoachNote = note,
+                    PreviousNotes = parent != null ? parent.Notes.ToList() : new List<string>(),
+                    MatchSummary = _lastRoundMatch != null && seat < _lastRoundMatch.Robots.Count ? MatchSummary.Build(_lastRoundMatch, seat, _lastArenaName) : "",
+                    Model = OnlineCoaching.Model, Effort = OnlineCoaching.Effort,
+                };
+                cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+                s.CoachJob++;
+                job = s.CoachJob;
+                s.Coach = CoachPhase.Rewriting; s.CoachNote = note; s.CoachProgress = "Starting"; s.CoachError = ""; s.CoachNewBot = null;
+                s.CoachStarted = DateTime.UtcNow; s.CoachSeconds = 0f; s.CoachCts = cts;
+                SendTo(uid, Codec.CoachStatus(CoachStatusOf(s, uid)));
+                Changed();
+                _log.LogInformation("Room {Id}: {User} coaches {Bot}", Id, NameOf(uid), req.BotName);
+            }
+            _ = Task.Run(() => RunRewrite(uid, seat, job, req, parent, parentSample, baseName, cts));
+            return null;
+        }
+
+        private async Task RunRewrite(string uid, int seat, int job, CoachRequest req, LibraryBot parent, string parentSample, string baseName, CancellationTokenSource cts)
+        {
+            var clock = Stopwatch.StartNew();
+            CoachResult res;
+            try
+            {
+                res = await _lobby.Coach.Rewrite(req, p =>
+                {
+                    lock (_lock)
+                    {
+                        Seat s = _seats[seat];
+                        if (s.CoachJob != job || s.UserId != uid || s.Coach != CoachPhase.Rewriting) return;
+                        s.CoachProgress = p ?? "";
+                        SendTo(uid, Codec.CoachStatus(CoachStatusOf(s, uid)));
+                    }
+                }, cts.Token);
+            }
+            catch (Exception e)
+            {
+                _log.LogWarning(e, "Rewrite failed in room {Id}", Id);
+                res = new CoachResult { Error = "the rewrite failed on the server" };
+            }
+
+            LibraryBot saved = null;
+            string error = null;
+            if (res.Success && !cts.IsCancellationRequested)
+            {
+                try
+                {
+                    int version = _lobby.Library.MaxVersion(uid, baseName) + 1;
+                    var notes = parent != null ? parent.Notes.ToList() : new List<string>();
+                    notes.Add(req.CoachNote);
+                    saved = _lobby.Library.Add(new LibraryBot
+                    {
+                        OwnerId = uid, Name = $"{baseName.ToUpperInvariant()} V{version}", BaseName = baseName, Version = version,
+                        Changes = res.Changes ?? "", Chassis = BotLibrary.ChassisOf(res.Code), ParentId = parent?.Id ?? "", ParentSample = parentSample ?? "",
+                        Note = req.CoachNote, Notes = notes, BotTypeName = res.BotTypeName,
+                    }, res.Code, res.Assembly);
+                }
+                catch (Exception e)
+                {
+                    _log.LogError(e, "Couldn't save a rewrite in room {Id}", Id);
+                    error = "the new version couldn't be saved";
+                }
+            }
+            else
+            {
+                error = string.IsNullOrEmpty(res.Error) ? "the rewrite failed" : res.Error;
+                if (res.CompileErrors != null && res.CompileErrors.Count > 0) error += "\n" + string.Join("\n", res.CompileErrors.Take(10));
+            }
+
+            lock (_lock)
+            {
+                Seat s = _seats[seat];
+                if (s.CoachJob == job && s.UserId == uid && s.Coach == CoachPhase.Rewriting)
+                {
+                    s.CoachCts = null;
+                    s.CoachSeconds = (float)clock.Elapsed.TotalSeconds;
+                    s.CoachProgress = "";
+                    if (saved != null)
+                    {
+                        s.Coach = CoachPhase.Ready;
+                        s.CoachNewBot = saved.Entry();
+                        // It fights from the next round to start: now, if none is running; else from the round after this one.
+                        if (_state == 1) { s.PendingBot = saved.Entry().PickId; s.PendingBotName = saved.Name; }
+                        else { s.Bot = saved.Entry().PickId; s.BotName = saved.Name; s.PendingBot = null; s.PendingBotName = null; }
+                    }
+                    else { s.Coach = CoachPhase.Failed; s.CoachError = error; }
+                    SendTo(uid, Codec.CoachStatus(CoachStatusOf(s, uid)));
+                    Changed();
+                }
+                if (saved != null) SendTo(uid, Codec.BotList(_lobby.Library.List(uid)));
+            }
+            cts.Dispose();
+        }
+
+        /// <summary>Stops the player's running rewrite. It still counts against their hourly limit.</summary>
+        public string CancelCoach(Connection c)
+        {
+            lock (_lock)
+            {
+                string uid = c.User?.Id;
+                int seat = SeatOf(uid);
+                if (seat < 0) return "only seated players can coach";
+                Seat s = _seats[seat];
+                if (s.Coach != CoachPhase.Rewriting) return null;
+                try { s.CoachCts?.Cancel(); } catch (ObjectDisposedException) { }
+                s.CoachJob++;
+                s.CoachCts = null;
+                s.CoachSeconds = (float)(DateTime.UtcNow - s.CoachStarted).TotalSeconds;
+                s.Coach = CoachPhase.Failed; s.CoachProgress = ""; s.CoachError = "Cancelled.";
+                SendTo(uid, Codec.CoachStatus(CoachStatusOf(s, uid)));
+                Changed();
+                return null;
+            }
         }
 
         public bool Closed { get { lock (_lock) return _closed; } }

@@ -17,7 +17,8 @@ namespace Coachbots.Net
         public int Arena = -1;
         /// <summary>0 means pick a random seed (resolved by the server).</summary>
         public int Seed;
-        /// <summary>One sample bot name per robot, 2 to 4 of them. Saved/coached bots arrive in a later phase.</summary>
+        /// <summary>One bot per robot, 2 to 4 of them: a sample name, or <see cref="OnlineCoaching.LibraryPrefix"/> + a library id
+        /// (a player's coached bot; only the server and the checks can build those, mirrors never need the code).</summary>
         public string[] Bots = { "Skirmisher", "Dart" };
         public bool Teams;
         public int Drones;
@@ -62,7 +63,7 @@ namespace Coachbots.Net
         {
             if (s == null) return "no settings";
             if (s.Bots == null || s.Bots.Length < 2 || s.Bots.Length > 4) return "a match needs 2 to 4 robots";
-            foreach (string b in s.Bots) if (MakeSample(b) == null) return $"unknown bot '{b}'";
+            foreach (string b in s.Bots) if (!IsKnownBot(b)) return $"unknown bot '{b}'";
             if (s.Teams && s.Bots.Length != 4) return "2v2 needs 4 robots";
             if (s.Drones < 0 || s.Drones > MaxDrones) return $"drones must be 0-{MaxDrones}";
             if (s.Arena < -1 || s.Arena >= ArenaLayouts.All.Count) return "unknown arena";
@@ -83,7 +84,15 @@ namespace Coachbots.Net
             if (!(c.Speed >= 1f && c.Speed <= MaxSpeed) || (!allowFastSpeed && c.Speed != 1f)) return "bad speed";
             if (!(c.RadarMoving > 0.1f && c.RadarMoving < 5f) || !(c.RadarStill > 0.1f && c.RadarStill < 5f)) return "bad radar range";
             if (c.Name != null && c.Name.Length > 40) return "room name too long";
+            if (Array.IndexOf(OnlineCoaching.BestOfChoices, c.BestOf) < 0) return "best of 1, 3, 5 or 7";
             return null;
+        }
+
+        /// <summary>A sample name, or a library id ("lib:" + id; who owns it is the server's check).</summary>
+        public static bool IsKnownBot(string bot)
+        {
+            if (OnlineCoaching.IsLibrary(bot)) return bot.Length > OnlineCoaching.LibraryPrefix.Length && bot.Length <= 64;
+            return MakeSample(bot) != null;
         }
 
         /// <summary>Match settings for one match in a room: the room's rules plus the bots in its seats.</summary>
@@ -117,13 +126,22 @@ namespace Coachbots.Net
             return cfg;
         }
 
-        /// <summary>Builds the match for resolved settings (arena and seed already picked).</summary>
-        public static Match Build(MatchSettings s, IReadOnlyList<string> names = null)
+        /// <summary>
+        /// Builds the match for resolved settings (arena and seed already picked). Library bots ("lib:" ids) need
+        /// <paramref name="resolve"/>, which makes a fresh bot for such an id (null or throwing: the build fails).
+        /// </summary>
+        public static Match Build(MatchSettings s, IReadOnlyList<string> names = null, Func<string, IBot> resolve = null)
         {
             if (s.Arena < 0 || s.Seed == 0) throw new ArgumentException("Resolve the settings first.");
             var bots = new IBot[s.Bots.Length];
             var n = new string[s.Bots.Length];
-            for (int i = 0; i < bots.Length; i++) { bots[i] = MakeSample(s.Bots[i]); n[i] = names != null && i < names.Count ? names[i] : s.Bots[i]; }
+            for (int i = 0; i < bots.Length; i++)
+            {
+                string b = s.Bots[i];
+                bots[i] = OnlineCoaching.IsLibrary(b) ? resolve?.Invoke(b) : MakeSample(b);
+                if (bots[i] == null) throw new ArgumentException($"Can't build bot '{b}'.");
+                n[i] = names != null && i < names.Count ? names[i] : b;
+            }
             return new Match(Config(s), s.Seed, bots, n);
         }
     }

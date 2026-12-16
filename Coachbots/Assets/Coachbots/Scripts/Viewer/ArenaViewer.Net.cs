@@ -234,6 +234,11 @@ namespace Coachbots.Viewer
                     case MsgType.MatchEnd:
                         _mirror?.PushEnd(Codec.ReadMatchEnd(Codec.Body(msg)));
                         break;
+                    case MsgType.BotList: OnBotList(Codec.ReadBotList(Codec.Body(msg))); break;
+                    case MsgType.UploadReply: OnUploadReply(Codec.ReadUploadReply(Codec.Body(msg))); break;
+                    case MsgType.CoachStatus: OnCoachStatus(Codec.ReadCoachStatus(Codec.Body(msg))); break;
+                    case MsgType.RoundReveal: OnRoundReveal(Codec.ReadRoundReveal(Codec.Body(msg))); break;
+                    case MsgType.BotCode: OnBotCode(Codec.ReadBotCode(Codec.Body(msg))); break;
                     case MsgType.Error:
                         ShowNetNote(Codec.ReadString(Codec.Body(msg)) ?? "");
                         break;
@@ -249,6 +254,7 @@ namespace Coachbots.Viewer
             _titleOverSince = -1f;
             _roomMatchOverSince = -1f;
             _roomScreenOverMatch = false;
+            if (_screen == NetScreen.Room) _diffOpen = false; // a code-changes view left open closes when the next round starts
             ResetMatchVisuals();
             if (_screen == NetScreen.Title)
             {
@@ -271,6 +277,7 @@ namespace Coachbots.Viewer
                     return;
                 }
                 _net.Send(Codec.ListRooms());
+                _net.Send(Codec.ListBots());
             }
         }
 
@@ -303,7 +310,7 @@ namespace Coachbots.Viewer
         private void DrawOnlineStatus(float w)
         {
             if (!Online) return;
-            string s = $"ROOM {_mirror.Start.RoomId}  ·  ON THE SERVER";
+            string s = $"ROOM {_mirror.Start.RoomId}  ·  ON THE SERVER{OnlineSeriesTag}";
             if (_net == null || _net.Closed) s = (_net?.Failure ?? "disconnected").ToUpperInvariant() + "  ·  ESC BACK";
             _canvas.Text(s, new Vector2(12f, _cfg.ArenaHeight + TopStripHeight - 14f), 8f, _net == null || _net.Closed ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Left, 0.1f);
         }
@@ -330,6 +337,7 @@ namespace Coachbots.Viewer
                 case NetScreen.Lobby: DrawGrid(); DrawLobby(); break;
                 case NetScreen.Room:
                     if (Online && !_roomScreenOverMatch) { DrawMatchScene(); DrawHud(); DrawOrders(); }
+                    else if (_diffOpen) DrawDiff();
                     else { DrawGrid(); DrawRoom(); }
                     break;
             }

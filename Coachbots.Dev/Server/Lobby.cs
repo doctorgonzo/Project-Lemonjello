@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using Coachbots.Coach;
 using Coachbots.Net;
 using Microsoft.Extensions.Logging;
 
@@ -23,9 +24,83 @@ namespace Coachbots.Server
         /// <summary>Live orders per player per hour, across all rooms.</summary>
         public OrderLimiter Limiter { get; }
 
-        public Lobby(ILogger log, bool testMode, IOrderService orders, OrderLimiter limiter)
+        /// <summary>Rewrites bots from coaching notes between series rounds (Claude, or a fake for tests).</summary>
+        public ICoachService Coach { get; }
+        /// <summary>Players' online bot libraries.</summary>
+        public BotLibrary Library { get; }
+        /// <summary>Rewrites per player per hour, across all rooms (designer 2026-12-16: about 20).</summary>
+        public OrderLimiter Rewrites { get; }
+        /// <summary>Uploads per player per hour (my call: 30, to keep the compiler from being flooded).</summary>
+        public OrderLimiter Uploads { get; } = new OrderLimiter(30);
+        /// <summary>The coaching break between series rounds, and the extra wait for rewrites still running (seconds).</summary>
+        public float BreakSeconds { get; }
+        public float LateSeconds { get; }
+
+        public Lobby(ILogger log, bool testMode, IOrderService orders, OrderLimiter limiter, ICoachService coach, BotLibrary library,
+            OrderLimiter rewrites, float breakSeconds, float lateSeconds)
         {
             _log = log; TestMode = testMode; Orders = orders; Limiter = limiter;
+            Coach = coach; Library = library; Rewrites = rewrites; BreakSeconds = breakSeconds; LateSeconds = lateSeconds;
+        }
+
+        // ------------------------------------------------------------------ the online bot library
+
+        /// <summary>
+        /// Checks and stores a bot coached in single-player. Identical code already in the player's library comes back as
+        /// that entry. The code is compiled again here (sandbox rules apply); failures carry the compiler's messages.
+        /// Uploads don't count against the rewrite limit.
+        /// </summary>
+        public UploadReplyInfo Upload(User user, UploadBotInfo info)
+        {
+            var reply = new UploadReplyInfo { LocalId = info.LocalId ?? "" };
+            if (user == null) { reply.Error = "sign in to upload bots"; return reply; }
+            string code = info.Code ?? "";
+            if (code.Trim().Length == 0) { reply.Error = "the bot has no code"; return reply; }
+            if (code.Length > OnlineCoaching.MaxCodeChars) { reply.Error = $"the code is too long ({code.Length} characters, limit {OnlineCoaching.MaxCodeChars})"; return reply; }
+            LibraryBot same = Library.FindByCode(user.Id, code);
+            if (same != null) { reply.Ok = true; reply.Bot = same.Entry(); return reply; }
+            if (!Uploads.TryTake(user.Id, out _, out int minutes)) { reply.Error = $"too many uploads this hour, try again in {minutes} min"; return reply; }
+            CompileResult cr = BotCompiler.Compile(code);
+            if (!cr.Success) { reply.Error = string.Join("\n", cr.Errors); return reply; }
+
+            string baseName = Clean(info.BaseName, 40);
+            string sample = MatchSetup.SampleNames.FirstOrDefault(n => string.Equals(n, baseName, StringComparison.OrdinalIgnoreCase));
+            if (sample != null) baseName = sample;
+            if (baseName.Length == 0) baseName = "Custom";
+            string name = Clean(info.Name, 40).ToUpperInvariant();
+            System.Text.RegularExpressions.Match v = System.Text.RegularExpressions.Regex.Match(name, @"\bV(\d{1,4})$");
+            int version = v.Success ? int.Parse(v.Groups[1].Value) : 1;
+            if (name.Length == 0) name = baseName.ToUpperInvariant();
+            var bot = new LibraryBot
+            {
+                OwnerId = user.Id, Name = name, BaseName = baseName, Version = version, Changes = Clean(info.Changes, 8000),
+                Chassis = BotLibrary.ChassisOf(code), LocalId = Clean(info.LocalId, 128), BotTypeName = cr.BotTypeName,
+                Notes = (info.Notes ?? Array.Empty<string>()).Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => Clean(n, OnlineCoaching.MaxNoteChars * 2)).ToList(),
+            };
+            reply.Bot = Library.Add(bot, code, cr.Assembly).Entry();
+            reply.Ok = true;
+            return reply;
+        }
+
+        private static string Clean(string s, int max)
+        {
+            s = (s ?? "").Trim();
+            return s.Length > max ? s.Substring(0, max) : s;
+        }
+
+        /// <summary>A bot's code with its parent's, for a diff: the player's own bots only.</summary>
+        public BotCodeInfo BotCode(User user, string id)
+        {
+            var info = new BotCodeInfo { Id = BotLibrary.BareId(id) };
+            if (user == null) { info.Error = "sign in to see your bots"; return info; }
+            LibraryBot b = Library.Get(user.Id, id);
+            if (b == null) { info.Error = "that bot isn't in your library"; return info; }
+            info.Name = b.Name;
+            info.Code = Library.Code(b);
+            LibraryBot parent = b.ParentId.Length > 0 ? Library.Get(user.Id, b.ParentId) : null;
+            if (parent != null) { info.ParentName = parent.Name; info.ParentCode = Library.Code(parent); }
+            else if (b.ParentSample.Length > 0) { info.ParentName = b.ParentSample; info.ParentCode = BotSources.Sample(b.ParentSample); }
+            return info;
         }
 
         public int RoomCount => _rooms.Count;

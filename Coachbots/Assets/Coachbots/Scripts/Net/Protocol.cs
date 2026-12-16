@@ -27,6 +27,11 @@ namespace Coachbots.Net
         UpdateConfig = 11,// RoomConfig (host only, room waiting; resets everyone's ready)
         Order = 12,       // string: a live order for your own robot (typed or spoken), mid-match
         SlowMo = 13,      // bool: the order line opened (slows the match for everyone, from your budget) or closed
+        ListBots = 14,    // ask for your online bot library (signed in) -> BotList
+        UploadBot = 15,   // UploadBotInfo: a bot coached in single-player, checked and compiled by the server -> UploadReply
+        CoachNote = 16,   // string: a coaching note for your seat's bot, during a series break -> CoachStatus
+        CancelCoach = 17, // stop your running rewrite
+        GetBotCode = 18,  // string bot id (yours, or one revealed to the room) -> BotCode
 
         // server -> client
         Welcome = 101,    // int clientId, int protocol, bool signedIn, string userId, string name
@@ -40,6 +45,154 @@ namespace Coachbots.Net
         PlayerStatus = 109,// PlayerStatusInfo, to one player: slow-mo budget and orders left
         SlowMoState = 110,// SlowMoInfo, to everyone in the room when slow-mo starts or stops
         MatchOrders = 111,// OrderLogEntry[], to everyone after the match: every order, revealed
+        BotList = 112,    // BotEntry[]: your online library, newest first (after ListBots, uploads and rewrites)
+        UploadReply = 113,// UploadReplyInfo
+        CoachStatus = 114,// CoachStatusInfo, to the coaching player only, on every change of their rewrite
+        RoundReveal = 115,// RoundRevealInfo, to everyone after each series round: the code changes that fought in it
+        BotCode = 116,    // BotCodeInfo
+    }
+
+    /// <summary>
+    /// Online code coaching (multiplayer phase 5; designer 2026-12-16): rewrites use Claude Sonnet 5.5 for speed; a
+    /// 150 s break between series rounds (everyone READY ends it early), then up to 60 s more for rewrites still running;
+    /// each round's code changes are revealed to the room after that round; about 20 rewrites per player per hour, the
+    /// count always shown.
+    /// </summary>
+    public static class OnlineCoaching
+    {
+        public const string Model = "claude-sonnet-5-5";
+        public const string Effort = "medium";
+        public static float BreakSeconds => 150f;
+        public static float LateWaitSeconds => 60f;
+        public const int RewritesPerHour = 20;
+        public const int MaxNoteChars = 600;
+        public const int MaxCodeChars = 120_000;
+        /// <summary>Library bots travel in seat and match settings as this prefix plus their id; samples by bare name.</summary>
+        public const string LibraryPrefix = "lib:";
+        public static bool IsLibrary(string bot) => bot != null && bot.StartsWith(LibraryPrefix, StringComparison.Ordinal);
+        public static readonly int[] BestOfChoices = { 1, 3, 5, 7 };
+    }
+
+    /// <summary>Where a seated player's rewrite stands, as everyone in the room sees it.</summary>
+    public enum CoachPhase : byte { None = 0, Rewriting = 1, Ready = 2, Failed = 3 }
+
+    /// <summary>Where a room's series stands.</summary>
+    public enum SeriesPhase : byte
+    {
+        /// <summary>No series running (the room is waiting for its host to start).</summary>
+        None = 0,
+        Playing = 1,
+        /// <summary>The coaching break between rounds.</summary>
+        Break = 2,
+        /// <summary>The break is over; waiting (up to 60 s) for rewrites still running.</summary>
+        Late = 3,
+        /// <summary>The series just ended; the room shows the final result until something changes.</summary>
+        Over = 4,
+    }
+
+    /// <summary>A room's series: rounds, wins and the break clock.</summary>
+    public sealed class SeriesInfo
+    {
+        public int BestOf = 1;
+        /// <summary>The round playing, or the one about to play during a break (1-based); 0 before the first.</summary>
+        public int Round;
+        public SeriesPhase Phase;
+        /// <summary>Seconds left in the break or the late wait, when the message was sent.</summary>
+        public float SecondsLeft;
+        /// <summary>Round wins by side: team index with teams, robot index otherwise.</summary>
+        public int[] Wins = Array.Empty<int>();
+        /// <summary>Each finished round's winning side, or -1 for a draw.</summary>
+        public int[] RoundWinners = Array.Empty<int>();
+        /// <summary>The series winner (a side) once Over, -1 for a draw.</summary>
+        public int Winner = -1;
+    }
+
+    /// <summary>A bot in a player's online library.</summary>
+    public sealed class BotEntry
+    {
+        public string Id = "";
+        public string Name = "";
+        /// <summary>The sample it descends from.</summary>
+        public string BaseName = "";
+        public int Version;
+        /// <summary>What the last rewrite changed, one line per change.</summary>
+        public string Changes = "";
+        public ChassisType Chassis;
+        /// <summary>The library bot it was rewritten from, or "" (a sample, or an upload).</summary>
+        public string ParentId = "";
+        /// <summary>The single-player library id it was uploaded from, or "".</summary>
+        public string LocalId = "";
+        /// <summary>The value to pick it with: <see cref="OnlineCoaching.LibraryPrefix"/> + Id.</summary>
+        public string PickId => OnlineCoaching.LibraryPrefix + Id;
+    }
+
+    /// <summary>A bot coached in single-player, sent for the online library.</summary>
+    public sealed class UploadBotInfo
+    {
+        public string LocalId = "";
+        public string Name = "";
+        public string BaseName = "";
+        public string Changes = "";
+        public string Code = "";
+        /// <summary>Its coaching notes so far (rewrites online continue from them).</summary>
+        public string[] Notes = Array.Empty<string>();
+    }
+
+    public sealed class UploadReplyInfo
+    {
+        public string LocalId = "";
+        public bool Ok;
+        public string Error = "";
+        /// <summary>The library entry (also when the same code was uploaded before).</summary>
+        public BotEntry Bot;
+    }
+
+    /// <summary>The coaching player's own view of their rewrite.</summary>
+    public sealed class CoachStatusInfo
+    {
+        public CoachPhase Phase;
+        public string Note = "";
+        /// <summary>The latest progress line while rewriting.</summary>
+        public string Progress = "";
+        public string Error = "";
+        /// <summary>The new version, once Ready (it fights from the next round).</summary>
+        public BotEntry NewBot;
+        public int RewritesLeft;
+        public int RewritesPerHour;
+        /// <summary>Seconds the rewrite has taken (so far).</summary>
+        public float Seconds;
+    }
+
+    /// <summary>One robot's code change that fought in a round, revealed after it.</summary>
+    public sealed class RevealEntry
+    {
+        public int Robot;
+        public string Player = "";
+        public string Note = "";
+        public string Changes = "";
+        public string OldName = "";
+        public string NewName = "";
+        public string OldCode = "";
+        public string NewCode = "";
+    }
+
+    public sealed class RoundRevealInfo
+    {
+        /// <summary>The round these changes fought in (1-based).</summary>
+        public int Round;
+        public List<RevealEntry> Entries = new List<RevealEntry>();
+    }
+
+    /// <summary>A bot's source, with its parent's for a diff.</summary>
+    public sealed class BotCodeInfo
+    {
+        public string Id = "";
+        public string Name = "";
+        public string Code = "";
+        public string ParentName = "";
+        public string ParentCode = "";
+        /// <summary>Why there's no code (not yours, unknown id).</summary>
+        public string Error = "";
     }
 
     /// <summary>The answer to one live order, sent only to the player who gave it.</summary>
@@ -122,6 +275,8 @@ namespace Coachbots.Net
         public float RadarStill = 1f;
         /// <summary>Playback speed; above 1 only on a server started for tests.</summary>
         public float Speed = 1f;
+        /// <summary>Rounds in the series: 1 (a single match), 3, 5 or 7. Coaching breaks come between rounds.</summary>
+        public int BestOf = 1;
 
         public RoomConfig Clone() => (RoomConfig)MemberwiseClone();
     }
@@ -131,8 +286,12 @@ namespace Coachbots.Net
         /// <summary>The person in this seat, or null when an AI bot will fill it.</summary>
         public string UserId;
         public string Name = "";
-        /// <summary>Their sample bot, or "" for random.</summary>
+        /// <summary>Their bot: a sample name, "lib:" + a library id, or "" for random.</summary>
         public string Bot = "";
+        /// <summary>The bot's display name ("SKIRMISHER V3"), "" for random.</summary>
+        public string BotName = "";
+        /// <summary>Their rewrite during a series break.</summary>
+        public CoachPhase Coach;
         public bool Ready;
         /// <summary>The seat's person is connected (a seat stays theirs through a match if they drop).</summary>
         public bool Connected;
@@ -144,7 +303,7 @@ namespace Coachbots.Net
     {
         public string Id = "";
         public RoomConfig Config = new RoomConfig();
-        /// <summary>0 waiting, 1 playing.</summary>
+        /// <summary>0 waiting, 1 playing, 2 in a series break (coaching).</summary>
         public byte State;
         public string HostUserId;
         public SeatInfo[] Seats = Array.Empty<SeatInfo>();
@@ -153,6 +312,7 @@ namespace Coachbots.Net
         public int LastWinner = -2;
         public string LastReason = "";
         public string LastWinnerName = "";
+        public SeriesInfo Series = new SeriesInfo();
     }
 
     public sealed class MatchStartInfo
@@ -266,9 +426,9 @@ namespace Coachbots.Net
     /// </summary>
     public static class Codec
     {
-        public const int ProtocolVersion = 3;
-        /// <summary>Largest message a client may send; anything bigger is refused.</summary>
-        public const int MaxClientMessage = 16 * 1024;
+        public const int ProtocolVersion = 4;
+        /// <summary>Largest message a client may send; anything bigger is refused (bot uploads are the big ones).</summary>
+        public const int MaxClientMessage = 320 * 1024;
 
         // ------------------------------------------------------------------ building messages
 
@@ -296,6 +456,102 @@ namespace Coachbots.Net
         public static byte[] UpdateConfig(RoomConfig c) => Build(MsgType.UpdateConfig, w => Write(w, c));
         public static byte[] Order(string words) => Build(MsgType.Order, w => WriteString(w, words));
         public static byte[] SlowMo(bool on) => Build(MsgType.SlowMo, w => w.Write(on));
+        public static byte[] ListBots() => Build(MsgType.ListBots);
+        public static byte[] UploadBot(UploadBotInfo b) => Build(MsgType.UploadBot, w =>
+        {
+            WriteString(w, b.LocalId); WriteString(w, b.Name); WriteString(w, b.BaseName); WriteString(w, b.Changes); WriteString(w, b.Code);
+            w.Write(b.Notes.Length); foreach (string n in b.Notes) WriteString(w, n);
+        });
+        public static UploadBotInfo ReadUploadBot(BinaryReader r)
+        {
+            var b = new UploadBotInfo
+            {
+                LocalId = ReadString(r, 128) ?? "", Name = ReadString(r, 64) ?? "", BaseName = ReadString(r, 64) ?? "",
+                Changes = ReadString(r, 8192) ?? "", Code = ReadString(r, OnlineCoaching.MaxCodeChars) ?? "",
+            };
+            b.Notes = new string[ReadCount(r, 200)];
+            for (int i = 0; i < b.Notes.Length; i++) b.Notes[i] = ReadString(r, OnlineCoaching.MaxNoteChars * 2) ?? "";
+            return b;
+        }
+        public static byte[] CoachNote(string note) => Build(MsgType.CoachNote, w => WriteString(w, note));
+        public static byte[] CancelCoach() => Build(MsgType.CancelCoach);
+        public static byte[] GetBotCode(string id) => Build(MsgType.GetBotCode, w => WriteString(w, id));
+
+        public static void Write(BinaryWriter w, BotEntry b)
+        {
+            w.Write(b != null);
+            if (b == null) return;
+            WriteString(w, b.Id); WriteString(w, b.Name); WriteString(w, b.BaseName); w.Write(b.Version); WriteString(w, b.Changes);
+            w.Write((byte)b.Chassis); WriteString(w, b.ParentId); WriteString(w, b.LocalId);
+        }
+        public static BotEntry ReadBotEntry(BinaryReader r)
+        {
+            if (!r.ReadBoolean()) return null;
+            return new BotEntry
+            {
+                Id = ReadString(r, 128) ?? "", Name = ReadString(r, 64) ?? "", BaseName = ReadString(r, 64) ?? "", Version = r.ReadInt32(),
+                Changes = ReadString(r, 8192) ?? "", Chassis = (ChassisType)r.ReadByte(), ParentId = ReadString(r, 128) ?? "", LocalId = ReadString(r, 128) ?? "",
+            };
+        }
+
+        public static byte[] BotList(IReadOnlyList<BotEntry> bots) => Build(MsgType.BotList, w => { w.Write(bots.Count); foreach (BotEntry b in bots) Write(w, b); });
+        public static List<BotEntry> ReadBotList(BinaryReader r)
+        {
+            int n = ReadCount(r, 10000);
+            var list = new List<BotEntry>(n);
+            for (int i = 0; i < n; i++) list.Add(ReadBotEntry(r));
+            return list;
+        }
+
+        public static byte[] UploadReply(UploadReplyInfo u) => Build(MsgType.UploadReply, w => { WriteString(w, u.LocalId); w.Write(u.Ok); WriteString(w, u.Error); Write(w, u.Bot); });
+        public static UploadReplyInfo ReadUploadReply(BinaryReader r) => new UploadReplyInfo
+        {
+            LocalId = ReadString(r, 128) ?? "", Ok = r.ReadBoolean(), Error = ReadString(r, 8192) ?? "", Bot = ReadBotEntry(r),
+        };
+
+        public static byte[] CoachStatus(CoachStatusInfo s) => Build(MsgType.CoachStatus, w =>
+        {
+            w.Write((byte)s.Phase); WriteString(w, s.Note); WriteString(w, s.Progress); WriteString(w, s.Error); Write(w, s.NewBot);
+            w.Write(s.RewritesLeft); w.Write(s.RewritesPerHour); w.Write(s.Seconds);
+        });
+        public static CoachStatusInfo ReadCoachStatus(BinaryReader r) => new CoachStatusInfo
+        {
+            Phase = (CoachPhase)r.ReadByte(), Note = ReadString(r, 4096) ?? "", Progress = ReadString(r, 4096) ?? "", Error = ReadString(r, 16384) ?? "",
+            NewBot = ReadBotEntry(r), RewritesLeft = r.ReadInt32(), RewritesPerHour = r.ReadInt32(), Seconds = r.ReadSingle(),
+        };
+
+        public static byte[] RoundReveal(RoundRevealInfo v) => Build(MsgType.RoundReveal, w =>
+        {
+            w.Write(v.Round); w.Write(v.Entries.Count);
+            foreach (RevealEntry e in v.Entries)
+            {
+                w.Write(e.Robot); WriteString(w, e.Player); WriteString(w, e.Note); WriteString(w, e.Changes);
+                WriteString(w, e.OldName); WriteString(w, e.NewName); WriteString(w, e.OldCode); WriteString(w, e.NewCode);
+            }
+        });
+        public static RoundRevealInfo ReadRoundReveal(BinaryReader r)
+        {
+            var v = new RoundRevealInfo { Round = r.ReadInt32() };
+            int n = ReadCount(r, 8);
+            for (int i = 0; i < n; i++)
+                v.Entries.Add(new RevealEntry
+                {
+                    Robot = r.ReadInt32(), Player = ReadString(r, 64) ?? "", Note = ReadString(r, 4096) ?? "", Changes = ReadString(r, 8192) ?? "",
+                    OldName = ReadString(r, 64) ?? "", NewName = ReadString(r, 64) ?? "",
+                    OldCode = ReadString(r, OnlineCoaching.MaxCodeChars) ?? "", NewCode = ReadString(r, OnlineCoaching.MaxCodeChars) ?? "",
+                });
+            return v;
+        }
+
+        public static byte[] BotCode(BotCodeInfo c) => Build(MsgType.BotCode, w =>
+        {
+            WriteString(w, c.Id); WriteString(w, c.Name); WriteString(w, c.Code); WriteString(w, c.ParentName); WriteString(w, c.ParentCode); WriteString(w, c.Error);
+        });
+        public static BotCodeInfo ReadBotCode(BinaryReader r) => new BotCodeInfo
+        {
+            Id = ReadString(r, 128) ?? "", Name = ReadString(r, 64) ?? "", Code = ReadString(r, OnlineCoaching.MaxCodeChars) ?? "",
+            ParentName = ReadString(r, 64) ?? "", ParentCode = ReadString(r, OnlineCoaching.MaxCodeChars) ?? "", Error = ReadString(r, 4096) ?? "",
+        };
 
         public static byte[] OrderReply(OrderReplyInfo o) => Build(MsgType.OrderReply, w =>
         {
@@ -434,13 +690,13 @@ namespace Coachbots.Net
         public static void Write(BinaryWriter w, RoomConfig c)
         {
             WriteString(w, c.Name); w.Write(c.Robots); w.Write(c.Teams); w.Write(c.Arena); w.Write(c.Drones);
-            w.Write(c.RadarThroughCover); w.Write(c.RadarMoving); w.Write(c.RadarStill); w.Write(c.Speed);
+            w.Write(c.RadarThroughCover); w.Write(c.RadarMoving); w.Write(c.RadarStill); w.Write(c.Speed); w.Write(c.BestOf);
         }
 
         public static RoomConfig ReadConfig(BinaryReader r) => new RoomConfig
         {
             Name = ReadString(r, 64) ?? "", Robots = r.ReadInt32(), Teams = r.ReadBoolean(), Arena = r.ReadInt32(), Drones = r.ReadInt32(),
-            RadarThroughCover = r.ReadBoolean(), RadarMoving = r.ReadSingle(), RadarStill = r.ReadSingle(), Speed = r.ReadSingle(),
+            RadarThroughCover = r.ReadBoolean(), RadarMoving = r.ReadSingle(), RadarStill = r.ReadSingle(), Speed = r.ReadSingle(), BestOf = r.ReadInt32(),
         };
 
         public static void Write(BinaryWriter w, RoomStateInfo s)
@@ -449,9 +705,15 @@ namespace Coachbots.Net
             w.Write(s.Seats.Length);
             foreach (SeatInfo seat in s.Seats)
             {
-                WriteString(w, seat.UserId); WriteString(w, seat.Name); WriteString(w, seat.Bot); w.Write(seat.Ready); w.Write(seat.Connected);
+                WriteString(w, seat.UserId); WriteString(w, seat.Name); WriteString(w, seat.Bot); WriteString(w, seat.BotName); w.Write((byte)seat.Coach);
+                w.Write(seat.Ready); w.Write(seat.Connected);
             }
             w.Write(s.Watchers); w.Write(s.LastWinner); WriteString(w, s.LastReason); WriteString(w, s.LastWinnerName);
+            SeriesInfo x = s.Series ?? new SeriesInfo();
+            w.Write(x.BestOf); w.Write(x.Round); w.Write((byte)x.Phase); w.Write(x.SecondsLeft);
+            w.Write(x.Wins.Length); foreach (int v in x.Wins) w.Write(v);
+            w.Write(x.RoundWinners.Length); foreach (int v in x.RoundWinners) w.Write(v);
+            w.Write(x.Winner);
         }
 
         public static RoomStateInfo ReadRoomState(BinaryReader r)
@@ -459,8 +721,19 @@ namespace Coachbots.Net
             var s = new RoomStateInfo { Id = ReadString(r), Config = ReadConfig(r), State = r.ReadByte(), HostUserId = ReadString(r) };
             s.Seats = new SeatInfo[ReadCount(r, 8)];
             for (int i = 0; i < s.Seats.Length; i++)
-                s.Seats[i] = new SeatInfo { UserId = ReadString(r), Name = ReadString(r) ?? "", Bot = ReadString(r) ?? "", Ready = r.ReadBoolean(), Connected = r.ReadBoolean() };
+                s.Seats[i] = new SeatInfo
+                {
+                    UserId = ReadString(r), Name = ReadString(r) ?? "", Bot = ReadString(r) ?? "", BotName = ReadString(r) ?? "", Coach = (CoachPhase)r.ReadByte(),
+                    Ready = r.ReadBoolean(), Connected = r.ReadBoolean(),
+                };
             s.Watchers = r.ReadInt32(); s.LastWinner = r.ReadInt32(); s.LastReason = ReadString(r) ?? ""; s.LastWinnerName = ReadString(r) ?? "";
+            var x = new SeriesInfo { BestOf = r.ReadInt32(), Round = r.ReadInt32(), Phase = (SeriesPhase)r.ReadByte(), SecondsLeft = r.ReadSingle() };
+            x.Wins = new int[ReadCount(r, 8)];
+            for (int i = 0; i < x.Wins.Length; i++) x.Wins[i] = r.ReadInt32();
+            x.RoundWinners = new int[ReadCount(r, 16)];
+            for (int i = 0; i < x.RoundWinners.Length; i++) x.RoundWinners[i] = r.ReadInt32();
+            x.Winner = r.ReadInt32();
+            s.Series = x;
             return s;
         }
 

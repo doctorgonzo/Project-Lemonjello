@@ -163,6 +163,37 @@ namespace Coachbots.Server
                     break;
                 }
                 case MsgType.SlowMo: { bool on = body.ReadBoolean(); Room?.SlowMo(this, on); break; }
+                case MsgType.ListBots:
+                    if (User == null) Send(Codec.Error("sign in to see your bots"));
+                    else Send(Codec.BotList(_lobby.Library.List(User.Id)));
+                    break;
+                case MsgType.UploadBot:
+                {
+                    UploadBotInfo info = Codec.ReadUploadBot(body);
+                    User user = User;
+                    // Compiling takes a moment: off the receive loop.
+                    _ = Task.Run(() =>
+                    {
+                        UploadReplyInfo reply;
+                        try { reply = _lobby.Upload(user, info); }
+                        catch (Exception e)
+                        {
+                            _log.LogError(e, "Upload failed for client {Id}", Id);
+                            reply = new UploadReplyInfo { LocalId = info.LocalId ?? "", Error = "the upload failed on the server" };
+                        }
+                        Send(Codec.UploadReply(reply));
+                        if (reply.Ok) Send(Codec.BotList(_lobby.Library.List(user.Id)));
+                    });
+                    break;
+                }
+                case MsgType.CoachNote:
+                {
+                    string note = Codec.ReadString(body, OnlineCoaching.MaxNoteChars * 2);
+                    Reply(Room == null ? "not in a room" : Room.CoachNote(this, note));
+                    break;
+                }
+                case MsgType.CancelCoach: Reply(Room == null ? "not in a room" : Room.CancelCoach(this)); break;
+                case MsgType.GetBotCode: { string id = Codec.ReadString(body, 128); Send(Codec.BotCode(_lobby.BotCode(User, id))); break; }
                 case MsgType.Hello: Send(Codec.Error("already said hello")); break;
                 default: Send(Codec.Error("unknown message")); break;
             }

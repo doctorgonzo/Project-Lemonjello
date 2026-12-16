@@ -102,7 +102,7 @@ Getting around cover is a built-in game service, so AI-written code spends its e
 - Live orders: **any robot**, Tab cycles through all of them. Code coaching works for every robot (Tab pages through them). Series and before/after ghosts stay one-on-one.
 - HUD: compact panels, two stacked in each top corner.
 
-## Multiplayer (decided 2026-12-16; plan in MULTIPLAYER_PLAN.md; phases 1-4 built)
+## Multiplayer (decided 2026-12-16; plan in MULTIPLAYER_PLAN.md; phases 1-5 built)
 - **Seats:** up to 4 humans per room, each coaching their own robot; empty robot seats filled by AI-only bots.
 - **Finding games:** public lobby list. **Identity:** sign in with Google or Discord; your bot library lives on the server, and you can bring any saved bot.
 - **Live orders:** opening the order line slows everyone to ×0.25, up to 10 s per player per match; voice orders unaffected.
@@ -110,8 +110,10 @@ Getting around cover is a built-in game service, so AI-written code spends its e
   - You order only your own robot (in 2v2 too; AI teammates can't be ordered).
   - The order line always shows how many orders you have left this hour.
   - Orders stay private until the match ends; then the room screen reveals them.
-- **Coaching break:** timer, ended early when everyone is ready.
-- **Secrecy:** code and orders private during play, both sides revealed on the results screen.
+- **Coaching break:** 150 s between series rounds, ended early when everyone is ready, plus up to 60 s for rewrites still running. Online rewrites use Sonnet 5.5 for speed. About 20 rewrites per player per hour, the count always shown.
+- **Series:** the room host picks single match or best of 3, 5 or 7.
+- **Bots online:** a per-player library on the server; single-player coached bots upload when picked.
+- **Secrecy:** code and orders private during play. Orders are revealed after each match, and code changes after each series round they fought in.
 - **Format:** room host picks single match or best-of series. **Spectators:** anyone can watch from the lobby.
 - **AI cost:** the designer's key pays, about 60 live orders and 20 code rewrites per player per hour.
 - **Disconnects:** the robot fights on with its current code and last order; the player can rejoin.

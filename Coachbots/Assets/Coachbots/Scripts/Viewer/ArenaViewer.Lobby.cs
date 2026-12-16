@@ -119,6 +119,7 @@ namespace Coachbots.Viewer
         /// <summary>Typing on the sign-in screen goes into the test name box.</summary>
         private bool NetTextInput(char ch)
         {
+            if (OnlineCoachTextInput(ch)) return true;
             if (_screen != NetScreen.SignIn) return false;
             if (!DevSignInOffered || _signInTask != null) return true;
             if (ch == '\b') { if (_devName.Length > 0) _devName.Length--; return true; }
@@ -303,6 +304,7 @@ namespace Coachbots.Viewer
                 _roomScreenOverMatch = false;
                 _rejoinRoom = null;
             }
+            OnRoomStateCoach(r, entering);
         }
 
         private int MySeat()
@@ -331,6 +333,7 @@ namespace Coachbots.Viewer
         {
             if (_orderOpen) CloseOrderLine();
             if (_net != null && _net.Connected) _net.Send(Codec.Leave());
+            _diffOpen = false;
             _room = null;
             _rejoinRoom = null;
             _mirror = null;
@@ -358,14 +361,20 @@ namespace Coachbots.Viewer
                 {
                     if (_roomMatchOverSince < 0f) _roomMatchOverSince = Time.unscaledTime;
                     bool enter = k != null && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame);
-                    if (enter || Time.unscaledTime - _roomMatchOverSince > 8f) ShowRoomScreen();
+                    // A series break starts its clock when the round ends, so its screen comes up right away (designer 2026-12-16).
+                    bool inBreak = _room != null && _room.State == 2;
+                    if (enter || inBreak || Time.unscaledTime - _roomMatchOverSince > 8f) ShowRoomScreen();
                 }
                 return;
             }
 
+            if (_diffOpen) { UpdateDiff(); return; }
+            if (_room != null && _room.State == 2) { UpdateBreak(k); if (_screen == NetScreen.Room && !_diffOpen) ClickNetHits(); return; }
             if (k != null)
             {
                 if (k.escapeKey.wasPressedThisFrame) { LeaveRoom(); return; }
+                if (_room != null) UpdateRevealKeys(k);
+                if (_diffOpen) return;
                 if (k.rKey.wasPressedThisFrame && MySeat() >= 0) ToggleReady();
                 if ((k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame) && CanStart()) _net.Send(Codec.StartMatch());
             }
@@ -394,16 +403,6 @@ namespace Coachbots.Viewer
             _net.Send(Codec.UpdateConfig(c));
         }
 
-        private void CycleBot(int delta)
-        {
-            int s = MySeat();
-            if (s < 0) return;
-            var names = new List<string> { "" };
-            names.AddRange(MatchSetup.SampleNames);
-            int i = Math.Max(0, names.IndexOf(_room.Seats[s].Bot ?? ""));
-            _net.Send(Codec.PickBot(names[Wrap(i + delta, names.Count)]));
-        }
-
         private void DrawRoom()
         {
             _netHits.Clear();
@@ -422,23 +421,48 @@ namespace Coachbots.Viewer
                 + (_room.Watchers > 0 ? $"  ·  {_room.Watchers} WATCHING" : "");
             _canvas.Text(sub, new Vector2(cx, 802f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
 
+            if (_room.State == 2)
+            {
+                // A series break: coaching instead of the rules and seats.
+                DrawSeriesBreak(w, cx, mine);
+                NetButton(new Rect(40f, 40f, 200f, 40f), "LEAVE ROOM", NeonPalette.TextDim, true, LeaveRoom, false, 10f);
+                string keys = mine >= 0 ? "TYPE A NOTE  ·  ENTER SEND  ·  SHIFT+ENTER NEW LINE  ·  F4 CANCEL  ·  F5 READY  ·  TAB/F2 CHANGES  ·  ESC LEAVE"
+                    : "TAB NEXT CHANGE  ·  F2 VIEW CODE  ·  ESC LEAVE";
+                _canvas.Text(keys, new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+                if (_net != null && _net.Closed) _canvas.Text("CONNECTION LOST  ·  RECONNECTING", new Vector2(cx, 84f), 11f, NeonPalette.Amber, TextAlign.Center, 0.4f);
+                DrawNetNote(w);
+                return;
+            }
+
             // The host's rules: a row of steppers (read-only for everyone else).
             float y = 740f;
             bool edit = host && waiting;
             string arena = c.Arena < 0 ? "RANDOM" : ArenaLayouts.All[c.Arena].Name.ToUpperInvariant();
-            float colW = (w - 120f) / 6f;
-            DrawStepper(new Rect(60f + colW * 0, y, colW - 14f, 52f), "MODE", ModeLabel(c.Robots, c.Teams), edit,
+            // Column widths by weight: MODE, ARENA, DRONES, RADAR, MOVING, STILL, BEST OF.
+            float[] weights = { 1.25f, 1f, 0.6f, 1.25f, 1f, 1f, 0.6f };
+            float unit = (w - 120f) / 6.7f, sx = 60f;
+            Rect Col(int i) { float cw = unit * weights[i]; Rect rc = new Rect(sx, y, cw - 14f, 52f); sx += cw; return rc; }
+            DrawStepper(Col(0), "MODE", ModeLabel(c.Robots, c.Teams), edit,
                 d => SendConfig(x => { var m = Modes[Wrap(ModeOf(x) + d, 4)]; x.Robots = m.robots; x.Teams = m.teams; }));
-            DrawStepper(new Rect(60f + colW * 1, y, colW - 14f, 52f), "ARENA", arena, edit,
+            DrawStepper(Col(1), "ARENA", arena, edit,
                 d => SendConfig(x => x.Arena = Wrap(x.Arena + 1 + d, ArenaLayouts.All.Count + 1) - 1));
-            DrawStepper(new Rect(60f + colW * 2, y, colW - 14f, 52f), "DRONES", c.Drones == 0 ? "NONE" : c.Drones.ToString(), edit,
+            DrawStepper(Col(2), "DRONES", c.Drones == 0 ? "NONE" : c.Drones.ToString(), edit,
                 d => SendConfig(x => x.Drones = Mathf.Clamp(x.Drones + d, 0, MaxDrones)));
-            DrawStepper(new Rect(60f + colW * 3, y, colW - 14f, 52f), "RADAR", c.RadarThroughCover ? "SEES THROUGH COVER" : "BLOCKED BY COVER", edit,
+            DrawStepper(Col(3), "RADAR", c.RadarThroughCover ? "SEES THROUGH COVER" : "BLOCKED BY COVER", edit,
                 d => SendConfig(x => x.RadarThroughCover = !x.RadarThroughCover));
-            DrawStepper(new Rect(60f + colW * 4, y, colW - 14f, 52f), "RADAR RANGE MOVING", $"{c.RadarMoving:0.00}×", edit,
+            DrawStepper(Col(4), "RADAR RANGE MOVING", $"{c.RadarMoving:0.00}×", edit,
                 d => SendConfig(x => x.RadarMoving = Mathf.Clamp(Mathf.Round((x.RadarMoving + d * SliderStep) / SliderStep) * SliderStep, MovingMin, MovingMax)));
-            DrawStepper(new Rect(60f + colW * 5, y, colW - 14f, 52f), "RADAR RANGE STILL", $"{c.RadarStill:0.00}×", edit,
+            DrawStepper(Col(5), "RADAR RANGE STILL", $"{c.RadarStill:0.00}×", edit,
                 d => SendConfig(x => x.RadarStill = Mathf.Clamp(Mathf.Round((x.RadarStill + d * SliderStep) / SliderStep) * SliderStep, StillMin, StillMax)));
+            DrawStepper(Col(6), "BEST OF", Math.Max(1, c.BestOf).ToString(), edit,
+                d => SendConfig(x =>
+                {
+                    int[] bo = OnlineCoaching.BestOfChoices;
+                    x.BestOf = bo[Wrap(Math.Max(0, Array.IndexOf(bo, x.BestOf)) + d, bo.Length)];
+                }));
+            SeriesInfo series = _room.Series ?? new SeriesInfo();
+            if (series.BestOf > 1 && (series.Phase == SeriesPhase.Playing || (!waiting && series.Round > 0)))
+                _canvas.Text($"BEST OF {series.BestOf}  ·  ROUND {series.Round}  ·  {WinsText(series)}", new Vector2(cx, 703f), 10f, NeonPalette.Spark, TextAlign.Center, 0.4f);
 
             // Seats.
             int n = _room.Seats.Length;
@@ -448,7 +472,8 @@ namespace Coachbots.Viewer
             for (int i = 0; i < n; i++) DrawSeatCard(i, new Rect(x0 + i * (cardW + gap), 330f, cardW, 350f), mine, waiting);
 
             // Result of the last match, then the start and leave buttons.
-            if (_room.LastWinner != -2 && waiting)
+            if (waiting && series.BestOf > 1 && series.Phase == SeriesPhase.Over) DrawSeriesOver(cx);
+            else if (_room.LastWinner != -2 && waiting)
             {
                 string res = _room.LastWinner < 0 ? "LAST MATCH: DRAW" : $"LAST MATCH: {(_room.LastWinnerName ?? "").ToUpperInvariant()} {(c.Teams ? "WIN" : "WINS")}";
                 _canvas.Text(res + "  ·  " + (_room.LastReason ?? "").ToUpperInvariant(), new Vector2(cx, 306f), 10f, NeonPalette.Text, TextAlign.Center, 0.3f);
@@ -513,9 +538,9 @@ namespace Coachbots.Viewer
                 _canvas.Text(s.Name.ToUpperInvariant(), new Vector2(r.center.x, cy), 18f, NeonPalette.Bright, TextAlign.Center, 0.8f);
                 string tags = (s.UserId == _room.HostUserId ? "HOST" : "") + (isMine ? (s.UserId == _room.HostUserId ? "  ·  YOU" : "YOU") : "");
                 if (tags.Length > 0) _canvas.Text(tags, new Vector2(r.center.x, cy - 24f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
-                string bot = string.IsNullOrEmpty(s.Bot) ? "RANDOM SAMPLE BOT" : s.Bot.ToUpperInvariant();
+                string bot = SeatBotLabel(s);
                 if (isMine && waiting)
-                    DrawStepper(new Rect(r.xMin + 16f, cy - 110f, r.width - 32f, 52f), "YOUR BOT", bot, true, CycleBot);
+                    DrawStepper(new Rect(r.xMin + 16f, cy - 110f, r.width - 32f, 52f), "YOUR BOT", _uploadPending != null ? "UPLOADING..." : bot, true, CycleBot);
                 else
                     _canvas.Text("BOT  " + bot, new Vector2(r.center.x, cy - 80f), 10f, NeonPalette.Text, TextAlign.Center, 0.3f);
                 string status = !s.Connected ? "DISCONNECTED" : s.Ready ? "READY" : "NOT READY";
@@ -530,7 +555,7 @@ namespace Coachbots.Viewer
             else
             {
                 _canvas.Text("AI FILL-IN", new Vector2(r.center.x, cy), 16f, NeonPalette.Text, TextAlign.Center, 0.4f);
-                _canvas.Text("RANDOM SAMPLE BOT", new Vector2(r.center.x, cy - 24f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+                _canvas.Text(string.IsNullOrEmpty(s.BotName) ? "RANDOM SAMPLE BOT" : s.BotName.ToUpperInvariant(), new Vector2(r.center.x, cy - 24f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
                 if (waiting && _myUserId != null)
                 {
                     int seat = i;

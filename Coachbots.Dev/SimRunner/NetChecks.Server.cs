@@ -61,6 +61,7 @@ namespace Coachbots.Dev
             await BadInput(check, url, auth);
             await GameClient(check, url, auth);
             await OrderChecks(check, url, auth);
+            await CoachChecks(check, url, auth);
         }
 
         private static async Task<string> Dev(AuthClient auth, string name)
@@ -469,10 +470,10 @@ namespace Coachbots.Dev
             public string Summary = "";
 
             /// <summary>Rebuilds the match locally from the start message and compares every frame to it.</summary>
-            public static Replay Verify(Stream run, bool wholeStream)
+            public static Replay Verify(Stream run, bool wholeStream, Func<string, Api.IBot> resolve = null)
             {
                 var rep = new Replay();
-                Match local = MatchSetup.Build(run.Start.Settings, run.Start.Names);
+                Match local = MatchSetup.Build(run.Start.Settings, run.Start.Names, resolve);
                 var streamedEvents = new List<string>();
                 int compared = 0, prevTick = -1;
                 foreach (Frame f in run.Frames)
@@ -577,6 +578,15 @@ namespace Coachbots.Dev
                     if (t == type) return msg;
                     if (t == MsgType.Error && !allowError) throw new InvalidOperationException("server error: " + Codec.ReadString(Codec.Body(msg)));
                 }
+            }
+
+            /// <summary>The next message of any kind (errors included), or null after the timeout.</summary>
+            public async Task<byte[]> Next(double timeoutSeconds)
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+                try { return await _in.Reader.ReadAsync(cts.Token); }
+                catch (OperationCanceledException) { return null; }
+                catch (ChannelClosedException) { return null; }
             }
 
             /// <summary>The next error message's text.</summary>
@@ -793,7 +803,7 @@ namespace Coachbots.Dev
                     $"--Auth:{who}:ClientId=test-{who} --Auth:{who}:ClientSecret=secret-{who} " +
                     $"--Auth:{who}:AuthorizeUrl={oauth.Base}/{who}/authorize --Auth:{who}:TokenUrl={oauth.Base}/{who}/token --Auth:{who}:UserUrl={oauth.Base}/{who}/user";
                 var psi = new ProcessStartInfo("dotnet",
-                    $"\"{dll}\" --urls {http} --public-url {http} --data \"{dataDir}\" --dev-auth --fake-orders --orders-per-hour {TestOrdersPerHour} {Provider("google")} {Provider("discord")}")
+                    $"\"{dll}\" --urls {http} --public-url {http} --data \"{dataDir}\" --dev-auth --fake-orders --orders-per-hour {TestOrdersPerHour} {CoachFlags} {Provider("google")} {Provider("discord")}")
                 {
                     UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true,
                 };

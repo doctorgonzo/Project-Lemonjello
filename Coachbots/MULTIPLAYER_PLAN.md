@@ -29,7 +29,7 @@ Draft, 2026-12-16. Nothing here is built yet. **Decisions marked 🎨 are yours*
 - **Seats:** players pick a free colored seat; in 2v2 that also picks the team.
 - **Privacy:** public rooms only.
 
-Still open, to decide when we reach them: the coaching-break length, lobby room settings (name, password option, max seats), and how the results-screen reveal looks.
+Still open, to decide when we reach them: lobby room settings (name, password option, max seats), and how the results-screen reveal looks.
 
 ---
 
@@ -158,8 +158,8 @@ Each phase ends in something you can test. Sim-side checks run in SimRunner as n
 | 2 | **Viewer refactor** ✅ (2026-12-16) | The viewer draws from a "match view" interface, fed either by a local Match (single-player, unchanged) or by network snapshots with interpolation | Single-player looks and plays exactly as now; the viewer can draw a server match |
 | 3 | **Lobby and rooms** ✅ (2026-12-16, tested in Unity) | Create/join room (per D2), seat and robot pick, ready-up, start; per D3 for names/accounts | Two Unity clients on one PC play a server match with sample bots |
 | 4 | **Live orders online** ✅ (2026-12-16, awaiting your Unity test) | Order line and voice send text to the server; the server translates (Sonnet 5.5) and applies orders with the cooldown; the reply goes to that coach only; slow-mo per D4 | Each player orders only their own robot; opponents never see the orders |
-| 5 | **Code coaching online** | Server-side BotAuthor, compiler, sandbox and per-player library; coaching break per D5; diffs per D6; spend limits per D10 | A player's note rewrites only their bot, and the new version fights next round |
-| 6 | **Series, rematch, resilience** | Series per D8, rematches, reconnect per D11, spectators per D9 | A best-of-3 survives one client dropping and rejoining |
+| 5 | **Code coaching online** ✅ (2026-12-16, awaiting your Unity test) | Server-side BotAuthor, compiler, sandbox and per-player library; coaching break per D5; diffs per D6; spend limits per D10; the best-of series (pulled forward from phase 6) | A player's note rewrites only their bot, and the new version fights next round |
+| 6 | **Rematch, resilience** | REMATCH vote (decided 2026-12-16), rematches, reconnect per D11, spectators per D9 | A best-of-3 survives one client dropping and rejoining |
 | ~~7~~ | ~~**Web build**~~ (dropped 2026-12-16) | See §5: browser WebSocket bridge, Web Speech voice, web-safe code paths | The game runs in Chrome against the server |
 | 8 | **Hosting** | Deploy the server (TLS/`wss`), static hosting for the web build, logging, spend caps and alerts | Friends can play from their own machines |
 
@@ -219,12 +219,12 @@ Each phase ends in something you can test. Sim-side checks run in SimRunner as n
   - The match plays full screen. Esc leaves the room; your robot fights on, and your seat is kept if you come back during the match.
   - After the match the room shows the result and is ready for another round. Seats of people who left are freed.
   - When the host leaves, a seated player (or a signed-in watcher) becomes host.
-- **My calls, flagged for your review (🔧, easy to change):**
-  - Robots carry the player's name in human seats and the bot's name in AI seats.
-  - After a match the room goes straight back to waiting, with ready reset, which acts as the rematch.
-  - Watching needs no sign-in.
-  - The title demo picks a random mode (1v1, 3, 4 or 2v2) with 0-2 drones.
-  - Room name defaults to "NAME'S ROOM" (no rename box yet).
+- **Reviewed by you (2026-12-16):**
+  - Robots carry the player's name in human seats and the bot's name in AI seats: kept.
+  - Watching needs no sign-in: kept.
+  - The title demo picks a random mode (1v1, 3, 4 or 2v2) with 0-2 drones: kept.
+  - Room name is always "NAME'S ROOM", with no rename: kept.
+  - After a match or series: **changed to a REMATCH button** (phase 6). The result screen gets a REMATCH vote; once every player votes, the same seats, bots and settings go again. Until then the host can change settings.
 - **Checks** (`dotnet run -c Release -- net`, also in the full run), against the real server with a fake Google/Discord:
   - Both browser sign-ins complete end to end. Tickets are useless without the game's secret and can't be reused. Bad providers and ports are refused. Cancelling at the provider is reported. Sign-out ends the session. A made-up token only watches.
   - Rooms list correctly. The creator hosts from seat 1. Taken seats and anonymous players are refused. Only the host starts, and only once all seated are ready.
@@ -258,6 +258,38 @@ Each phase ends in something you can test. Sim-side checks run in SimRunner as n
   - Slow-mo slows the match to ~15 ticks/s for everyone, with the name shown, and comes off the budget; it runs out after 10 s and stays off.
   - The hourly limit counts down to a refusal.
   - The reveal reaches watchers after the match.
+
+## Phase 5 decisions (2026-12-16)
+
+- **Model:** online rewrites use Claude Sonnet 5.5 (faster and cheaper than single-player's Opus 5.5), so a rewrite usually fits inside the break.
+- **Series:** pulled forward from phase 6. The host picks single match or best of 3, 5 or 7, and coaching breaks come between rounds.
+- **Break:** 150 s; everyone pressing READY ends it early. A rewrite still running when it ends gets up to 60 s more ("WAITING FOR ANN'S REWRITE"). After that the old version fights, and the new one fights the round after.
+- **Reveal:** after each round, everyone sees what the other side changed for it (so you can counter-coach), with the full code diff.
+- **Single-player bots:** your coached bots from this PC show in the online bot picker; picking one uploads it, and the server re-checks and compiles it.
+- **Rewrite limit:** about 20 per player per hour, always shown ("17 REWRITES LEFT THIS HOUR"); blocked at zero.
+- **Follow-up answers:** Ctrl+R ready and Ctrl+X cancel a rewrite during the break (letters type the note). A RANDOM seat keeps one sample for the whole series. Empty notes are blocked online. The break screen comes up as soon as a round ends.
+
+## Phase 5 notes (built 2026-12-16)
+
+- **Break screen:**
+  - Series score, round history, the countdown, and each seat's rewrite status and READY.
+  - For seated players, a note box: Enter sends, Shift+Enter adds a new line, F3 shows your new version's diff.
+  - Everyone sees what each other side changed for the last round: Tab picks one, F2 opens its side-by-side code diff.
+  - Watchers see it all but get no note box.
+- **Bot picker online:** random, the samples, your online library, then your single-player bots not yet uploaded ("(UPLOAD)"). Picking an upload sends its code; the server re-checks and compiles it, and identical code isn't stored twice. Seat cards show the bot's name.
+- **Library:** per player in `Coachbots.Dev/Server/data/bots/` (gitignored). A rewrite saves "<BASE> V<n>" and the seat switches to it for the next round. Every library bot in a match gets its own loaded copy.
+- **Rules:** seats and bots are locked from series start to end. The series goes to the first side with a majority of rounds. If all rounds are played without one, most wins takes it and a tie is a draw.
+- **Test flags (🔧, dev only):** `--fake-coach` (a stand-in that makes a real, compiled change without calling Claude), `--rewrites-per-hour`, `--break-seconds`, `--late-seconds`.
+- **Checks:** 21 new ones against the real server: series config, break and late wait, rewrites making new versions that fight next round, privacy and the reveal, limits, refusals, uploads (good, duplicate, banned code), series end. Full suite: 254 pass.
+- **My calls, flagged (🔧):**
+  - Uploads are limited to 30 per hour and keep their own name.
+  - Rewrite refusals come back as plain errors.
+  - A cancelled rewrite still counts against the limit.
+  - New random arena and seed every round.
+  - If everyone leaves during a break, the room closes; rewrites still running finish and save.
+- **Known gaps:**
+  - Every loaded bot stays in the server's memory until a restart (fix with collectible load contexts; planned for phase 8).
+  - A rewrite still running when a disconnected player's seat is freed at series end is lost.
 
 ## 5. Can it run in a browser?
 
