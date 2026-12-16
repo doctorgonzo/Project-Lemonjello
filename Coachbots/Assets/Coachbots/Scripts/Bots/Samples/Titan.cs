@@ -11,6 +11,9 @@ namespace Coachbots.Bots.Samples
     /// </summary>
     public sealed class Titan : SampleBotBase, IChassisChoice
     {
+        /// <summary>The range this bot normally fights at; coach range orders scale its other distances from it.</summary>
+        protected override float MainRange => 520f;
+
         public ChassisType Chassis => ChassisType.Titan;
 
         private const float PreferredRange = 520f;
@@ -46,12 +49,12 @@ namespace Coachbots.Bots.Samples
             Vec2 seen = PredictedTarget(s);
             float dist = Vec2.Distance(s.Position, seen);
             bool lost = !HasTarget || SecondsSinceSeen(s) > 4f;
-            bool needEnergy = s.Energy < shotCost * 5f && NearestPickup(s, out _);
+            bool needEnergy = WantPickup(s, shotCost * 5f) && NearestPickup(s, out _);
 
             if (needEnergy && (!fresh || dist > 250f || s.Energy < shotCost))
             {
                 NearestPickup(s, out Vec2 pickup);
-                Steer(s, c, Navigate(s, ArenaMath.AngleTo(s.Position, pickup)));
+                Steer(s, c, GoTo(s, pickup));
                 c.Throttle = 1f;
             }
             else if (lost)
@@ -60,9 +63,9 @@ namespace Coachbots.Bots.Samples
             }
             else if (!ClearLine(s.Position, seen))
             {
-                if (FindFiringSpot(s, seen, PreferredRange, out Vec2 spot))
+                if (FindFiringSpot(s, seen, Range(PreferredRange), out Vec2 spot))
                 {
-                    Steer(s, c, Navigate(s, ArenaMath.AngleTo(s.Position, spot)));
+                    Steer(s, c, GoTo(s, spot));
                     c.Throttle = 1f;
                 }
                 else Search(s, c);
@@ -71,13 +74,13 @@ namespace Coachbots.Bots.Samples
             {
                 // Too close (no machine gun to brawl with) or just got hit: slide sideways, opening the range.
                 float bearing = ArenaMath.AngleTo(s.Position, seen);
-                float bend = ArenaMath.Clamp((dist - PreferredRange) / 200f, -1f, 1f) * 45f;
-                Steer(s, c, Navigate(s, bearing + _side * (90f - bend)));
+                float bend = ArenaMath.Clamp((dist - Range(PreferredRange)) / 200f, -1f, 1f) * 45f;
+                Steer(s, c, Navigate(s, bearing + Side(_side) * (90f - bend)));
                 c.Throttle = 1f;
             }
-            else if (dist > PreferredRange + 250f)
+            else if (dist > Range(PreferredRange) + 250f)
             {
-                Steer(s, c, Navigate(s, ArenaMath.AngleTo(s.Position, seen)));
+                Steer(s, c, GoTo(s, seen));
                 c.Throttle = 1f;
             }
             else

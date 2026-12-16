@@ -20,6 +20,8 @@ namespace Coachbots.Sim
         SittingDuck,
         BotLog,
         MatchEnded,
+        /// <summary>The coach gave the robot live orders. Text = the orders' summary, Text2 = the coach's words.</summary>
+        OrdersGiven,
     }
 
     /// <summary>Something that happened during a match. The viewer and match summaries are built from these.</summary>
@@ -39,6 +41,8 @@ namespace Coachbots.Sim
         public float Value2;
         public Vec2 Position;
         public string Text;
+        /// <summary>Extra text: for OrdersGiven, the coach's own words.</summary>
+        public string Text2;
 
         public override string ToString()
         {
@@ -60,6 +64,7 @@ namespace Coachbots.Sim
                 case SimEventType.BotError: return $"{t} R{Robot} bot error: {Text}";
                 case SimEventType.BotLog: return $"{t} R{Robot} log: {Text}";
                 case SimEventType.MatchEnded: return $"{t} match ended: {Text}";
+                case SimEventType.OrdersGiven: return $"{t} R{Robot} coach orders: {Text}";
                 default: return $"{t} {Type}";
             }
         }

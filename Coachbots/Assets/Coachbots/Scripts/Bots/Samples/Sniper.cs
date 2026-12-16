@@ -11,6 +11,9 @@ namespace Coachbots.Bots.Samples
     /// </summary>
     public sealed class Sniper : SampleBotBase, IChassisChoice
     {
+        /// <summary>The range this bot normally fights at; coach range orders scale its other distances from it.</summary>
+        protected override float MainRange => 820f;
+
         public ChassisType Chassis => ChassisType.Sniper;
 
         private const float NestRange = 820f;
@@ -31,7 +34,7 @@ namespace Coachbots.Bots.Samples
 
             foreach (HitReport h in s.HitsTaken)
             {
-                if (h.Weapon == WeaponType.MainGun && h.Damage > 0f && _mode != Mode.Hide)
+                if (h.Weapon == WeaponType.MainGun && h.Damage > 0f && _mode != Mode.Hide && s.Orders.Cover != CoverUse.FightInOpen)
                 {
                     _mode = Mode.Hide; _hideUntil = s.Time + 2.5f; _replanAt = 0f;
                 }
@@ -45,9 +48,9 @@ namespace Coachbots.Bots.Samples
             if (lost)
             {
                 _mode = Mode.Nest;
-                if (s.Energy < 20f && NearestPickup(s, out Vec2 pickup))
+                if (WantPickup(s, 20f) && NearestPickup(s, out Vec2 pickup))
                 {
-                    Steer(s, c, Navigate(s, ArenaMath.AngleTo(s.Position, pickup)));
+                    Steer(s, c, GoTo(s, pickup));
                     c.Throttle = 1f;
                 }
                 else Search(s, c);
@@ -60,7 +63,7 @@ namespace Coachbots.Bots.Samples
 
             // Stay hidden until the timer runs out and any repair has finished.
             if (hiding && s.Time > _hideUntil && s.Repairing == null) { _mode = Mode.Nest; _replanAt = 0f; }
-            if (!hiding && dist < TooClose && (!_hasGoal || Vec2.Distance(_goal, enemy) < TooClose)) _replanAt = 0f;
+            if (!hiding && dist < Range(TooClose) && (!_hasGoal || Vec2.Distance(_goal, enemy) < Range(TooClose))) _replanAt = 0f;
 
             if (s.Time >= _replanAt)
             {
@@ -72,10 +75,10 @@ namespace Coachbots.Bots.Samples
             bool atGoal = _hasGoal && Vec2.Distance(s.Position, _goal) < 30f;
             if (_hasGoal && !atGoal)
             {
-                Steer(s, c, Navigate(s, ArenaMath.AngleTo(s.Position, _goal)));
+                Steer(s, c, GoTo(s, _goal));
                 c.Throttle = 1f;
             }
-            else if (!_hasGoal && dist < TooClose)
+            else if (!_hasGoal && dist < Range(TooClose))
             {
                 // Nowhere good to go: back away, sliding sideways.
                 float away = ArenaMath.AngleTo(enemy, s.Position);
@@ -110,10 +113,10 @@ namespace Coachbots.Bots.Samples
         /// <summary>A spot with a clear long shot at the enemy, near cover if possible, not far to drive.</summary>
         private bool FindNest(ISensors s, Vec2 enemy, out Vec2 best)
         {
-            float want = MathF.Min(NestRange, MathF.Max(Info.ArenaWidth, Info.ArenaHeight) * 0.6f);
+            float want = MathF.Min(Range(NestRange), MathF.Max(Info.ArenaWidth, Info.ArenaHeight) * 0.6f);
             return Best(s, enemy, out best, (p, travel, toEnemy) =>
             {
-                if (toEnemy < TooClose || !ClearLine(p, enemy)) return float.MaxValue;
+                if (toEnemy < Range(TooClose) || !ClearLine(p, enemy)) return float.MaxValue;
                 return travel * 0.8f + MathF.Abs(toEnemy - want) * 0.7f + CoverDistance(p) * 0.35f;
             });
         }

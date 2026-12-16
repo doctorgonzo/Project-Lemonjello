@@ -33,6 +33,7 @@ namespace Coachbots.Sim
 
             var stats = new Stats[2] { new Stats(), new Stats() };
             var timeline = new List<string>();
+            var liveOrders = new List<string>();
             var logs = new List<string>[2] { new List<string>(), new List<string>() };
             var errors = new List<string>[2] { new List<string>(), new List<string>() };
 
@@ -73,6 +74,14 @@ namespace Coachbots.Sim
                     case SimEventType.RepairStarted:
                         if (who >= 0) stats[who].Repairs++;
                         timeline.Add($"{t} {Who(who, me)} started repairing the {e.Part}");
+                        break;
+                    case SimEventType.OrdersGiven:
+                        // Only your own coach's orders: the other coach's calls stay private.
+                        if (who == me)
+                        {
+                            liveOrders.Add($"{t} \"{e.Text2}\" -> {e.Text}");
+                            timeline.Add($"{t} YOUR COACH gave live orders: {e.Text}");
+                        }
                         break;
                     case SimEventType.SittingDuck:
                         if (who >= 0) stats[who].SittingDucks++;
@@ -118,6 +127,13 @@ namespace Coachbots.Sim
                 sb.AppendLine($"  {(PartId)i}: {p.Health:0}/{p.MaxHealth:0}, armor {p.Armor:0}/{p.MaxArmor:0}{(p.Destroyed ? "  DESTROYED" : "")}");
             }
             sb.AppendLine();
+
+            if (liveOrders.Count > 0)
+            {
+                sb.AppendLine("Live orders your coach gave during the match (their words -> the orders your code read from ISensors.Orders):");
+                foreach (string s in liveOrders) sb.AppendLine("  " + s);
+                sb.AppendLine();
+            }
 
             if (timeline.Count > 0)
             {

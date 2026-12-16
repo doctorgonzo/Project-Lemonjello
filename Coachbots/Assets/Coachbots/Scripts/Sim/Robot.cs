@@ -37,6 +37,14 @@ namespace Coachbots.Sim
         public int Index { get; }
         public string Name { get; }
         internal IBot Bot { get; }
+        /// <summary>This robot's handle on the navigation service. Set by the match after construction.</summary>
+        internal Navigator Nav { get; set; }
+        /// <summary>The coach's live orders in force (ISensors.Orders).</summary>
+        public CoachOrders Orders { get; internal set; } = CoachOrders.None;
+        /// <summary>Orders waiting to take effect at the start of the next tick.</summary>
+        internal CoachOrders PendingOrders;
+        /// <summary>Match time the last orders were given, or -infinity.</summary>
+        public float LastOrderTime { get; internal set; } = float.NegativeInfinity;
         public ChassisType Chassis { get; }
         /// <summary>This robot's chassis as bots see it.</summary>
         public Loadout Loadout { get; }
@@ -250,5 +258,8 @@ namespace Coachbots.Sim
         public bool Bumped => BumpedThisTick;
         public float StillUpCloseSeconds => _r.StillUpCloseSeconds;
         public bool SittingDuck => _r.SittingDuck;
+        public INavigation Nav => _r.Nav;
+        public CoachOrders Orders => _r.Orders;
+        public float Integrity => _r.Integrity;
     }
 }

@@ -18,6 +18,7 @@ namespace Coachbots.CoachHost
     ///   {"id":"3","op":"sample","name":"Skirmisher"}
     ///   {"id":"4","op":"cancel","target":"1"}
     ///   {"id":"5","op":"status"}
+    ///   {"id":"6","op":"order","botName":"...","note":"...","summary":"situation","stance":"...","preferredRange":0,...}
     ///
     /// Replies: {"id":..,"type":"progress","text":..} while working, then {"id":..,"type":"result",...}.
     /// It never prints or stores credentials; "status" only says whether any were found.
@@ -28,6 +29,7 @@ namespace Coachbots.CoachHost
         private static readonly ConcurrentDictionary<string, CancellationTokenSource> Running = new ConcurrentDictionary<string, CancellationTokenSource>();
         private static readonly JsonSerializerOptions Json = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, IncludeFields = true };
         private static BotAuthor _author;
+        private static OrderTranslator _orders;
 
         public static async Task<int> Main()
         {
@@ -114,6 +116,33 @@ namespace Coachbots.CoachHost
                         break;
                     }
 
+                    case "order":
+                    {
+                        _orders ??= new OrderTranslator();
+                        var or = new OrderRequest
+                        {
+                            Robot = req.BotName ?? "Robot", Note = req.Note ?? "", Situation = req.Summary,
+                            Current = new OrderSet
+                            {
+                                Stance = req.Stance ?? "bot_decides", PreferredRange = req.PreferredRange, Flank = req.Flank ?? "bot_decides",
+                                Cover = req.Cover ?? "bot_decides", RetreatBelow = req.RetreatBelow, TargetPart = req.TargetPart ?? "none",
+                                Pickups = req.Pickups ?? "bot_decides",
+                            },
+                        };
+                        if (!string.IsNullOrEmpty(req.Model)) or.Model = req.Model;
+                        if (!string.IsNullOrEmpty(req.Effort)) or.Effort = req.Effort;
+                        OrderResult o = await _orders.TranslateAsync(or);
+                        Send(new Reply
+                        {
+                            Id = req.Id, Type = "result", Ok = o.Success, Error = o.Error, Text = o.Reply,
+                            Stance = o.Orders?.Stance, PreferredRange = o.Orders?.PreferredRange ?? 0f, Flank = o.Orders?.Flank,
+                            Cover = o.Orders?.Cover, RetreatBelow = o.Orders?.RetreatBelow ?? 0f, TargetPart = o.Orders?.TargetPart,
+                            Pickups = o.Orders?.Pickups, Milliseconds = o.Milliseconds,
+                            InputTokens = o.InputTokens, OutputTokens = o.OutputTokens,
+                        });
+                        break;
+                    }
+
                     default:
                         Send(new Reply { Id = req.Id, Type = "result", Ok = false, Error = "Unknown op: " + req.Op });
                         break;
@@ -144,6 +173,13 @@ namespace Coachbots.CoachHost
             public List<string> PreviousNotes { get; set; }
             public string Model { get; set; }
             public string Effort { get; set; }
+            public string Stance { get; set; }
+            public float PreferredRange { get; set; }
+            public string Flank { get; set; }
+            public string Cover { get; set; }
+            public float RetreatBelow { get; set; }
+            public string TargetPart { get; set; }
+            public string Pickups { get; set; }
         }
 
         private sealed class Reply
@@ -164,6 +200,14 @@ namespace Coachbots.CoachHost
             public long OutputTokens { get; set; }
             public long CacheReadTokens { get; set; }
             public long CacheWriteTokens { get; set; }
+            public string Stance { get; set; }
+            public float PreferredRange { get; set; }
+            public string Flank { get; set; }
+            public string Cover { get; set; }
+            public float RetreatBelow { get; set; }
+            public string TargetPart { get; set; }
+            public string Pickups { get; set; }
+            public long Milliseconds { get; set; }
         }
     }
 }

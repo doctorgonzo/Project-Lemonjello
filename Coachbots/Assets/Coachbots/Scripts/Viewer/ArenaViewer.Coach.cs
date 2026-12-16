@@ -81,6 +81,7 @@ namespace Coachbots.Viewer
 
         private void OnTextInput(char ch)
         {
+            if (!_coachOpen && OrderTextInput(ch)) return;
             if (!_coachOpen || _diffOpen) return;
             CoachSlot s = _slots[_coachSide];
             if (s.State == CoachState.Waiting) return;
@@ -310,7 +311,7 @@ namespace Coachbots.Viewer
                         Button(send, "SEND TO AI  ·  ENTER", team, () => { if (_slots[side].State == CoachState.Editing) SendNote(side); });
                         _canvas.Text($"MODEL {coachModel.ToUpperInvariant()}  ·  EFFORT {coachEffort.ToUpperInvariant()}", new Vector2(r.xMin + 300f, y - 12f), 8f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
                     }
-                    if (bot.Changes != null) DrawChanges("WHAT THE AI CHANGED LAST TIME", bot.Changes, r, y - 60f, NeonPalette.TextDim);
+                    if (bot.Changes != null) DrawChanges("WHAT THE AI CHANGED LAST TIME", bot.Changes, r, y - 60f, NeonPalette.TextDim, Library.ParentOf(bot) != null);
                     break;
 
                 case CoachState.Waiting:
@@ -326,7 +327,7 @@ namespace Coachbots.Viewer
                 case CoachState.Done:
                     _canvas.Text($"NEW VERSION READY: {s.Result.Name.ToUpperInvariant()}", new Vector2(r.xMin + 24f, y - 12f), 13f, team, TextAlign.Left, 0.9f);
                     _canvas.Text($"{s.FinishedAt - s.StartedAt:0}S  ·  {s.TokensIn / 1000f:0.0}K TOKENS IN  ·  {s.TokensOut / 1000f:0.0}K OUT", new Vector2(r.xMax - 24f, y - 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
-                    DrawChanges("WHAT THE AI CHANGED", s.Changes ?? "(No change list came back.)", r, y - 46f, NeonPalette.Text);
+                    DrawChanges("WHAT THE AI CHANGED", s.Changes ?? "(No change list came back.)", r, y - 46f, NeonPalette.Text, Library.ParentOf(bot) != null);
                     break;
 
                 case CoachState.Failed:
@@ -375,15 +376,17 @@ namespace Coachbots.Viewer
             _coachSide = side;
         }
 
-        private void DrawChanges(string title, string changes, Rect r, float y, Color color)
+        private void DrawChanges(string title, string changes, Rect r, float y, Color color, bool roomForButton)
         {
+            // Leave room for the "view code changes" button along the column's bottom edge.
+            float floor = r.yMin + (roomForButton ? 56f : 20f);
             _canvas.Text(title, new Vector2(r.xMin + 24f, y), 8f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
             y -= 22f;
             foreach (string raw in changes.Replace("\r", "").Split('\n'))
             {
                 string line = raw.Trim().TrimStart('-', '*', '•').Trim();
                 if (line.Length == 0) continue;
-                if (y < r.yMin + 20f) break;
+                if (y - 32f < floor) break; // an item can wrap to three lines
                 _canvas.Text("·", new Vector2(r.xMin + 26f, y), 10f, color, TextAlign.Left, 0.3f);
                 y = DrawLeftWrapped(line.ToUpperInvariant(), new Vector2(r.xMin + 42f, y), r.width - 70f, 9f, color, 3) - 6f;
             }

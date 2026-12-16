@@ -232,7 +232,7 @@ namespace Coachbots.Coach
             return m.Success ? m.Groups[1].Value.Trim() : null;
         }
 
-        private static Effort ParseEffort(string effort)
+        internal static Effort ParseEffort(string effort)
         {
             switch ((effort ?? "").ToLowerInvariant())
             {

@@ -77,6 +77,22 @@ namespace Coachbots.Api
         /// BotInfo.SittingDuckDamageMultiplier times its normal damage until you move. Don't park next to the enemy.
         /// </summary>
         bool SittingDuck { get; }
+
+        /// <summary>
+        /// The arena's navigation service: shortest routes around cover, and searches for cover, firing spots
+        /// and flanking routes. Each call costs a fixed number of operations (BotInfo.NavPlanCost and friends).
+        /// </summary>
+        INavigation Nav { get; }
+
+        /// <summary>
+        /// The coach's live orders: stance, range, flank side, cover use, when to retreat, which enemy part to go
+        /// after, pickups. Given during the match; fields at their "bot decides" value carry no order. Never null.
+        /// Follow them when they're set: they're how the coach steers the robot without changing its code.
+        /// </summary>
+        CoachOrders Orders { get; }
+
+        /// <summary>Your overall health, 0..1, as shown on the HUD (hulls count double). Time-ups are decided on this.</summary>
+        float Integrity { get; }
     }
 
     /// <summary>

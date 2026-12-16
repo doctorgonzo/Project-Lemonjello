@@ -15,6 +15,9 @@ namespace Coachbots.Viewer
     {
         public string id, op, target, name, botName, code, summary, note, model, effort;
         public List<string> previousNotes = new List<string>();
+        // Live orders in force (op "order").
+        public string stance, flank, cover, targetPart, pickups;
+        public float preferredRange, retreatBelow;
     }
 
     [Serializable]
@@ -25,6 +28,10 @@ namespace Coachbots.Viewer
         public int attempts;
         public long inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens;
         public List<string> compileErrors = new List<string>();
+        // Op "order": the new orders, and text = the robot's reply.
+        public string stance, flank, cover, targetPart, pickups;
+        public float preferredRange, retreatBelow;
+        public long milliseconds;
     }
 
     /// <summary>

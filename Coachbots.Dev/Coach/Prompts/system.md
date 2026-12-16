@@ -27,6 +27,21 @@ Every robot is built on one chassis, shown in `<chassis>` in the request and dec
 
 Firing a gun your chassis doesn't have does nothing; its PartStatus has Mounted == false (and also reads as Destroyed). Radar contacts tell you the enemy's chassis (RadarContact.Chassis); BotInfo.LoadoutOf(chassis) gives its guns and stats, so you can adapt (for example, a Dart enemy has no main gun to fear; a Titan enemy has no machine gun).
 
+# Navigation
+
+The game has a built-in navigation service, `sensors.Nav` (see `INavigation` below). Use it for all getting-around instead of writing your own pathfinding: it plans the true shortest route around cover that the robot fits through, and it can search for cover, firing spots and flanking routes.
+- `Nav.PathTo(goal)` returns a `NavPath`; steer with `path.HeadingFrom(sensors.Position)` each tick (free). `Nav.HeadingTo(goal)` does both in one call.
+- Routes steer around the enemy where the radar last saw it. Pass `avoidEnemy: false` when you mean to ram or push into it.
+- `Nav.FindCover(threat, out spot)`, `Nav.FindFiringSpot(target, range, out spot)` and `Nav.FlankRoute(enemyPos, enemyHeading)` answer the common tactical questions.
+- Each call costs a fixed number of operations from your tick budget (BotInfo.NavPlanCost, NavQueryCost, NavCheckCost). Planning a route costs about 1% of a tick, so keep the path and re-plan when the goal moves noticeably or a few times a second, not many times per tick. The sample bots' `GoTo` helper does exactly that.
+
+# Live orders
+
+During a match the coach can give the robot live orders without changing its code: `sensors.Orders` (see `CoachOrders`). They set stance (Aggressive / Balanced / Cautious), preferred range, which way to circle (flank), cover use, the integrity at which to retreat and repair, which enemy part to go after, and whether to chase pickups. Any field can be at its "bot decides" value, meaning no order.
+- Your code must read `sensors.Orders` every tick and honor whatever is set, over its own plan for that aspect. When a field is "bot decides", play your own plan. `Orders.Version` changes whenever new orders arrive.
+- A good way to honor range orders is to scale your own distances by `Orders.PreferredRange / yourUsualRange`, and stance by shrinking (Aggressive) or stretching (Cautious) them; the sample bots' `Range`, `Side`, `WantPickup` and `FollowOrders` helpers show one way to do all of it. Keep that order handling working when you rewrite the code.
+- The match report lists the orders the coach gave and when. Notes between rounds still change the code itself; orders are for the moment.
+
 # The bot API
 
 This is the complete API, as C# source with documentation comments. It is everything your code can see of the game.

@@ -64,6 +64,26 @@ Robots locked in close must keep maneuvering instead of parking and trading shot
 - Bots see `ISensors.StillUpCloseSeconds` / `ISensors.SittingDuck` and the numbers in `BotInfo`. The AI's instructions tell it to keep maneuvering when locked in, unless the coach explicitly accepts the penalty. Sample bots slide sideways and back out after 0.3 s.
 - Viewer: an amber arc fills around the robot during the grace period, then a pulsing red ring, a SITTING DUCK card and a feed line. Hit cards on a duck show "(x1.5 DUCK)".
 
+## Live orders (decided 2026-12-15)
+Coaches can steer a robot mid-match without changing its code.
+- **Orders (`ISensors.Orders`, a `CoachOrders`):** stance (aggressive / balanced / cautious), preferred range, flank side (left = counter-clockwise), cover use (hug cover / fight in the open), retreat-and-repair below an integrity level, target part (rear hull = get behind, treads = hit the side, front/guns = head-on), pickups (chase / ignore). Each field has a "bot decides" value; orders stay until replaced.
+- **Giving them:** **T** opens the order line and the match drops to **x0.25** while you type (inspector: `orderSlowMotion`); Tab picks the robot, Enter sends, Esc cancels. **Hold V** and speak (Windows speech-to-text); letting go sends it (`voiceAutoSend`).
+- **Translation:** the coach helper sends the words, the current orders and a one-line situation to **Claude Sonnet 5.5** (thinking off, low effort); it returns the full updated order set plus a short radio reply from the robot ("Copy. Closing in, circling left."). Anything it can't express is left as is and the reply says it needs a code change.
+- **Cooldown:** one order per robot every **5 s** of match time (`ArenaConfig.OrderCooldownSeconds`).
+- **HUD:** current orders under each robot's corner panel, the cooldown, a radio card by the robot with the reply and how long the order took, and a feed line.
+- **Code coaching:** the match report lists the orders your coach gave (never the other coach's), and the coding AI is told to keep honoring `Orders`. Sample bots follow them through shared helpers (`Range`, `Side`, `WantPickup`, `FollowOrders`).
+- Ghost replays don't receive live orders.
+
+## Navigation service (decided 2026-12-15)
+Getting around cover is a built-in game service, so AI-written code spends its effort on tactics instead of re-inventing pathfinding.
+- **How it works:** at match start every cover block is grown by the robot's collision radius plus 8 units, and the grown corners become waypoints, joined wherever a robot can drive straight between them. Routes are the shortest path over that map, so they hug corners and use every gap a robot fits through. The follower aims a short way ahead along the route, and aims at the corner itself on sharp turns so it doesn't clip cover.
+- **Calls (`ISensors.Nav`):** PathTo / HeadingTo (shortest route), FindCover (nearest reachable spot hidden from a threat), FindFiringSpot (nearest reachable spot with a clear shot, at a preferred range), FlankRoute (to the enemy's side or rear, staying out of its line of fire where cover allows), IsFree and ClearShot.
+- **Route variety:** each robot's route map is varied a little per match, seeded so the same seed always replays the same (ghosts and rematches stay exact). Three knobs in ArenaConfig: `NavRouteVariety` 0.15 (each link costs up to 15% more at random, so near-equal routes such as left or right round a pillar vary), `NavCornerVariety` 24 (corner waypoints sit up to 24 units further out from cover), and `NavWander` 50 (long straight legs bow sideways by up to 50 units). Ramming routes go straight. Set all three to 0 for identical routes every match.
+- **The enemy:** routes swing around the enemy where radar last saw it (within the last second), unless the bot passes `avoidEnemy: false` because it has decided to ram.
+- **Cost:** a small fixed charge against the bot's 200,000-operation tick budget: 2,000 per route, 6,000 per cover / firing-spot / flank search, 50 per IsFree / ClearShot. Built-in sample bots aren't charged when run natively.
+- **Sample bots** use it through a shared `GoTo` helper (re-plans when the goal moves 40+ units or every 0.5 s); the old look-ahead steering is now only a fallback for heading-based moves (orbits, dodges).
+- **Measured:** on random goals across all arenas, planned routes reach 147 goals vs 106 with the old steering, and stuck time falls from 2.0% to 0.6% (The Wall: 28 vs 4).
+
 ## Before/after and series (decided 2026-12-15)
 - **Ghost overlay:** when a robot fields a coached version, the version it was coached from replays on the same seed, arena and opponent in the background. Its path shows as a faint dashed trail and outline, with a "PATHS SPLIT" marker where the new version first leaves the old route, and an X where the old one was knocked out. The HUD and the result card say how the old version did. **G** toggles it.
 - **Code changes:** the coach screen keeps the AI's plain-English change list. **F2** (or the button) opens a side-by-side diff: removed lines red on the left, added lines green on the right, long unchanged runs folded. Up/Down/wheel scroll, PgUp/PgDn, N/P jump between changes, Esc back.

@@ -170,6 +170,29 @@ namespace Coachbots.Sim
         /// <summary>Health damage a sitting duck takes is multiplied by this.</summary>
         public float SittingDuckDamageMultiplier = 1.5f;
 
+        // --- Built-in navigation service (ISensors.Nav; designer chose a small fixed cost per call 2026-12-15) ---
+        /// <summary>Extra gap routes keep from cover, beyond the robot's collision radius.</summary>
+        public float NavClearanceMargin = 8f;
+        /// <summary>
+        /// Route variety per match (0 = always the same route). Each link between waypoints costs up to this
+        /// fraction more, chosen at random per robot per match, so near-equal routes vary between seeds.
+        /// </summary>
+        public float NavRouteVariety = 0.15f;
+        /// <summary>Corner waypoints sit up to this many units further out from cover, chosen per robot per match.</summary>
+        public float NavCornerVariety = 24f;
+        /// <summary>Long straight legs of a route bow sideways by up to this many units, chosen per robot per match.</summary>
+        public float NavWander = 50f;
+        /// <summary>Operations charged to a bot's tick budget per PathTo / HeadingTo call.</summary>
+        public int NavPlanCost = 2000;
+        /// <summary>Operations charged per FindCover / FindFiringSpot / FlankRoute call.</summary>
+        public int NavQueryCost = 6000;
+        /// <summary>Operations charged per IsFree / ClearShot call.</summary>
+        public int NavCheckCost = 50;
+
+        // --- Live coach orders (designer chose a cooldown 2026-12-15) ---
+        /// <summary>Seconds of match time a coach must wait between orders to the same robot.</summary>
+        public float OrderCooldownSeconds = 5f;
+
         // --- Energy, repair, pickups ---
         public float MaxEnergy = 100f;
         public float StartEnergy = 40f;

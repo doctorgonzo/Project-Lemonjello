@@ -12,6 +12,7 @@ namespace Coachbots.Bots.Samples
         protected bool HasTarget;
         protected Vec2 TargetPos;
         protected Vec2 TargetVel;
+        protected float TargetHeading;
         protected float LastSeenTime = -999f;
 
         public virtual void OnStart(BotInfo info) { Info = info; }
@@ -23,9 +24,204 @@ namespace Coachbots.Bots.Samples
         {
             Track(s, c);
             RememberPickups(s);
+            _orders = s.Orders;
             Think(s, c);
+            FollowOrders(s, c);
             BreakAway(s, c);
             Unstick(s, c);
+        }
+
+        // ------------------------------------------------------------ coach orders
+
+        /// <summary>The range this bot normally fights at. Range orders scale the bot's distances by ordered / MainRange.</summary>
+        protected virtual float MainRange => 400f;
+
+        /// <summary>
+        /// One of this bot's distances, adjusted for the coach's orders: an ordered range scales it (so the bot's
+        /// own spacing keeps its shape), Aggressive shrinks it, Cautious stretches it.
+        /// </summary>
+        protected float Range(float own)
+        {
+            CoachOrders o = _orders;
+            if (o == null) return own;
+            if (o.PreferredRange > 0f) return own * (o.PreferredRange / MainRange);
+            if (o.Stance == Stance.Aggressive) return own * 0.6f;
+            if (o.Stance == Stance.Cautious) return own * 1.35f;
+            return own;
+        }
+
+        /// <summary>
+        /// Which way to circle, as the sign used in "bearing to enemy + side * 90": +1 circles clockwise around the
+        /// enemy, -1 counter-clockwise. The coach's flank order wins over the bot's own choice (left = counter-clockwise).
+        /// </summary>
+        protected int Side(int own)
+        {
+            if (_orders?.Flank == FlankSide.Left) return -1;
+            if (_orders?.Flank == FlankSide.Right) return 1;
+            return own >= 0 ? 1 : -1;
+        }
+
+        /// <summary>Whether to go for a pickup, given the energy level the bot would normally go at. Coach orders can force or forbid it.</summary>
+        protected bool WantPickup(ISensors s, float ownEnergyThreshold)
+        {
+            if (_orders?.Pickups == PickupPolicy.Ignore) return false;
+            if (_orders?.Pickups == PickupPolicy.Chase) return s.Energy < Info.MaxEnergy * 0.85f;
+            return s.Energy < ownEnergyThreshold;
+        }
+
+        private CoachOrders _orders;
+        private int _ordersSeen;
+        private bool _retreating;
+        private Vec2 _coverSpot;
+        private bool _hasCoverSpot;
+        private float _coverUntil = -1f;
+
+        /// <summary>
+        /// After Think: orders that override where the robot drives. Retreat first (integrity below the ordered
+        /// level: get to cover and repair), then ducking into cover while the main gun reloads, then working
+        /// round to the ordered enemy part. Aiming and firing stay as Think set them.
+        /// </summary>
+        private void FollowOrders(ISensors s, IControls c)
+        {
+            _orders = s.Orders;
+            if (s.Orders.Version != _ordersSeen)
+            {
+                _ordersSeen = s.Orders.Version;
+                _hasCoverSpot = false; _retreating = false;
+                if (!string.IsNullOrEmpty(s.Orders.Note)) c.Log("Coach: " + s.Orders.Note + " -> " + s.Orders);
+            }
+            if (!s.CanMove || !HasTarget) return;
+            CoachOrders o = s.Orders;
+            Vec2 enemy = PredictedTarget(s);
+
+            // Retreat and repair, with a little hysteresis so it doesn't flicker at the threshold.
+            float retreatAt = o.RetreatBelow > 0f ? o.RetreatBelow : (o.Stance == Stance.Cautious ? 0.5f : 0f);
+            if (retreatAt > 0f)
+            {
+                if (s.Integrity < retreatAt) _retreating = true;
+                else if (s.Integrity > retreatAt + 0.12f || s.Energy < 5f) _retreating = false;
+            }
+            else _retreating = false;
+            if (_retreating)
+            {
+                if (TakeCover(s, c, enemy)) ManageRepairs(s, c, 0.95f, 3f, PartId.FrontHull, PartId.RearHull, PartId.TreadLeft, PartId.TreadRight, PartId.MainGun, PartId.MachineGun, PartId.Radar);
+                return;
+            }
+
+            // Hug cover: duck out of sight while the main gun reloads.
+            bool reloading = Info.Loadout.HasMainGun && s.MainGunCooldown > 0.3f;
+            if (o.Cover == CoverUse.HugCover && reloading && SecondsSinceSeen(s) < 2f)
+            {
+                TakeCover(s, c, enemy);
+                return;
+            }
+
+            // Go after a part: get behind it for the rear hull, beside it for a tread, in front for the guns/front hull.
+            if (o.TargetPart != null && SecondsSinceSeen(s) < 1.5f)
+            {
+                float rel;
+                switch (o.TargetPart.Value)
+                {
+                    case PartId.RearHull: rel = 180f; break;
+                    case PartId.TreadLeft: rel = 90f; break;
+                    case PartId.TreadRight: rel = -90f; break;
+                    default: rel = 0f; break;
+                }
+                float range = Range(MainRange) * 0.8f;
+                float around = ArenaMath.AngleDelta(ArenaMath.AngleTo(enemy, s.Position), TargetHeading + rel); // >0: need to go counter-clockwise
+                float steerTo;
+                if (System.MathF.Abs(around) > 35f)
+                {
+                    // Circle round at range, the short way, instead of cutting across the enemy's guns.
+                    steerTo = Orbit(s, enemy, range, around > 0f ? -1 : 1);
+                }
+                else
+                {
+                    Vec2 spot = enemy + Vec2.FromAngle(TargetHeading + rel, range);
+                    if (Vec2.Distance(s.Position, spot) < 60f) return;
+                    steerTo = GoTo(s, spot);
+                }
+                float toff = Steer(s, c, steerTo);
+                c.Throttle = System.MathF.Abs(toff) < 70f ? 1f : 0.4f;
+                return;
+            }
+
+            KeepRangeAndFlank(s, c, enemy);
+        }
+
+        /// <summary>
+        /// Range, stance and flank orders: hold the ordered distance (backing off or closing in when the fight drifts
+        /// outside it) and, with a flank order, circle the ordered way at that distance.
+        /// </summary>
+        private void KeepRangeAndFlank(ISensors s, IControls c, Vec2 enemy)
+        {
+            CoachOrders o = s.Orders;
+            bool flank = o.Flank != FlankSide.BotDecides;
+            bool ranged = o.PreferredRange > 0f || o.Stance == Stance.Aggressive || o.Stance == Stance.Cautious;
+            if ((!flank && !ranged) || SecondsSinceSeen(s) > 1.5f) return;
+
+            float want = Range(MainRange);
+            float dist = Vec2.Distance(s.Position, enemy);
+            float err = ArenaMath.Clamp((dist - want) / (want * 0.5f), -1f, 1f); // <0 too close, >0 too far
+            bool inBand = dist > want * 0.75f && dist < want * 1.35f;
+            if (!flank && inBand) return;
+
+            float bearing = ArenaMath.AngleTo(s.Position, enemy);
+            float heading;
+            if (flank) heading = Orbit(s, enemy, want, Side(1));
+            else if (err < 0f) heading = Navigate(s, bearing + 180f + Side(1) * 25f);
+            else heading = GoTo(s, enemy);
+
+            // Backing off with the enemy ahead: reverse out rather than turning tail.
+            if (!flank && err < 0f && System.MathF.Abs(ArenaMath.AngleDelta(s.Heading, heading)) > 110f)
+            {
+                Steer(s, c, heading + 180f);
+                c.Throttle = -1f;
+                return;
+            }
+            float off = Steer(s, c, heading);
+            c.Throttle = System.MathF.Abs(off) < 75f ? 1f : 0.35f;
+        }
+
+        /// <summary>
+        /// Heading to circle <paramref name="center"/> at <paramref name="radius"/>: routes (around cover) to a point
+        /// 40 degrees further round the circle. <paramref name="dir"/> +1 = clockwise, -1 = counter-clockwise.
+        /// </summary>
+        protected float Orbit(ISensors s, Vec2 center, float radius, int dir)
+        {
+            float cur = ArenaMath.AngleTo(center, s.Position);
+            float dist = Vec2.Distance(s.Position, center);
+            // Spiral toward the radius: the target point sits on the circle, so being off it bends the route in or out.
+            Vec2 next = center + Vec2.FromAngle(cur - dir * 40f, radius);
+            next = new Vec2(ArenaMath.Clamp(next.X, 50f, Info.ArenaWidth - 50f), ArenaMath.Clamp(next.Y, 50f, Info.ArenaHeight - 50f));
+            if (dist < radius * 0.5f) next = center + Vec2.FromAngle(cur - dir * 25f, radius); // well inside: head out first
+            return GoTo(s, next);
+        }
+
+        /// <summary>Drives to the nearest spot hidden from the enemy; true once there (then holds still).</summary>
+        private bool TakeCover(ISensors s, IControls c, Vec2 enemy)
+        {
+            if (!_hasCoverSpot || s.Time > _coverUntil || ClearLine(_coverSpot, enemy, 10f))
+            {
+                _hasCoverSpot = s.Nav.FindCover(enemy, out _coverSpot);
+                _coverUntil = s.Time + 1.2f;
+            }
+            if (!_hasCoverSpot)
+            {
+                // Nowhere to hide: back away from the enemy.
+                Steer(s, c, Navigate(s, ArenaMath.AngleTo(enemy, s.Position)));
+                c.Throttle = 1f;
+                return false;
+            }
+            if (Vec2.Distance(s.Position, _coverSpot) < 25f)
+            {
+                c.Throttle = 0f;
+                Steer(s, c, ArenaMath.AngleTo(s.Position, enemy));
+                return true;
+            }
+            float off = Steer(s, c, GoTo(s, _coverSpot));
+            c.Throttle = System.MathF.Abs(off) < 80f ? 1f : 0.3f;
+            return false;
         }
 
         private float _breakUntil = -1f;
@@ -96,52 +292,52 @@ namespace Coachbots.Bots.Samples
 
         private int _navSide = 1;
 
+        private NavPath _path;
+        private Vec2 _pathGoal;
+        private float _pathTime = -10f;
+        private bool _pathAvoid;
+
         /// <summary>
-        /// Bends a desired heading so the robot drives around cover and away from the arena edge.
-        /// Probes ahead; if the way is blocked, tries angles either side (sticking with the side that worked last).
+        /// Heading to drive to reach <paramref name="goal"/> by the shortest route around cover, using the
+        /// arena's navigation service. The route is re-planned when the goal moves, or every half second,
+        /// so the cost (BotInfo.NavPlanCost) is paid a couple of times a second, not every tick.
+        /// </summary>
+        protected float GoTo(ISensors s, Vec2 goal, bool avoidEnemy = true)
+        {
+            bool stale = _path == null || !_path.Found || s.Time - _pathTime > 0.5f
+                || Vec2.Distance(goal, _pathGoal) > 40f || avoidEnemy != _pathAvoid;
+            if (stale)
+            {
+                _path = s.Nav.PathTo(goal, avoidEnemy);
+                _pathGoal = goal; _pathTime = s.Time; _pathAvoid = avoidEnemy;
+            }
+            return _path.Found ? _path.HeadingFrom(s.Position) : ArenaMath.AngleTo(s.Position, goal);
+        }
+
+        /// <summary>
+        /// Bends a desired heading (an orbit, a dodge, a retreat) so the robot doesn't drive into cover or the
+        /// arena edge: if the way ahead is blocked, it routes to a point a little way along that heading instead.
         /// </summary>
         protected float Navigate(ISensors s, float desired)
         {
             desired = AvoidWalls(s, desired);
             const float look = 150f, inflate = 40f;
-            if (ClearLine(s.Position, s.Position + Vec2.FromAngle(desired, look), inflate)) return desired;
-            for (float step = 20f; step <= 140f; step += 20f)
-            {
-                for (int k = 0; k < 2; k++)
-                {
-                    int side = k == 0 ? _navSide : -_navSide;
-                    float a = desired + side * step;
-                    if (ClearLine(s.Position, s.Position + Vec2.FromAngle(a, look), inflate)) { _navSide = side; return a; }
-                }
-            }
-            return desired + _navSide * 150f;
+            Vec2 ahead = s.Position + Vec2.FromAngle(desired, look);
+            if (ClearLine(s.Position, ahead, inflate)) return desired;
+            return GoTo(s, ahead);
         }
 
         private Vec2 _spot;
         private float _spotUntil = -1f;
 
         /// <summary>
-        /// A nearby spot with a clear shot at the target, roughly at the preferred range. Cached briefly so the
-        /// robot commits to a flank instead of dithering.
+        /// A reachable spot with a clear shot at the target, roughly at the preferred range, from the arena's
+        /// navigation service. Cached briefly so the robot commits to a flank instead of dithering.
         /// </summary>
         protected bool FindFiringSpot(ISensors s, Vec2 target, float preferredRange, out Vec2 spot)
         {
             if (s.Time < _spotUntil && ClearLine(_spot, target) && Vec2.Distance(s.Position, _spot) > 20f) { spot = _spot; return true; }
-            float best = float.MaxValue;
-            spot = s.Position;
-            float[] radii = { 140f, 260f, 400f, 560f };
-            foreach (float r in radii)
-            {
-                for (int i = 0; i < 16; i++)
-                {
-                    Vec2 p = s.Position + Vec2.FromAngle(i * 22.5f, r);
-                    if (p.X < 60f || p.Y < 60f || p.X > Info.ArenaWidth - 60f || p.Y > Info.ArenaHeight - 60f) continue;
-                    if (InCover(p, 45f) || !ClearLine(p, target)) continue;
-                    float score = r + 0.4f * System.MathF.Abs(Vec2.Distance(p, target) - preferredRange);
-                    if (score < best) { best = score; spot = p; }
-                }
-            }
-            if (best == float.MaxValue) return false;
+            if (!s.Nav.FindFiringSpot(target, preferredRange, out spot)) return false;
             _spot = spot;
             _spotUntil = s.Time + 1.5f;
             return true;
@@ -208,7 +404,7 @@ namespace Coachbots.Bots.Samples
             if (s.Contacts.Count > 0)
             {
                 RadarContact t = s.Contacts[0];
-                HasTarget = true; TargetPos = t.Position; TargetVel = t.Velocity; LastSeenTime = s.Time;
+                HasTarget = true; TargetPos = t.Position; TargetVel = t.Velocity; TargetHeading = t.Heading; LastSeenTime = s.Time;
             }
             else if (s.HitsTaken.Count > 0 && SecondsSinceSeen(s) > 1f)
             {
@@ -314,7 +510,7 @@ namespace Coachbots.Bots.Samples
             float fx = (_searchLeg % 6) / 5f;
             if (Info.RobotIndex == 1) fx = 1f - fx;
             Vec2 goal = new Vec2(w * (0.2f + 0.6f * fx), (_searchLeg % 2 == 0) ? h * 0.3f : h * 0.7f);
-            Steer(s, c, Navigate(s, ArenaMath.AngleTo(s.Position, goal)));
+            Steer(s, c, GoTo(s, goal));
             c.Throttle = 1f;
         }
 

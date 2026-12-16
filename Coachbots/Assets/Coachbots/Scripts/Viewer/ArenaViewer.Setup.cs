@@ -179,7 +179,7 @@ namespace Coachbots.Viewer
                 // Both previews face the middle of the screen, like they're squaring off.
                 Robot preview = PreviewRobot(side, Library.Bots[sel - 1]);
                 DrawRobot(preview, c, preview.Heading + Mathf.Sin(Time.unscaledTime * 0.8f + side) * 6f, 3.2f, team, true);
-                DrawWrapped(Library.Bots[sel - 1].Blurb, new Vector2(r.center.x, r.yMin + 78f), r.width - 50f, 9f, NeonPalette.Text);
+                DrawWrapped(Library.Bots[sel - 1].Blurb, new Vector2(r.center.x, r.yMin + 92f), r.width - 50f, 9f, NeonPalette.Text);
             }
         }
 
@@ -215,7 +215,7 @@ namespace Coachbots.Viewer
             DrawSpawn(o + new Vector2(layout.Spawn0X, layout.Spawn0Y) * s, layout.Spawn0Heading, NeonPalette.Teams[0]);
             DrawSpawn(o + new Vector2(layout.Spawn1X, layout.Spawn1Y) * s, layout.Spawn1Heading, NeonPalette.Teams[1]);
 
-            DrawWrapped(layout.Blurb, new Vector2(r.center.x, r.yMin + 78f), r.width - 60f, 9f, NeonPalette.Text);
+            DrawWrapped(layout.Blurb, new Vector2(r.center.x, r.yMin + 92f), r.width - 60f, 9f, NeonPalette.Text);
             if (layout.Draft)
                 _canvas.Text("DRAFT  ·  AWAITING YOUR SIGN-OFF", new Vector2(r.center.x, r.yMin + 172f), 8f, NeonPalette.Amber, TextAlign.Center, 0.4f);
         }
@@ -247,8 +247,8 @@ namespace Coachbots.Viewer
                 else line = attempt;
             }
             if (line.Length > 0) lines.Add(line);
-            // Grow upward from the given baseline so longer blurbs don't run into the panel's bottom edge.
-            y += (lines.Count - 1) * height * 1.7f;
+            // Grow downward from just under the name row; at most three lines fit above the panel's bottom edge.
+            if (lines.Count > 3) { lines.RemoveRange(3, lines.Count - 3); lines[2] = lines[2].TrimEnd('.') + "..."; }
             foreach (string l in lines)
             {
                 _canvas.Text(l, new Vector2(topBaseline.x, y), height, color, TextAlign.Center, 0.25f);

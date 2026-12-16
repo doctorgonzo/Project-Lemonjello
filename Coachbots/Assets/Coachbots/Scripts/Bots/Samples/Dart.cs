@@ -11,6 +11,9 @@ namespace Coachbots.Bots.Samples
     /// </summary>
     public sealed class Dart : SampleBotBase, IChassisChoice
     {
+        /// <summary>The range this bot normally fights at; coach range orders scale its other distances from it.</summary>
+        protected override float MainRange => 500f;
+
         public ChassisType Chassis => ChassisType.Dart;
 
         private const float OrbitRadius = 500f;
@@ -34,9 +37,9 @@ namespace Coachbots.Bots.Samples
             if (lost)
             {
                 bool hurt = s.GetPart(PartId.TreadLeft).Fraction < 0.7f || s.GetPart(PartId.TreadRight).Fraction < 0.7f;
-                if ((hurt || s.Energy < 30f) && NearestPickup(s, out Vec2 pickup))
+                if (WantPickup(s, hurt ? 999f : 30f) && NearestPickup(s, out Vec2 pickup))
                 {
-                    Steer(s, c, Navigate(s, ArenaMath.AngleTo(s.Position, pickup)));
+                    Steer(s, c, GoTo(s, pickup));
                     c.Throttle = 1f;
                 }
                 else Search(s, c);
@@ -63,15 +66,15 @@ namespace Coachbots.Bots.Samples
             foreach (HitReport h in s.HitsTaken)
                 if (h.Weapon == WeaponType.MainGun && h.Damage > 0f) { _jinkUntil = 0f; }
 
-            if (!ClearLine(s.Position, target) && FindFiringSpot(s, target, OrbitRadius, out Vec2 spot))
+            if (!ClearLine(s.Position, target) && FindFiringSpot(s, target, Range(OrbitRadius), out Vec2 spot))
             {
-                Steer(s, c, Navigate(s, ArenaMath.AngleTo(s.Position, spot)));
+                Steer(s, c, GoTo(s, spot));
             }
             else
             {
                 // Circle at OrbitRadius: steer inward when far, outward when close.
-                float bend = ArenaMath.Clamp((dist - OrbitRadius) / 100f, -1f, 1f) * (dist > OrbitRadius ? 80f : 45f);
-                Steer(s, c, Navigate(s, bearing + _orbit * (90f - bend) + _jink));
+                float bend = ArenaMath.Clamp((dist - Range(OrbitRadius)) / 100f, -1f, 1f) * (dist > Range(OrbitRadius) ? 80f : 45f);
+                Steer(s, c, Navigate(s, bearing + Side(_orbit) * (90f - bend) + _jink));
             }
             c.Throttle = 1f;
 

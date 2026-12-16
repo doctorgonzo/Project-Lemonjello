@@ -117,7 +117,7 @@ namespace Coachbots.Viewer
         private string SeriesScore => $"{_seriesWins[0]} - {_seriesWins[1]}";
 
         /// <summary>Short tag for the HUD's top strip.</summary>
-        private string SeriesTag => InSeries ? $"  ·  ROUND {_seriesRound}  ·  {FormatName(_seriesBestOf)}  ·  {SeriesScore}" : "";
+        private string SeriesTag => InSeries ? $"  ·  R{_seriesRound} BO{_seriesBestOf}  {SeriesScore}" : "";
 
         // ------------------------------------------------------------ drawing
 

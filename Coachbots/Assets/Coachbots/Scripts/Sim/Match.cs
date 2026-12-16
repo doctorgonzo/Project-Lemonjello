@@ -92,6 +92,9 @@ namespace Coachbots.Sim
                 new Robot(0, name0, bot0, chassis0 ?? ChassisOf(bot0), config, this),
                 new Robot(1, name1, bot1, chassis1 ?? ChassisOf(bot1), config, this),
             };
+            // Each robot plans on its own copy of the route map, varied a little by the seed (see NavGraph).
+            foreach (Robot r in _robots)
+                r.Nav = new Navigator(new NavGraph(config, _cover, seed * 7919 + 101 * (r.Index + 1)), r, this) { Spend = (r.Bot as GuardedBot)?.Spend };
             if (config.CustomSpawns)
             {
                 _robots[0].Position = new Vec2(config.Spawn0X, config.Spawn0Y);
@@ -139,7 +142,7 @@ namespace Coachbots.Sim
                 ToSpecs(c.MainGun, r.MainGunEnergyCost, c.MainGun.ArmorWear), ToSpecs(c.MachineGun, r.MachineGunEnergyCost, r.MachineGunArmorWear), c.MaxEnergy, c.RepairRate, c.RepairEnergyPerHealth,
                 c.RadarStillRangeMultiplier, c.RadarMovingRangeMultiplier, c.OpeningRadarSeconds, c.OpeningRadarMultiplier, c.RadarSeesThroughCover,
                 c.SittingDuckRange, c.SittingDuckStillSpeed, c.SittingDuckGraceSeconds, c.SittingDuckDamageMultiplier,
-                r.Loadout, c.AllLoadouts());
+                r.Loadout, c.AllLoadouts(), c.NavPlanCost, c.NavQueryCost, c.NavCheckCost);
         }
 
         private static WeaponSpecs ToSpecs(WeaponSpec w, float energyCost, float armorWear) =>
@@ -152,10 +155,42 @@ namespace Coachbots.Sim
         }
 
         /// <summary>Advances the match by one tick.</summary>
+        /// <summary>
+        /// The coach gives a robot live orders; they take effect at the start of the next tick. Refused (false)
+        /// during the cooldown (ArenaConfig.OrderCooldownSeconds) or after the match. <paramref name="wait"/> is the
+        /// seconds left on the cooldown.
+        /// </summary>
+        public bool GiveOrders(int robot, CoachOrders orders, out float wait)
+        {
+            Robot r = _robots[robot];
+            wait = OrderCooldownLeft(robot);
+            if (IsOver || orders == null || wait > 0f) return false;
+            r.PendingOrders = orders;
+            r.LastOrderTime = Time;
+            return true;
+        }
+
+        /// <summary>Seconds until the coach may give this robot orders again (0 = now).</summary>
+        public float OrderCooldownLeft(int robot) => MathF.Max(0f, _robots[robot].LastOrderTime + Config.OrderCooldownSeconds - Time);
+
+        private int _ordersVersion;
+
+        private void ApplyPendingOrders()
+        {
+            foreach (Robot r in _robots)
+            {
+                if (r.PendingOrders == null) continue;
+                r.Orders = r.PendingOrders.Stamped(++_ordersVersion, Time);
+                r.PendingOrders = null;
+                Emit(new SimEvent { Type = SimEventType.OrdersGiven, Robot = r.Index, Text = r.Orders.ToString(), Text2 = r.Orders.Note });
+            }
+        }
+
         public void Step()
         {
             if (IsOver) return;
             float dt = Config.Dt;
+            ApplyPendingOrders();
 
             if (Tick % TrackInterval == 0) RecordTrack();
             foreach (Robot r in _robots) if (r.Alive) ScanRadar(r);
@@ -170,6 +205,7 @@ namespace Coachbots.Sim
                 r.Sensors.BumpedThisTick = r.BumpedPending;
                 r.BumpedPending = false;
                 r.Sensors.Refresh();
+                r.Nav.Observe();
                 r.Controls.PendingLogs.Clear();
                 try { r.Bot.OnTick(r.Sensors, r.Controls); }
                 catch (BotBudgetExceededException e) { BudgetOverrun(r, "OnTick", e); }

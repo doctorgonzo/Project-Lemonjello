@@ -71,14 +71,23 @@ namespace Coachbots.Api
         /// <summary>Damage multiplier on hits you take while you're a sitting duck.</summary>
         public float SittingDuckDamageMultiplier { get; }
 
+        /// <summary>Operations a Nav.PathTo or Nav.HeadingTo call takes from your tick budget.</summary>
+        public int NavPlanCost { get; }
+        /// <summary>Operations a Nav.FindCover, Nav.FindFiringSpot or Nav.FlankRoute call takes from your tick budget.</summary>
+        public int NavQueryCost { get; }
+        /// <summary>Operations a Nav.IsFree or Nav.ClearShot call takes from your tick budget.</summary>
+        public int NavCheckCost { get; }
+
         public BotInfo(int robotIndex, float arenaWidth, float arenaHeight, IReadOnlyList<ArenaRect> cover, int tickRate,
             float maxMatchSeconds, float topSpeed, float acceleration, float turnRate, float turretTurnRate,
             float radarSweepRate, float radarRange, float radarArc, WeaponSpecs mainGun, WeaponSpecs machineGun,
             float maxEnergy, float repairRate, float repairEnergyPerHealth, float radarStillMultiplier, float radarMovingMultiplier,
             float openingRadarSeconds, float openingRadarMultiplier, bool radarSeesThroughCover = true,
             float sittingDuckRange = 120f, float sittingDuckStillSpeed = 15f, float sittingDuckGraceSeconds = 0.75f, float sittingDuckDamageMultiplier = 1.5f,
-            Loadout loadout = null, IReadOnlyList<Loadout> loadouts = null)
+            Loadout loadout = null, IReadOnlyList<Loadout> loadouts = null,
+            int navPlanCost = 2000, int navQueryCost = 6000, int navCheckCost = 50)
         {
+            NavPlanCost = navPlanCost; NavQueryCost = navQueryCost; NavCheckCost = navCheckCost;
             Loadout = loadout ?? new Loadout(ChassisType.Standard, "Standard", true, true, false, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f);
             Loadouts = loadouts ?? new[] { Loadout };
             SecondMainGun = mainGun;

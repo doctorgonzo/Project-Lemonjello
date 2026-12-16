@@ -22,6 +22,9 @@ namespace Coachbots.Sim
 
         internal GuardedBot(IBot inner, LoadedBot source) { _inner = inner; _source = source; }
 
+        /// <summary>Charges built-in service calls (navigation) to this bot's running budget.</summary>
+        internal Action<long> Spend => _source.Spend;
+
         public void OnStart(BotInfo info) => Guard(_source.StartBudget, () => _inner.OnStart(info));
 
         public void OnTick(ISensors sensors, IControls controls) => Guard(_source.TickBudget, () => _inner.OnTick(sensors, controls));
@@ -66,16 +69,19 @@ namespace Coachbots.Sim
         private readonly Action<long> _begin;
         private readonly Func<bool> _exhausted;
         private readonly Func<string> _reason;
+        private readonly Func<long, long> _alloc;
 
-        private LoadedBot(Type botType, Action<long> begin, Func<bool> exhausted, Func<string> reason)
+        private LoadedBot(Type botType, Action<long> begin, Func<bool> exhausted, Func<string> reason, Func<long, long> alloc)
         {
-            _botType = botType; _begin = begin; _exhausted = exhausted; _reason = reason;
+            _botType = botType; _begin = begin; _exhausted = exhausted; _reason = reason; _alloc = alloc;
             TypeName = botType.FullName;
         }
 
         internal void Begin(long ops) => _begin(ops);
         internal bool Exhausted() => _exhausted();
         internal string Reason() => _reason();
+        /// <summary>Takes operations from the running call's budget; throws (as bot code would) when it runs out.</summary>
+        internal void Spend(long ops) => _alloc(ops);
 
         /// <summary>Creates a fresh robot brain, wrapped in its budget guard.</summary>
         public IBot Create() => new GuardedBot((IBot)Activator.CreateInstance(_botType), this);
@@ -90,12 +96,14 @@ namespace Coachbots.Sim
             MethodInfo begin = budget.GetMethod("Begin", BindingFlags.Public | BindingFlags.Static);
             MethodInfo exhausted = budget.GetMethod("IsExhausted", BindingFlags.Public | BindingFlags.Static);
             MethodInfo reason = budget.GetMethod("GetReason", BindingFlags.Public | BindingFlags.Static);
-            if (begin == null || exhausted == null || reason == null)
+            MethodInfo alloc = budget.GetMethod("Alloc", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(long) }, null);
+            if (begin == null || exhausted == null || reason == null || alloc == null)
                 throw new InvalidOperationException("Not a sandbox-compiled bot: the budget class is missing.");
             return new LoadedBot(botType,
                 (Action<long>)begin.CreateDelegate(typeof(Action<long>)),
                 (Func<bool>)exhausted.CreateDelegate(typeof(Func<bool>)),
-                (Func<string>)reason.CreateDelegate(typeof(Func<string>)));
+                (Func<string>)reason.CreateDelegate(typeof(Func<string>)),
+                (Func<long, long>)alloc.CreateDelegate(typeof(Func<long, long>)));
         }
     }
 }
