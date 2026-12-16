@@ -102,7 +102,7 @@ Getting around cover is a built-in game service, so AI-written code spends its e
 - Live orders: **any robot**, Tab cycles through all of them. Code coaching works for every robot (Tab pages through them). Series and before/after ghosts stay one-on-one.
 - HUD: compact panels, two stacked in each top corner.
 
-## Multiplayer (decided 2026-12-16; plan in MULTIPLAYER_PLAN.md; phases 1-5 built)
+## Multiplayer (decided 2026-12-16; plan in MULTIPLAYER_PLAN.md; phases 1-6 built)
 - **Seats:** up to 4 humans per room, each coaching their own robot; empty robot seats filled by AI-only bots.
 - **Finding games:** public lobby list. **Identity:** sign in with Google or Discord; your bot library lives on the server, and you can bring any saved bot.
 - **Live orders:** opening the order line slows everyone to ×0.25, up to 10 s per player per match; voice orders unaffected.
@@ -116,7 +116,8 @@ Getting around cover is a built-in game service, so AI-written code spends its e
 - **Secrecy:** code and orders private during play. Orders are revealed after each match, and code changes after each series round they fought in.
 - **Format:** room host picks single match or best-of series. **Spectators:** anyone can watch from the lobby.
 - **AI cost:** the designer's key pays, about 60 live orders and 20 code rewrites per player per hour.
-- **Disconnects:** the robot fights on with its current code and last order; the player can rejoin.
+- **Disconnects:** the robot fights on with its current code and last order, through every round of a series; the player can rejoin.
+- **Rematch:** a REMATCH vote after a match or series. It starts once most players vote; non-voters move to watching and AI bots take their seats. Each player can change bot first.
 - **Hosting:** the designer's PC (tunnel) for friend tests, then a cloud VM. **Web build:** dropped for now.
 - **Title menu:** PLAY LOCAL and PLAY ONLINE over a dimmed live match. It watches a random live online room when one is playing; otherwise local sample bots fight.
 - **Rooms:** public only. Players pick a free colored seat (in 2v2 that picks the team), and empty seats get random sample bots. Each human presses READY, and the host starts once everyone is ready.

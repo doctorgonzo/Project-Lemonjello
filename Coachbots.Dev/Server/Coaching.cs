@@ -31,7 +31,7 @@ namespace Coachbots.Server
     /// <summary>
     /// A stand-in for tests (--fake-coach, only with --dev-auth): never calls Claude. It takes the current code, makes a
     /// harmless real change (a comment carrying the note), compiles it for real in the sandbox and returns a changes line.
-    /// A note containing "fail" fails; "slow" takes about 3 s.
+    /// A note containing "fail" fails; "slow" takes about 3 s, "glacial" about 30 s.
     /// </summary>
     public sealed class FakeCoach : ICoachService
     {
@@ -41,7 +41,7 @@ namespace Coachbots.Server
             string note = (req.CoachNote ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
             string lower = note.ToLowerInvariant();
             progress?.Invoke("Writing new code");
-            try { await Task.Delay(lower.Contains("slow") ? 3000 : 150, ct); }
+            try { await Task.Delay(lower.Contains("glacial") ? 30000 : lower.Contains("slow") ? 3000 : 150, ct); }
             catch (OperationCanceledException) { result.Error = "Cancelled."; return result; }
             if (lower.Contains("fail")) { result.Error = "The fake coach failed on purpose."; return result; }
 

@@ -190,6 +190,9 @@ namespace Coachbots.Viewer
 
         private void StopOnline()
         {
+            _reconnecting = false;
+            _reconnectAt = 0f;
+            _rejoinSentAt = 0f;
             if (_net == null) return;
             if (_net.Connected) _net.Send(Codec.Leave());
             _net.Dispose();
@@ -224,7 +227,10 @@ namespace Coachbots.Viewer
                     case MsgType.OrderReply: OnOnlineOrderReply(Codec.ReadOrderReply(Codec.Body(msg))); break;
                     case MsgType.PlayerStatus: OnPlayerStatus(Codec.ReadPlayerStatus(Codec.Body(msg))); break;
                     case MsgType.SlowMoState: _slowMo = Codec.ReadSlowMoState(Codec.Body(msg)); break;
-                    case MsgType.MatchOrders: _lastMatchOrders = Codec.ReadMatchOrders(Codec.Body(msg)); break;
+                    case MsgType.MatchOrders:
+                        _lastMatchOrders = Codec.ReadMatchOrders(Codec.Body(msg));
+                        if (_screen == NetScreen.Lobby) _earlyOrders = true;
+                        break;
                     case MsgType.Frame:
                         if (_mirror == null) break;
                         bool first = !_mirror.HasState;
@@ -240,8 +246,13 @@ namespace Coachbots.Viewer
                     case MsgType.RoundReveal: OnRoundReveal(Codec.ReadRoundReveal(Codec.Body(msg))); break;
                     case MsgType.BotCode: OnBotCode(Codec.ReadBotCode(Codec.Body(msg))); break;
                     case MsgType.Error:
-                        ShowNetNote(Codec.ReadString(Codec.Body(msg)) ?? "");
+                    {
+                        string text = Codec.ReadString(Codec.Body(msg)) ?? "";
+                        // The room we were in closed while we were away.
+                        if (_reconnecting && _rejoinSentAt > 0f && text.StartsWith("no room", StringComparison.OrdinalIgnoreCase)) RoomGone();
+                        else ShowNetNote(text);
                         break;
+                    }
                 }
             }
         }
@@ -276,9 +287,126 @@ namespace Coachbots.Viewer
                     OpenSignIn("YOUR SESSION EXPIRED  ·  PLEASE SIGN IN AGAIN");
                     return;
                 }
+                _everWelcomed = true;
                 _net.Send(Codec.ListRooms());
                 _net.Send(Codec.ListBots());
+                if (_reconnecting)
+                {
+                    // Back on the server: ask for our room again (a seat is kept through a match or series), or we're done.
+                    if (_screen == NetScreen.Room && _rejoinRoom != null)
+                    {
+                        _net.Send(Codec.Watch(_rejoinRoom));
+                        _rejoinSentAt = Time.unscaledTime;
+                    }
+                    else FinishReconnect();
+                }
             }
+        }
+
+        // ============================================================ automatic reconnect
+
+        /// <summary>
+        /// Automatic reconnect (multiplayer phase 6; designer 2026-12-16). When the connection drops in the lobby or a room
+        /// the game retries after 1, 2, 4, then every 8 s for up to two minutes, signs in again with the session token and
+        /// asks for the room it was in. The screen, the last picture of a match and a note being typed all stay as they are.
+        /// </summary>
+        private const float ReconnectGiveUpSeconds = 120f;
+        private const float ReconnectMaxWait = 8f;
+        private const float RejoinAnswerSeconds = 6f;
+        private bool _reconnecting, _everWelcomed;
+        private int _reconnectAttempt;
+        private float _reconnectSince, _rejoinSentAt;
+
+        /// <summary>
+        /// Keeps the connection up while in the lobby or a room. Returns true while it is reconnecting (the caller holds
+        /// everything that would talk to the server); the screen may have changed when it returns.
+        /// </summary>
+        private bool KeepConnected()
+        {
+            float now = Time.unscaledTime;
+            if (_reconnecting && now - _reconnectSince > ReconnectGiveUpSeconds)
+            {
+                EnterTitle();
+                ShowNetNote("LOST THE CONNECTION TO THE SERVER  ·  CHOOSE PLAY ONLINE TO TRY AGAIN");
+                return true;
+            }
+            if (_net != null && !_net.Closed)
+            {
+                // Connected again but the room never answered: treat it as gone.
+                if (_reconnecting && _welcomed && _rejoinSentAt > 0f && now - _rejoinSentAt > RejoinAnswerSeconds) RoomGone();
+                return _reconnecting;
+            }
+            if (!_reconnecting) BeginReconnect();
+            if (_reconnectAt <= 0f) _reconnectAt = now + Mathf.Min(ReconnectMaxWait, Mathf.Pow(2f, _reconnectAttempt));
+            if (now < _reconnectAt) return true;
+            _reconnectAt = 0f;
+            _reconnectAttempt++;
+            // A fresh connection that leaves the picture, the room and who we are in place.
+            _net?.Dispose();
+            _net = new NetClient(serverUrl, _sessionToken);
+            _welcomed = false;
+            return true;
+        }
+
+        /// <summary>The connection just dropped: forget what belonged to it, keep what the player sees and is typing.</summary>
+        private void BeginReconnect()
+        {
+            _reconnecting = true;
+            _reconnectSince = Time.unscaledTime;
+            _reconnectAttempt = 0;
+            _reconnectAt = 0f;
+            _rejoinSentAt = 0f;
+            _welcomed = false;
+            _rejoinRoom = _screen == NetScreen.Room && _room != null ? _room.Id : null;
+            if (_orderOpen) CloseOrderLine();
+            _iHoldSlowMo = false;
+            _onlineOrderPending = false;
+            _slowMo = new SlowMoInfo();
+            ForgetCoachRequests();
+        }
+
+        private void FinishReconnect()
+        {
+            _reconnecting = false;
+            _reconnectAt = 0f;
+            _rejoinSentAt = 0f;
+            _rejoinRoom = null;
+            ShowNetNote("RECONNECTED");
+        }
+
+        /// <summary>We're back on the server but the room isn't there any more.</summary>
+        private void RoomGone()
+        {
+            FinishReconnect();
+            LeaveRoom();
+            ShowNetNote("THAT ROOM HAS CLOSED  ·  BACK TO THE ROOM LIST");
+        }
+
+        /// <summary>The first room state after reconnecting: we're back in the room.</summary>
+        private void OnRejoined(RoomStateInfo r)
+        {
+            FinishReconnect();
+            // The match we were watching ended while we were away: its frozen picture has nothing more coming.
+            if (r.State != 1 && _mirror != null && _match == _mirror.Match && !_mirror.EndReceived)
+            {
+                _mirror = null;
+                _match = null;
+                _cfg = new ArenaConfig();
+                _roomScreenOverMatch = false;
+            }
+        }
+
+        private void DrawReconnectBanner()
+        {
+            if (!_reconnecting || (_screen != NetScreen.Lobby && _screen != NetScreen.Room)) return;
+            float w = _cfg.ArenaWidth, h = _cfg.ArenaHeight;
+            Vector2 c = new Vector2(w * 0.5f, h - 62f);
+            _canvas.FillRect(c + new Vector2(-330f, -34f), c + new Vector2(330f, 34f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.92f));
+            _canvas.Rect(c + new Vector2(-330f, -34f), c + new Vector2(330f, 34f), 2f, NeonPalette.WithAlpha(NeonPalette.Amber, 0.9f), 0.8f);
+            _canvas.Text(_everWelcomed ? "RECONNECTING..." : "CONNECTING...", c + new Vector2(0f, 2f), 18f, NeonPalette.Amber, TextAlign.Center, 0.9f);
+            int elapsed = Mathf.FloorToInt(Time.unscaledTime - _reconnectSince);
+            string detail = (_reconnectAttempt > 0 ? $"ATTEMPT {_reconnectAttempt}  ·  " : "") + $"{elapsed} S OF {ReconnectGiveUpSeconds:0}  ·  ESC {(_screen == NetScreen.Room ? "LEAVE" : "TITLE MENU")}";
+            _canvas.Text(detail, c + new Vector2(0f, -24f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
         }
 
         private void OnRoomList(List<RoomInfo> rooms)
@@ -341,6 +469,7 @@ namespace Coachbots.Viewer
                     else { DrawGrid(); DrawRoom(); }
                     break;
             }
+            DrawReconnectBanner();
         }
 
         private void DrawGrid()

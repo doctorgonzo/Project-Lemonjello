@@ -28,6 +28,8 @@ namespace Coachbots.Viewer
         private float _lobbyNextList, _reconnectAt;
         private RoomStateInfo _room;
         private string _rejoinRoom;
+        /// <summary>We asked the server for a room (create, join); a room state in the lobby is only taken when we did.</summary>
+        private bool _expectRoom;
         private float _roomMatchOverSince = -1f;
         /// <summary>True when the room screen is shown over a finished match (Enter, or a few seconds after the end).</summary>
         private bool _roomScreenOverMatch;
@@ -189,7 +191,9 @@ namespace Coachbots.Viewer
             _match = null; _mirror = null; _room = null;
             _cfg = new ArenaConfig();
             _lobbyRooms = new List<RoomInfo>();
+            _expectRoom = false;
             Connect(token);
+            _everWelcomed = false;
         }
 
         private void SignOut()
@@ -205,22 +209,12 @@ namespace Coachbots.Viewer
             EnterTitle();
         }
 
-        /// <summary>Keeps the connection up while in the lobby or a room: reconnects, and rejoins the room we were in.</summary>
-        private void KeepConnected()
-        {
-            if (_net != null && !_net.Closed) return;
-            if (_reconnectAt <= 0f) _reconnectAt = Time.unscaledTime + 3f;
-            if (Time.unscaledTime < _reconnectAt) return;
-            _reconnectAt = 0f;
-            if (_room != null) _rejoinRoom = _room.Id;
-            Connect(_sessionToken);
-        }
-
         private void UpdateLobby()
         {
             PumpNet();
             if (_screen != NetScreen.Lobby) return;
-            KeepConnected();
+            KeepConnected(); // ArenaViewer.Net.cs
+            if (_screen != NetScreen.Lobby) return;
             if (_welcomed && Time.unscaledTime > _lobbyNextList) { _net.Send(Codec.ListRooms()); _lobbyNextList = Time.unscaledTime + 2f; }
             Keyboard k = Keyboard.current;
             if (k != null && k.escapeKey.wasPressedThisFrame) { EnterTitle(); return; }
@@ -232,13 +226,22 @@ namespace Coachbots.Viewer
             if (!_welcomed) return;
             string name = (_myName ?? "PLAYER").ToUpperInvariant() + "'S ROOM";
             if (name.Length > 40) name = name.Substring(0, 40);
+            ExpectRoom();
             _net.Send(Codec.CreateRoom(new RoomConfig { Name = name }));
         }
 
         private void JoinRoom(string id)
         {
             if (!_welcomed) return;
+            ExpectRoom();
             _net.Send(Codec.Watch(id));
+        }
+
+        /// <summary>We're about to ask for a room: what the server sends from here on belongs to it.</summary>
+        private void ExpectRoom()
+        {
+            _expectRoom = true;
+            _earlyReveal = _earlyCoach = _earlyOrders = false;
         }
 
         private void DrawLobby()
@@ -297,14 +300,53 @@ namespace Coachbots.Viewer
         {
             if (_screen == NetScreen.Title) return; // watching behind the title: only the match matters
             bool entering = _screen == NetScreen.Lobby;
+            if (entering && !_expectRoom) return; // a late state from a room we've just left
+            byte before = !entering && _room != null ? _room.State : (byte)0;
             _room = r;
             if (entering)
             {
                 _screen = NetScreen.Room;
                 _roomScreenOverMatch = false;
                 _rejoinRoom = null;
+                _expectRoom = false;
             }
-            OnRoomStateCoach(r, entering);
+            else if (_reconnecting) OnRejoined(r);
+            OnRoomStateCoach(r, entering, before);
+        }
+
+        // ------------------------------------------------------------ rematch vote (multiplayer phase 6; designer 2026-12-16)
+
+        /// <summary>A result is on show in a waiting room: seated players can vote to go again.</summary>
+        private bool RematchOffered => _room != null && _room.State == 0
+            && (_room.LastWinner != -2 || (_room.Series != null && _room.Series.Phase == SeriesPhase.Over));
+
+        private void ToggleRematch()
+        {
+            int s = MySeat();
+            if (s < 0 || !RematchOffered || _net == null) return;
+            _net.Send(Codec.VoteRematch(!_room.Seats[s].Rematch));
+        }
+
+        /// <summary>The REMATCH button (seated players), the tally and the rule, under the result.</summary>
+        private void DrawRematch(float cx, int mine, bool host)
+        {
+            int votes = 0, players = 0;
+            foreach (SeatInfo s in _room.Seats)
+            {
+                if (!s.Taken) continue;
+                players++;
+                if (s.Rematch) votes++;
+            }
+            if (mine >= 0)
+            {
+                bool voted = _room.Seats[mine].Rematch;
+                NetButton(new Rect(host ? cx + 20f : cx - 160f, 150f, 320f, 58f), voted ? "CANCEL REMATCH VOTE" : "REMATCH",
+                    voted ? NeonPalette.TextDim : NeonPalette.Spark, true, ToggleRematch, !voted && !host);
+            }
+            if (players == 0) return;
+            _canvas.Text($"REMATCH: {votes} OF {players} VOTE{(players == 1 ? "" : "S")}  ·  STARTS WHEN MOST PLAYERS VOTE", new Vector2(cx, 112f), 9f,
+                votes > 0 ? NeonPalette.Spark : NeonPalette.TextDim, TextAlign.Center, votes > 0 ? 0.4f : 0.2f);
+            _canvas.Text("PLAYERS WHO DON'T VOTE WATCH THE REMATCH  ·  AI BOTS TAKE THEIR SEATS", new Vector2(cx, 97f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
         }
 
         private int MySeat()
@@ -332,10 +374,12 @@ namespace Coachbots.Viewer
         private void LeaveRoom()
         {
             if (_orderOpen) CloseOrderLine();
-            if (_net != null && _net.Connected) _net.Send(Codec.Leave());
+            if (_net != null && _net.Connected && _welcomed) _net.Send(Codec.Leave());
             _diffOpen = false;
             _room = null;
             _rejoinRoom = null;
+            _rejoinSentAt = 0f;
+            _expectRoom = false;
             _mirror = null;
             _match = null;
             _cfg = new ArenaConfig();
@@ -347,9 +391,19 @@ namespace Coachbots.Viewer
         {
             PumpNet();
             if (_screen != NetScreen.Room) return;
-            KeepConnected();
-            if (_welcomed && _rejoinRoom != null) { _net.Send(Codec.Watch(_rejoinRoom)); _rejoinRoom = null; }
             Keyboard k = Keyboard.current;
+            bool reconnecting = KeepConnected(); // ArenaViewer.Net.cs
+            if (_screen != NetScreen.Room) return;
+            if (reconnecting)
+            {
+                // Reconnecting: the last picture stays up and a note can still be typed, but nothing is sent. Esc leaves.
+                if (Online && !_roomScreenOverMatch) { _cfg = _match.Config; StepBackground(); }
+                if (k != null && k.escapeKey.wasPressedThisFrame)
+                {
+                    if (_diffOpen) _diffOpen = false; else LeaveRoom();
+                }
+                return;
+            }
 
             if (Online && !_roomScreenOverMatch)
             {
@@ -376,6 +430,7 @@ namespace Coachbots.Viewer
                 if (_room != null) UpdateRevealKeys(k);
                 if (_diffOpen) return;
                 if (k.rKey.wasPressedThisFrame && MySeat() >= 0) ToggleReady();
+                if (k.vKey.wasPressedThisFrame) ToggleRematch();
                 if ((k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame) && CanStart()) _net.Send(Codec.StartMatch());
             }
             ClickNetHits();
@@ -429,7 +484,6 @@ namespace Coachbots.Viewer
                 string keys = mine >= 0 ? "TYPE A NOTE  ·  ENTER SEND  ·  SHIFT+ENTER NEW LINE  ·  F4 CANCEL  ·  F5 READY  ·  TAB/F2 CHANGES  ·  ESC LEAVE"
                     : "TAB NEXT CHANGE  ·  F2 VIEW CODE  ·  ESC LEAVE";
                 _canvas.Text(keys, new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
-                if (_net != null && _net.Closed) _canvas.Text("CONNECTION LOST  ·  RECONNECTING", new Vector2(cx, 84f), 11f, NeonPalette.Amber, TextAlign.Center, 0.4f);
                 DrawNetNote(w);
                 return;
             }
@@ -471,7 +525,8 @@ namespace Coachbots.Viewer
             float x0 = cx - total * 0.5f;
             for (int i = 0; i < n; i++) DrawSeatCard(i, new Rect(x0 + i * (cardW + gap), 330f, cardW, 350f), mine, waiting);
 
-            // Result of the last match, then the start and leave buttons.
+            // Result of the last match, then the start, rematch and leave buttons.
+            bool rematch = RematchOffered, voteButton = rematch && mine >= 0;
             if (waiting && series.BestOf > 1 && series.Phase == SeriesPhase.Over) DrawSeriesOver(cx);
             else if (_room.LastWinner != -2 && waiting)
             {
@@ -486,18 +541,24 @@ namespace Coachbots.Viewer
             }
             else if (host)
             {
+                // With a rematch vote on offer the host's START sits beside the REMATCH button.
+                float sx0 = voteButton ? cx - 340f : cx - 160f;
                 bool can = CanStart();
-                NetButton(new Rect(cx - 160f, 150f, 320f, 58f), "START MATCH", NeonPalette.Bright, can, () => _net.Send(Codec.StartMatch()), can);
+                NetButton(new Rect(sx0, 150f, 320f, 58f), "START MATCH", NeonPalette.Bright, can, () => _net.Send(Codec.StartMatch()), can);
                 string why = can ? "ENTER START" : mine < 0 && !AnyoneSeated() ? "SOMEONE NEEDS TO TAKE A SEAT" : "WAITING FOR EVERYONE SEATED TO BE READY";
-                _canvas.Text(why, new Vector2(cx, 130f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+                _canvas.Text(why, new Vector2(sx0 + 160f, 130f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+            }
+            else if (voteButton)
+            {
+                _canvas.Text("OR THE HOST STARTS WHEN EVERYONE SEATED IS READY", new Vector2(cx, 132f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
             }
             else
             {
                 _canvas.Text(mine >= 0 ? "THE HOST STARTS WHEN EVERYONE SEATED IS READY" : "YOU'RE WATCHING  ·  TAKE AN EMPTY SEAT TO PLAY", new Vector2(cx, 180f), 11f, NeonPalette.Text, TextAlign.Center, 0.3f);
             }
+            if (rematch) DrawRematch(cx, mine, host);
             NetButton(new Rect(40f, 40f, 200f, 40f), "LEAVE ROOM", NeonPalette.TextDim, true, LeaveRoom, false, 10f);
-            _canvas.Text("EMPTY SEATS ARE PLAYED BY RANDOM SAMPLE BOTS  ·  R READY  ·  ESC LEAVE", new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
-            if (_net != null && _net.Closed) _canvas.Text("CONNECTION LOST  ·  RECONNECTING", new Vector2(cx, 230f), 11f, NeonPalette.Amber, TextAlign.Center, 0.4f);
+            _canvas.Text("EMPTY SEATS ARE PLAYED BY RANDOM SAMPLE BOTS  ·  R READY" + (voteButton ? "  ·  V REMATCH" : "") + "  ·  ESC LEAVE", new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
             DrawNetNote(w);
         }
 
@@ -546,6 +607,7 @@ namespace Coachbots.Viewer
                 string status = !s.Connected ? "DISCONNECTED" : s.Ready ? "READY" : "NOT READY";
                 Color sc = !s.Connected ? NeonPalette.Amber : s.Ready ? NeonPalette.Energy : NeonPalette.TextDim;
                 _canvas.Text(status, new Vector2(r.center.x, r.yMin + 120f), 13f, sc, TextAlign.Center, 0.6f);
+                if (s.Rematch && RematchOffered) _canvas.Text("VOTED REMATCH", new Vector2(r.center.x, r.yMin + 144f), 9f, NeonPalette.Spark, TextAlign.Center, 0.5f);
                 if (isMine && waiting)
                 {
                     NetButton(new Rect(r.xMin + 16f, r.yMin + 60f, r.width - 32f, 44f), s.Ready ? "NOT READY" : "READY", s.Ready ? NeonPalette.TextDim : NeonPalette.Energy, true, ToggleReady, !s.Ready, 12f);

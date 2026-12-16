@@ -32,6 +32,7 @@ namespace Coachbots.Net
         CoachNote = 16,   // string: a coaching note for your seat's bot, during a series break -> CoachStatus
         CancelCoach = 17, // stop your running rewrite
         GetBotCode = 18,  // string bot id (yours, or one revealed to the room) -> BotCode
+        VoteRematch = 19, // bool: after a match or series, vote to go again with the same seats and settings
 
         // server -> client
         Welcome = 101,    // int clientId, int protocol, bool signedIn, string userId, string name
@@ -292,6 +293,11 @@ namespace Coachbots.Net
         public string BotName = "";
         /// <summary>Their rewrite during a series break.</summary>
         public CoachPhase Coach;
+        /// <summary>
+        /// They voted REMATCH after the last match or series (designer 2026-12-16: it starts once most players have voted;
+        /// players who didn't are moved to watching and their seats go to AI bots).
+        /// </summary>
+        public bool Rematch;
         public bool Ready;
         /// <summary>The seat's person is connected (a seat stays theirs through a match if they drop).</summary>
         public bool Connected;
@@ -426,7 +432,7 @@ namespace Coachbots.Net
     /// </summary>
     public static class Codec
     {
-        public const int ProtocolVersion = 4;
+        public const int ProtocolVersion = 5;
         /// <summary>Largest message a client may send; anything bigger is refused (bot uploads are the big ones).</summary>
         public const int MaxClientMessage = 320 * 1024;
 
@@ -476,6 +482,7 @@ namespace Coachbots.Net
         public static byte[] CoachNote(string note) => Build(MsgType.CoachNote, w => WriteString(w, note));
         public static byte[] CancelCoach() => Build(MsgType.CancelCoach);
         public static byte[] GetBotCode(string id) => Build(MsgType.GetBotCode, w => WriteString(w, id));
+        public static byte[] VoteRematch(bool yes) => Build(MsgType.VoteRematch, w => w.Write(yes));
 
         public static void Write(BinaryWriter w, BotEntry b)
         {
@@ -706,7 +713,7 @@ namespace Coachbots.Net
             foreach (SeatInfo seat in s.Seats)
             {
                 WriteString(w, seat.UserId); WriteString(w, seat.Name); WriteString(w, seat.Bot); WriteString(w, seat.BotName); w.Write((byte)seat.Coach);
-                w.Write(seat.Ready); w.Write(seat.Connected);
+                w.Write(seat.Ready); w.Write(seat.Connected); w.Write(seat.Rematch);
             }
             w.Write(s.Watchers); w.Write(s.LastWinner); WriteString(w, s.LastReason); WriteString(w, s.LastWinnerName);
             SeriesInfo x = s.Series ?? new SeriesInfo();
@@ -724,7 +731,7 @@ namespace Coachbots.Net
                 s.Seats[i] = new SeatInfo
                 {
                     UserId = ReadString(r), Name = ReadString(r) ?? "", Bot = ReadString(r) ?? "", BotName = ReadString(r) ?? "", Coach = (CoachPhase)r.ReadByte(),
-                    Ready = r.ReadBoolean(), Connected = r.ReadBoolean(),
+                    Ready = r.ReadBoolean(), Connected = r.ReadBoolean(), Rematch = r.ReadBoolean(),
                 };
             s.Watchers = r.ReadInt32(); s.LastWinner = r.ReadInt32(); s.LastReason = ReadString(r) ?? ""; s.LastWinnerName = ReadString(r) ?? "";
             var x = new SeriesInfo { BestOf = r.ReadInt32(), Round = r.ReadInt32(), Phase = (SeriesPhase)r.ReadByte(), SecondsLeft = r.ReadSingle() };

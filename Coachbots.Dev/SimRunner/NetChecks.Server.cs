@@ -62,6 +62,7 @@ namespace Coachbots.Dev
             await GameClient(check, url, auth);
             await OrderChecks(check, url, auth);
             await CoachChecks(check, url, auth);
+            await RematchChecks(check, url, auth);
         }
 
         private static async Task<string> Dev(AuthClient auth, string name)

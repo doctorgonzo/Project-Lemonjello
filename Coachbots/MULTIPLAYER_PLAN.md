@@ -159,7 +159,7 @@ Each phase ends in something you can test. Sim-side checks run in SimRunner as n
 | 3 | **Lobby and rooms** ✅ (2026-12-16, tested in Unity) | Create/join room (per D2), seat and robot pick, ready-up, start; per D3 for names/accounts | Two Unity clients on one PC play a server match with sample bots |
 | 4 | **Live orders online** ✅ (2026-12-16, awaiting your Unity test) | Order line and voice send text to the server; the server translates (Sonnet 5.5) and applies orders with the cooldown; the reply goes to that coach only; slow-mo per D4 | Each player orders only their own robot; opponents never see the orders |
 | 5 | **Code coaching online** ✅ (2026-12-16, awaiting your Unity test) | Server-side BotAuthor, compiler, sandbox and per-player library; coaching break per D5; diffs per D6; spend limits per D10; the best-of series (pulled forward from phase 6) | A player's note rewrites only their bot, and the new version fights next round |
-| 6 | **Rematch, resilience** | REMATCH vote (decided 2026-12-16), rematches, reconnect per D11, spectators per D9 | A best-of-3 survives one client dropping and rejoining |
+| 6 | **Rematch, resilience** ✅ (2026-12-16, awaiting your Unity test) | REMATCH vote (decided 2026-12-16), rematches, reconnect per D11, spectators per D9 | A best-of-3 survives one client dropping and rejoining |
 | ~~7~~ | ~~**Web build**~~ (dropped 2026-12-16) | See §5: browser WebSocket bridge, Web Speech voice, web-safe code paths | The game runs in Chrome against the server |
 | 8 | **Hosting** | Deploy the server (TLS/`wss`), static hosting for the web build, logging, spend caps and alerts | Friends can play from their own machines |
 
@@ -290,6 +290,31 @@ Each phase ends in something you can test. Sim-side checks run in SimRunner as n
 - **Known gaps:**
   - Every loaded bot stays in the server's memory until a restart (fix with collectible load contexts; planned for phase 8).
   - A rewrite still running when a disconnected player's seat is freed at series end is lost.
+
+## Phase 6 decisions (2026-12-16)
+
+- **REMATCH vote:** after a match or series, seated players can vote REMATCH. It starts once most players have voted (more than half), with the same settings and no host start needed. Players who didn't vote are moved to watching, and their seats go to AI bots.
+- **Rematch bots:** each player chooses. The result screen keeps the bot picker, so you can take any library bot (including versions coached during the series) before voting.
+- **A player gone during a series:** their robot fights on every round with its current bot. Breaks don't wait for them, and they can rejoin any time.
+
+## Phase 6 notes (built 2026-12-16)
+
+- **Rematch:** a REMATCH button (V key) for seated players on the result screen. Seat cards show "VOTED REMATCH", with a tally line. It starts when yes-votes are more than half the seated players. Votes clear on a host settings change, a normal start, or leaving the seat.
+- **Reconnect:** in the lobby or a room, a dropped connection shows "RECONNECTING..." and retries after 1, 2 and 4 s, then every 8 s, for up to 2 minutes.
+  - Kept: your screen, the last picture of the match, the note you were typing.
+  - Room gone: you land in the lobby. Gave up: the title screen.
+- **Catch-up on joining or rejoining:** the room state with the series score; mid-match the match itself, your slow-mo and orders left; in a break or after a series the last round's reveal and orders; and for a seated player their rewrite status.
+- **Rewrites of a gone player:** a running rewrite is no longer cancelled when its seat is cleared. It finishes and saves to that player's library.
+- **Checks:** 20 new ones, including a best-of-3 that survives a player dropping mid-round and rejoining in the break. Full suite: 274 pass.
+- **My calls, flagged (🔧):**
+  - Cancelling your vote counts the same as not voting.
+  - The majority is re-counted when a player leaves, so 2 of 4 becomes 2 of 3 and starts.
+  - A host moved to watching stays host.
+  - The order line closes when the connection drops.
+  - A first connection that never succeeds also gives up after 2 minutes.
+- **Known gaps:**
+  - If a rematch fails to start (a bot won't load), non-voters have already been moved to watching.
+  - Someone joining in the instant a match ends can miss that round's order reveal.
 
 ## 5. Can it run in a browser?
 

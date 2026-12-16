@@ -33,6 +33,10 @@ namespace Coachbots.Viewer
         private float _breakEndsAt;
         private string _botCodeWanted;
         private SeriesPhase _lastSeriesPhase;
+        /// <summary>A reveal, coach status or order list that arrived in the lobby, ahead of the room state it belongs to.</summary>
+        private bool _earlyReveal, _earlyCoach, _earlyOrders;
+        /// <summary>A coach status has arrived since the last room state, so it is current for the series as it stands.</summary>
+        private bool _coachSinceState;
 
         private bool InBreak => _room != null && _room.State == 2;
         private bool RoomScreenShown => _screen == NetScreen.Room && !(Online && !_roomScreenOverMatch);
@@ -49,13 +53,15 @@ namespace Coachbots.Viewer
         // ============================================================ messages
 
         /// <summary>Series bookkeeping on every room state: the break clock, a fresh break, a fresh series.</summary>
-        private void OnRoomStateCoach(RoomStateInfo r, bool entering)
+        private void OnRoomStateCoach(RoomStateInfo r, bool entering, byte stateBefore)
         {
             if (entering)
             {
-                _lastReveal = null;
-                _revealPick = 0;
-                _coachStatus = null;
+                // Someone joining mid-series is sent the latest reveal, orders and their coach status; keep any that came first.
+                if (!_earlyReveal) { _lastReveal = null; _revealPick = 0; }
+                if (!_earlyCoach) _coachStatus = null;
+                if (!_earlyOrders) _lastMatchOrders = new List<OrderLogEntry>();
+                _earlyReveal = _earlyCoach = _earlyOrders = false;
                 _onlineNote.Clear();
                 _uploadPending = null;
                 _pickCursor = null;
@@ -67,7 +73,7 @@ namespace Coachbots.Viewer
             SeriesInfo x = r.Series ?? new SeriesInfo();
             if (x.Phase == SeriesPhase.Break || x.Phase == SeriesPhase.Late) _breakEndsAt = Time.unscaledTime + Mathf.Max(0f, x.SecondsLeft);
             bool wasBreak = _lastSeriesPhase == SeriesPhase.Break || _lastSeriesPhase == SeriesPhase.Late;
-            if (x.Phase == SeriesPhase.Break && !wasBreak && _coachStatus != null)
+            if (x.Phase == SeriesPhase.Break && !wasBreak && _coachStatus != null && !_coachSinceState)
             {
                 // A new break: the last break's result has already fought.
                 _coachStatus.Phase = CoachPhase.None;
@@ -76,6 +82,19 @@ namespace Coachbots.Viewer
             }
             if (x.Phase == SeriesPhase.Playing && x.Round <= 1 && _lastSeriesPhase != SeriesPhase.Playing) { _lastReveal = null; _revealPick = 0; }
             _lastSeriesPhase = x.Phase;
+            _coachSinceState = false;
+            // Back to waiting after a match or series: the versions coached during it are in the library now, so the bot
+            // picker for the rematch can offer them.
+            if (!entering && stateBefore != 0 && r.State == 0 && _myUserId != null && _welcomed && _net != null) _net.Send(Codec.ListBots());
+        }
+
+        /// <summary>The connection dropped: answers to what we asked on it will never come, and the series may move on without us.</summary>
+        private void ForgetCoachRequests()
+        {
+            _uploadPending = null;
+            _botCodeWanted = null;
+            _coachSinceState = false;
+            _lastSeriesPhase = SeriesPhase.None;
         }
 
         private void OnBotList(List<BotEntry> bots)
@@ -98,14 +117,22 @@ namespace Coachbots.Viewer
 
         private void OnCoachStatus(CoachStatusInfo s)
         {
+            if (_screen == NetScreen.Title || s == null) return;
+            // The note box empties when a rewrite we were waiting for lands, not when a finished one is sent again (a rejoin).
+            bool landed = s.Phase == CoachPhase.Ready && _coachStatus != null && _coachStatus.Phase == CoachPhase.Rewriting;
             _coachStatus = s;
             _coachStatusAt = Time.unscaledTime;
-            if (s.Phase == CoachPhase.Ready) _onlineNote.Clear();
+            _coachSinceState = true;
+            if (_screen == NetScreen.Lobby) _earlyCoach = true;
+            if (landed) _onlineNote.Clear();
+            if (s.Phase == CoachPhase.Ready && s.NewBot != null && !string.IsNullOrEmpty(s.NewBot.Id) && !_onlineBots.Exists(b => b.Id == s.NewBot.Id))
+                _onlineBots.Insert(0, s.NewBot);
         }
 
         private void OnRoundReveal(RoundRevealInfo v)
         {
-            if (_screen != NetScreen.Room) return;
+            if (_screen == NetScreen.Title || v == null) return;
+            if (_screen == NetScreen.Lobby) _earlyReveal = true; // ahead of the room state: kept when the room opens
             _lastReveal = v;
             _revealPick = 0;
         }

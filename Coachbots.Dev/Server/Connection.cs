@@ -193,6 +193,7 @@ namespace Coachbots.Server
                     break;
                 }
                 case MsgType.CancelCoach: Reply(Room == null ? "not in a room" : Room.CancelCoach(this)); break;
+                case MsgType.VoteRematch: { bool yes = body.ReadBoolean(); Reply(Room == null ? "not in a room" : Room.VoteRematch(this, yes)); break; }
                 case MsgType.GetBotCode: { string id = Codec.ReadString(body, 128); Send(Codec.BotCode(_lobby.BotCode(User, id))); break; }
                 case MsgType.Hello: Send(Codec.Error("already said hello")); break;
                 default: Send(Codec.Error("unknown message")); break;
