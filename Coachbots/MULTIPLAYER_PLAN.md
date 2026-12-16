@@ -156,8 +156,8 @@ Each phase ends in something you can test. Sim-side checks run in SimRunner as n
 | 0 | **Decisions** ✅ | Your answers to D1–D12 (table at the top) | Recorded in DESIGN.md |
 | 1 | **Server skeleton** ✅ (2026-12-16) | `Coachbots.Server`: rooms, a WebSocket endpoint, runs a Match at 60 Hz, streams snapshots and events. A headless test client in SimRunner | A test client receives a full match whose final state matches the same match run locally |
 | 2 | **Viewer refactor** ✅ (2026-12-16) | The viewer draws from a "match view" interface, fed either by a local Match (single-player, unchanged) or by network snapshots with interpolation | Single-player looks and plays exactly as now; the viewer can draw a server match |
-| 3 | **Lobby and rooms** ✅ (2026-12-16, awaiting your Unity test) | Create/join room (per D2), seat and robot pick, ready-up, start; per D3 for names/accounts | Two Unity clients on one PC play a server match with sample bots |
-| 4 | **Live orders online** | Order line and voice send text to the server; the server translates (Sonnet 5.5) and applies orders with the cooldown; the reply goes to that coach only; slow-mo per D4 | Each player orders only their own robot; opponents never see the orders |
+| 3 | **Lobby and rooms** ✅ (2026-12-16, tested in Unity) | Create/join room (per D2), seat and robot pick, ready-up, start; per D3 for names/accounts | Two Unity clients on one PC play a server match with sample bots |
+| 4 | **Live orders online** ✅ (2026-12-16, awaiting your Unity test) | Order line and voice send text to the server; the server translates (Sonnet 5.5) and applies orders with the cooldown; the reply goes to that coach only; slow-mo per D4 | Each player orders only their own robot; opponents never see the orders |
 | 5 | **Code coaching online** | Server-side BotAuthor, compiler, sandbox and per-player library; coaching break per D5; diffs per D6; spend limits per D10 | A player's note rewrites only their bot, and the new version fights next round |
 | 6 | **Series, rematch, resilience** | Series per D8, rematches, reconnect per D11, spectators per D9 | A best-of-3 survives one client dropping and rejoining |
 | ~~7~~ | ~~**Web build**~~ (dropped 2026-12-16) | See §5: browser WebSocket bridge, Web Speech voice, web-safe code paths | The game runs in Chrome against the server |
@@ -232,6 +232,32 @@ Each phase ends in something you can test. Sim-side checks run in SimRunner as n
   - A player who drops keeps their seat and rejoins the running match; while waiting, dropping frees the seat.
   - Every streamed match still equals the local run frame for frame.
 - **Testing two players:** Unity's Multiplayer Play Mode (`com.unity.multiplayer.playmode` 3.0.0, installed). Window → Multiplayer → Multiplayer Play Mode, tick Player 2 (up to 4), press Play. ParrelSync was tried first and dropped: on Unity 6.7 its clone copy hit locked cache files and its folder linking failed.
+
+## Phase 4 notes (built 2026-12-16)
+
+- **Your phase 4 answers (2026-12-16):**
+  - **Slow-mo cue:** name + slow-mo. Everyone sees "ANN IS GIVING ORDERS · SLOW-MO" while it's slowed.
+  - **Slow-mo meter:** always in the HUD, a small bar by your robot's panel for the whole match.
+  - **2v2:** you order your own robot only; AI teammates can't be ordered.
+  - **Order limit:** always shown on the order line ("42 ORDERS LEFT THIS HOUR"), blocked at zero.
+- **Keys online:** T opens the order line for your own robot (no Tab switching), and that slows the match for everyone. Holding V talks without slowing it. Esc cancels. Watchers get no order line.
+- **Slow-mo:** ×0.25 while anyone with budget left holds it. It drains each holder's 10 s (real time) and switches off by itself at zero. The server runs the match slower, and the game slows its playback by the same factor.
+- **The order path:**
+  1. The game sends the words.
+  2. The server checks them: you're seated in a running match, one order at a time, the 5 s cooldown, the hourly limit.
+  3. The server calls the same Sonnet 5.5 order translator as single-player, with the API key only on the server.
+  4. It applies the orders at the next tick and sends the robot's reply to you alone.
+- **Secrecy:** in everyone's frames the order event has its words blanked. You see your own orders under your panel; opponents' never show. After the match, every order (time, player, words, result) goes to everyone in the room, and the room screen shows the last four.
+- **Limit:** 60 orders per player per rolling hour, across all rooms. Every order sent to the translator counts, failed ones too. Refused orders (cooldown, busy) don't count.
+- **Test flags (🔧):** `--fake-orders` (only with `--dev-auth`) swaps Claude for a keyword stand-in so checks cost nothing; `--orders-per-hour N` (also dev-only) changes the limit.
+- **Checks** (`-- net`, against the real server with the stand-in), 10 of them:
+  - Each player is told their robot, slow-mo and orders left.
+  - An order works and the reply reaches only its player.
+  - Opponents and watchers see the order happen with no words.
+  - Cooldown, one-at-a-time and watcher refusals.
+  - Slow-mo slows the match to ~15 ticks/s for everyone, with the name shown, and comes off the budget; it runs out after 10 s and stays off.
+  - The hourly limit counts down to a refusal.
+  - The reveal reaches watchers after the match.
 
 ## 5. Can it run in a browser?
 

@@ -18,7 +18,15 @@ namespace Coachbots.Server
         /// <summary>Started for tests: rooms may run faster than real time.</summary>
         public bool TestMode { get; }
 
-        public Lobby(ILogger log, bool testMode) { _log = log; TestMode = testMode; }
+        /// <summary>Turns players' words into live orders (Claude, or a fake for tests).</summary>
+        public IOrderService Orders { get; }
+        /// <summary>Live orders per player per hour, across all rooms.</summary>
+        public OrderLimiter Limiter { get; }
+
+        public Lobby(ILogger log, bool testMode, IOrderService orders, OrderLimiter limiter)
+        {
+            _log = log; TestMode = testMode; Orders = orders; Limiter = limiter;
+        }
 
         public int RoomCount => _rooms.Count;
 

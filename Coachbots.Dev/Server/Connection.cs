@@ -156,6 +156,13 @@ namespace Coachbots.Server
                     Reply(bad ?? (Room == null ? "not in a room" : Room.UpdateConfig(this, c)));
                     break;
                 }
+                case MsgType.Order:
+                {
+                    string words = Codec.ReadString(body, 1024);
+                    Reply(Room == null ? "not in a room" : Room.Order(this, words));
+                    break;
+                }
+                case MsgType.SlowMo: { bool on = body.ReadBoolean(); Room?.SlowMo(this, on); break; }
                 case MsgType.Hello: Send(Codec.Error("already said hello")); break;
                 default: Send(Codec.Error("unknown message")); break;
             }

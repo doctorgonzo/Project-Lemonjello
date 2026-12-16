@@ -102,10 +102,14 @@ Getting around cover is a built-in game service, so AI-written code spends its e
 - Live orders: **any robot**, Tab cycles through all of them. Code coaching works for every robot (Tab pages through them). Series and before/after ghosts stay one-on-one.
 - HUD: compact panels, two stacked in each top corner.
 
-## Multiplayer (decided 2026-12-16; plan in MULTIPLAYER_PLAN.md, not built yet)
+## Multiplayer (decided 2026-12-16; plan in MULTIPLAYER_PLAN.md; phases 1-4 built)
 - **Seats:** up to 4 humans per room, each coaching their own robot; empty robot seats filled by AI-only bots.
 - **Finding games:** public lobby list. **Identity:** sign in with Google or Discord; your bot library lives on the server, and you can bring any saved bot.
 - **Live orders:** opening the order line slows everyone to ×0.25, up to 10 s per player per match; voice orders unaffected.
+  - Everyone sees "NAME IS GIVING ORDERS · SLOW-MO" while slowed, and your slow-mo meter is always in the HUD.
+  - You order only your own robot (in 2v2 too; AI teammates can't be ordered).
+  - The order line always shows how many orders you have left this hour.
+  - Orders stay private until the match ends; then the room screen reveals them.
 - **Coaching break:** timer, ended early when everyone is ready.
 - **Secrecy:** code and orders private during play, both sides revealed on the results screen.
 - **Format:** room host picks single match or best-of series. **Spectators:** anyone can watch from the lobby.

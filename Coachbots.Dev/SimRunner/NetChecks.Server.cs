@@ -60,6 +60,7 @@ namespace Coachbots.Dev
             await RealTime(check, url, auth);
             await BadInput(check, url, auth);
             await GameClient(check, url, auth);
+            await OrderChecks(check, url, auth);
         }
 
         private static async Task<string> Dev(AuthClient auth, string name)
@@ -617,6 +618,23 @@ namespace Coachbots.Dev
                 return run;
             }
 
+            /// <summary>Everything that arrives in the next few seconds (errors included).</summary>
+            public async Task<List<byte[]>> Collect(double seconds)
+            {
+                var list = new List<byte[]>();
+                var until = DateTime.UtcNow.AddSeconds(seconds);
+                while (true)
+                {
+                    TimeSpan left = until - DateTime.UtcNow;
+                    if (left <= TimeSpan.Zero) break;
+                    using var cts = new CancellationTokenSource(left);
+                    try { list.Add(await _in.Reader.ReadAsync(cts.Token)); }
+                    catch (OperationCanceledException) { break; }
+                    catch (ChannelClosedException) { break; }
+                }
+                return list;
+            }
+
             public async Task<bool> WaitClosed(TimeSpan timeout) => await Task.WhenAny(_closed.Task, Task.Delay(timeout)) == _closed.Task;
 
             public async ValueTask DisposeAsync()
@@ -775,7 +793,7 @@ namespace Coachbots.Dev
                     $"--Auth:{who}:ClientId=test-{who} --Auth:{who}:ClientSecret=secret-{who} " +
                     $"--Auth:{who}:AuthorizeUrl={oauth.Base}/{who}/authorize --Auth:{who}:TokenUrl={oauth.Base}/{who}/token --Auth:{who}:UserUrl={oauth.Base}/{who}/user";
                 var psi = new ProcessStartInfo("dotnet",
-                    $"\"{dll}\" --urls {http} --public-url {http} --data \"{dataDir}\" --dev-auth {Provider("google")} {Provider("discord")}")
+                    $"\"{dll}\" --urls {http} --public-url {http} --data \"{dataDir}\" --dev-auth --fake-orders --orders-per-hour {TestOrdersPerHour} {Provider("google")} {Provider("discord")}")
                 {
                     UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true,
                 };

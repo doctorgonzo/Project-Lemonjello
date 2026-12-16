@@ -329,6 +329,7 @@ namespace Coachbots.Viewer
 
         private void LeaveRoom()
         {
+            if (_orderOpen) CloseOrderLine();
             if (_net != null && _net.Connected) _net.Send(Codec.Leave());
             _room = null;
             _rejoinRoom = null;
@@ -351,13 +352,14 @@ namespace Coachbots.Viewer
             {
                 _cfg = _match.Config;
                 StepBackground();
+                if (_match.IsOver && _orderOpen) CloseOrderLine();
+                if (UpdateOnlineMatchKeys()) return;
                 if (_match.IsOver)
                 {
                     if (_roomMatchOverSince < 0f) _roomMatchOverSince = Time.unscaledTime;
                     bool enter = k != null && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame);
                     if (enter || Time.unscaledTime - _roomMatchOverSince > 8f) ShowRoomScreen();
                 }
-                if (k != null && k.escapeKey.wasPressedThisFrame) LeaveRoom();
                 return;
             }
 
@@ -372,6 +374,7 @@ namespace Coachbots.Viewer
 
         private void ShowRoomScreen()
         {
+            if (_orderOpen) CloseOrderLine();
             _roomScreenOverMatch = true;
             _cfg = new ArenaConfig();
         }
@@ -442,13 +445,14 @@ namespace Coachbots.Viewer
             float gap = 20f, cardW = Mathf.Min(340f, (w - 120f - gap * (n - 1)) / n);
             float total = cardW * n + gap * (n - 1);
             float x0 = cx - total * 0.5f;
-            for (int i = 0; i < n; i++) DrawSeatCard(i, new Rect(x0 + i * (cardW + gap), 300f, cardW, 380f), mine, waiting);
+            for (int i = 0; i < n; i++) DrawSeatCard(i, new Rect(x0 + i * (cardW + gap), 330f, cardW, 350f), mine, waiting);
 
             // Result of the last match, then the start and leave buttons.
             if (_room.LastWinner != -2 && waiting)
             {
                 string res = _room.LastWinner < 0 ? "LAST MATCH: DRAW" : $"LAST MATCH: {(_room.LastWinnerName ?? "").ToUpperInvariant()} {(c.Teams ? "WIN" : "WINS")}";
-                _canvas.Text(res + "  ·  " + (_room.LastReason ?? "").ToUpperInvariant(), new Vector2(cx, 262f), 10f, NeonPalette.Text, TextAlign.Center, 0.3f);
+                _canvas.Text(res + "  ·  " + (_room.LastReason ?? "").ToUpperInvariant(), new Vector2(cx, 306f), 10f, NeonPalette.Text, TextAlign.Center, 0.3f);
+                DrawOrderReveal(cx, 288f);
             }
             if (!waiting)
             {

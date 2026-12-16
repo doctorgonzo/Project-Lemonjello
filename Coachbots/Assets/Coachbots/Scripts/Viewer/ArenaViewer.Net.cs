@@ -138,7 +138,7 @@ namespace Coachbots.Viewer
             if (_match == null) return;
             if (_mirror != null && _match == _mirror.Match)
             {
-                int n = _playClock.TicksToAdvance(Time.deltaTime, _cfg.Dt, _mirror.Buffered, _mirror.EndReceived);
+                int n = _playClock.TicksToAdvance(Time.deltaTime * NetSpeed, _cfg.Dt, _mirror.Buffered, _mirror.EndReceived);
                 for (int i = 0; i < n && _mirror.Advance(); i++) AfterStep();
             }
             else if (!_match.IsOver)
@@ -219,7 +219,12 @@ namespace Coachbots.Viewer
                     case MsgType.MatchStart:
                         _mirror = new MatchMirror(Codec.ReadMatchStart(Codec.Body(msg)));
                         _playClock = new PlaybackClock();
+                        ResetOnlineOrders();
                         break;
+                    case MsgType.OrderReply: OnOnlineOrderReply(Codec.ReadOrderReply(Codec.Body(msg))); break;
+                    case MsgType.PlayerStatus: OnPlayerStatus(Codec.ReadPlayerStatus(Codec.Body(msg))); break;
+                    case MsgType.SlowMoState: _slowMo = Codec.ReadSlowMoState(Codec.Body(msg)); break;
+                    case MsgType.MatchOrders: _lastMatchOrders = Codec.ReadMatchOrders(Codec.Body(msg)); break;
                     case MsgType.Frame:
                         if (_mirror == null) break;
                         bool first = !_mirror.HasState;
@@ -324,7 +329,7 @@ namespace Coachbots.Viewer
                 case NetScreen.SignIn: DrawGrid(); DrawSignIn(); break;
                 case NetScreen.Lobby: DrawGrid(); DrawLobby(); break;
                 case NetScreen.Room:
-                    if (Online && !_roomScreenOverMatch) { DrawMatchScene(); DrawHud(); }
+                    if (Online && !_roomScreenOverMatch) { DrawMatchScene(); DrawHud(); DrawOrders(); }
                     else { DrawGrid(); DrawRoom(); }
                     break;
             }

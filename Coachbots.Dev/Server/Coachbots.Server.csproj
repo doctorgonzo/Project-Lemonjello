@@ -17,5 +17,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Coachbots.Api\Coachbots.Api.csproj" />
+    <!-- Live orders online use the same Claude order translator as single-player. -->
+    <ProjectReference Include="..\Coach\Coach.csproj" />
   </ItemGroup>
 </Project>

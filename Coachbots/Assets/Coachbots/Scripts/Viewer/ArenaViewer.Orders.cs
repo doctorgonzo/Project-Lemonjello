@@ -1,5 +1,6 @@
 using System.Text;
 using Coachbots.Api;
+using Coachbots.Net;
 using Coachbots.Sim;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -44,19 +45,27 @@ namespace Coachbots.Viewer
             StopVoice(false);
         }
 
-        private void OpenOrderLine(int side)
+        /// <param name="slowMo">Online only: a typed order slows the match from your budget; a spoken one doesn't.</param>
+        private void OpenOrderLine(int side, bool slowMo = true)
         {
             if (_match == null || _match.IsOver) return;
+            if (Online)
+            {
+                if (_myRobot < 0) return;
+                side = _myRobot; // online you order only your own robot
+            }
             _orderOpen = true;
             _orderSide = side;
             _orderText.Length = 0;
-            Link.EnsureRunning(); // warm the helper up while the coach types
+            if (Online) { if (slowMo) StartOnlineSlowMo(); }
+            else Link.EnsureRunning(); // warm the helper up while the coach types
         }
 
         private void CloseOrderLine()
         {
             _orderOpen = false;
             _orderText.Length = 0;
+            StopOnlineSlowMo();
         }
 
         /// <summary>Typed characters while the order line is open. Returns true if it took the character.</summary>
@@ -76,7 +85,7 @@ namespace Coachbots.Viewer
             Keyboard k = Keyboard.current;
             if (k == null || _voiceHeld) return;
             if (k.escapeKey.wasPressedThisFrame) { CloseOrderLine(); return; }
-            if (k.tabKey.wasPressedThisFrame) _orderSide = (_orderSide + 1) % _match.Robots.Count;
+            if (k.tabKey.wasPressedThisFrame && !Online) _orderSide = (_orderSide + 1) % _match.Robots.Count;
             if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame) SendOrder(_orderSide, _orderText.ToString());
         }
 
@@ -87,6 +96,7 @@ namespace Coachbots.Viewer
             words = (words ?? "").Trim();
             if (words.Length == 0) { CloseOrderLine(); return; }
             if (_match == null || _match.IsOver) { CloseOrderLine(); return; }
+            if (Online) { SendOnlineOrder(words); return; }
             if (_orderPending[side] != null) { Flash($"{Name(side)} IS STILL TAKING ITS LAST ORDERS"); return; }
             float wait = _match.OrderCooldownLeft(side);
             if (wait > 0f) { Flash($"{Name(side)}: NEXT ORDER IN {wait:0.0} S"); return; }
@@ -94,24 +104,14 @@ namespace Coachbots.Viewer
 
             Robot r = _match.Robots[side];
             CoachOrders cur = r.Orders;
-            // The situation the AI hears about: the nearest living enemy, plus how many robots and drones are around.
-            Robot foe = null;
-            foreach (Robot o in _match.Robots)
-                if (o != r && o.Alive && o.Team != r.Team && (foe == null || Vec2.Distance(r.Position, o.Position) < Vec2.Distance(r.Position, foe.Position))) foe = o;
-            int dronesUp = 0;
-            foreach (Drone d in _match.Drones) if (d.Alive) dronesUp++;
-            string foeText = foe == null ? "No enemy left standing." :
-                $"Nearest enemy: {foe.Name} ({foe.Chassis} chassis), integrity {foe.Integrity * 100f:0}%, {Vec2.Distance(r.Position, foe.Position):0} units away.";
-            string crowd = _match.Robots.Count > 2 ? $" {_match.Robots.Count} robots in the match ({(_match.Teams ? "2v2 teams" : "free-for-all")})." : "";
-            string drones = dronesUp > 0 ? $" {dronesUp} hostile drones are flying (they shoot any robot within {_cfg.DroneRange:0} units)." : "";
             var req = new CoachHostRequest
             {
                 op = "order",
-                botName = $"{r.Name} ({r.Chassis} chassis)",
+                botName = OrderKeys.RobotLine(r),
                 note = words,
-                summary = $"Match time {_match.Time:0.0} s of {_cfg.MaxMatchSeconds:0}. This robot: integrity {r.Integrity * 100f:0}%, energy {r.Energy:0}. " + foeText + crowd + drones,
-                stance = StanceKey(cur.Stance), preferredRange = cur.PreferredRange, flank = FlankKey(cur.Flank), cover = CoverKey(cur.Cover),
-                retreatBelow = cur.RetreatBelow, targetPart = PartKey(cur.TargetPart), pickups = PickupKey(cur.Pickups),
+                summary = OrderKeys.Situation(_match, side),
+                stance = OrderKeys.Stance(cur.Stance), preferredRange = cur.PreferredRange, flank = OrderKeys.Flank(cur.Flank), cover = OrderKeys.Cover(cur.Cover),
+                retreatBelow = cur.RetreatBelow, targetPart = OrderKeys.Part(cur.TargetPart), pickups = OrderKeys.Pickups(cur.Pickups),
             };
             Match sentFor = _match;
             _orderMatch = _match;
@@ -128,14 +128,20 @@ namespace Coachbots.Viewer
                 Flash($"{Name(side)} ORDER FAILED: {(reply?.error ?? "no answer").ToUpperInvariant()}", 5f);
                 return;
             }
-            var orders = new CoachOrders(ParseStance(reply.stance), reply.preferredRange, ParseFlank(reply.flank), ParseCover(reply.cover),
-                reply.retreatBelow, ParsePart(reply.targetPart), ParsePickups(reply.pickups), words);
+            CoachOrders orders = OrderKeys.Make(reply.stance, reply.preferredRange, reply.flank, reply.cover, reply.retreatBelow, reply.targetPart, reply.pickups, words);
             if (!_match.GiveOrders(side, orders, out float wait))
             {
                 Flash(_match.IsOver ? "MATCH OVER: ORDERS NOT GIVEN" : $"{Name(side)}: NEXT ORDER IN {wait:0.0} S");
                 return;
             }
-            _orderReply[side] = string.IsNullOrWhiteSpace(reply.text) ? "COPY." : reply.text.Trim();
+            ShowOrderAck(side, reply.text, reply.milliseconds / 1000f);
+        }
+
+        /// <summary>The robot radios back: a boxed card over it with its reply and how long the orders took.</summary>
+        private void ShowOrderAck(int side, string text, float seconds)
+        {
+            if (side < 0 || side >= 4) return;
+            _orderReply[side] = string.IsNullOrWhiteSpace(text) ? "COPY." : text.Trim();
             _orderReplyAt[side] = Time.unscaledTime;
             Popup card = _popups.Push(side, "orders", 3.2f, Now, 3);
             if (card != null)
@@ -144,7 +150,7 @@ namespace Coachbots.Viewer
                 card.Accent = NeonPalette.Teams[side];
                 card.Lines.Clear();
                 card.Lines.Add(new PopupLine("\"" + _orderReply[side].ToUpperInvariant() + "\"", 10f, NeonPalette.Teams[side]));
-                card.Lines.Add(new PopupLine($"ORDERS IN {reply.milliseconds / 1000f:0.0} S", 7.5f, NeonPalette.TextDim));
+                card.Lines.Add(new PopupLine($"ORDERS IN {seconds:0.0} S", 7.5f, NeonPalette.TextDim));
             }
         }
 
@@ -161,6 +167,15 @@ namespace Coachbots.Viewer
                 float x = i == 0 ? 12f : w - 12f;
                 var align = i == 0 ? TextAlign.Left : TextAlign.Right;
                 float y = _cfg.ArenaHeight - 244f;
+                if (Online)
+                {
+                    if (OnlineOrdersLine(i, out string oh, out string ot))
+                    {
+                        _canvas.Text(oh, new Vector2(x, y), 7.5f, NeonPalette.TextDim, align, 0.1f);
+                        if (ot != null) _canvas.Text(ot, new Vector2(x, y - 12f), 8.5f, NeonPalette.Teams[i], align, 0.5f);
+                    }
+                    continue;
+                }
                 float cd = _match.OrderCooldownLeft(i);
                 string head = _orderPending[i] != null ? "ORDERS: SENDING" + new string('.', 1 + (int)(Time.unscaledTime * 3f) % 3)
                     : cd > 0f ? $"ORDERS  ·  NEXT IN {cd:0.0}S" : "ORDERS";
@@ -187,7 +202,7 @@ namespace Coachbots.Viewer
                 }
                 else body = _orderText.ToString().ToUpperInvariant() + ((int)(Time.unscaledTime * 2f) % 2 == 0 ? "_" : " ");
                 _canvas.Text(body, new Vector2(min.x + 12f, min.y + 12f), 10f, NeonPalette.Bright, TextAlign.Left, 0.4f);
-                string hint = _voiceHeld ? "LET GO OF V TO SEND" : $"ENTER SEND  ·  TAB SWITCH ROBOT  ·  ESC CANCEL  ·  MATCH AT X{orderSlowMotion * playbackSpeed:0.##}";
+                string hint = Online ? OnlineOrderHint() : _voiceHeld ? "LET GO OF V TO SEND" : $"ENTER SEND  ·  TAB SWITCH ROBOT  ·  ESC CANCEL  ·  MATCH AT X{orderSlowMotion * playbackSpeed:0.##}";
                 _canvas.Text(hint, new Vector2(max.x - 12f, max.y - 13f), 7.5f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
             }
 
@@ -211,7 +226,7 @@ namespace Coachbots.Viewer
             if (k == null) return;
             if (!_voiceHeld && !_voiceFinishing && k.vKey.wasPressedThisFrame && (!_orderOpen || _orderText.Length == 0))
             {
-                if (!_orderOpen) OpenOrderLine(_orderSide);
+                if (!_orderOpen) OpenOrderLine(_orderSide, false);
                 if (_orderOpen) StartVoice();
             }
             else if (_voiceHeld && !k.vKey.isPressed)
@@ -302,49 +317,6 @@ namespace Coachbots.Viewer
 #if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
             if (_dictation != null) { try { _dictation.Dispose(); } catch (System.Exception) { } _dictation = null; }
 #endif
-        }
-
-        // ------------------------------------------------------------ orders <-> strings
-
-        private static string StanceKey(Stance s) => s == Stance.Aggressive ? "aggressive" : s == Stance.Balanced ? "balanced" : s == Stance.Cautious ? "cautious" : "bot_decides";
-        private static string FlankKey(FlankSide f) => f == FlankSide.Left ? "left" : f == FlankSide.Right ? "right" : "bot_decides";
-        private static string CoverKey(CoverUse c) => c == CoverUse.HugCover ? "hug_cover" : c == CoverUse.FightInOpen ? "fight_in_open" : "bot_decides";
-        private static string PickupKey(PickupPolicy p) => p == PickupPolicy.Chase ? "chase" : p == PickupPolicy.Ignore ? "ignore" : "bot_decides";
-
-        private static string PartKey(PartId? p)
-        {
-            if (p == null) return "none";
-            switch (p.Value)
-            {
-                case PartId.RearHull: return "rear_hull";
-                case PartId.FrontHull: return "front_hull";
-                case PartId.TreadLeft: return "tread_left";
-                case PartId.TreadRight: return "tread_right";
-                case PartId.MainGun: return "main_gun";
-                case PartId.MachineGun: return "machine_gun";
-                case PartId.Radar: return "radar";
-                default: return "none";
-            }
-        }
-
-        private static Stance ParseStance(string s) => s == "aggressive" ? Stance.Aggressive : s == "balanced" ? Stance.Balanced : s == "cautious" ? Stance.Cautious : Stance.BotDecides;
-        private static FlankSide ParseFlank(string s) => s == "left" ? FlankSide.Left : s == "right" ? FlankSide.Right : FlankSide.BotDecides;
-        private static CoverUse ParseCover(string s) => s == "hug_cover" ? CoverUse.HugCover : s == "fight_in_open" ? CoverUse.FightInOpen : CoverUse.BotDecides;
-        private static PickupPolicy ParsePickups(string s) => s == "chase" ? PickupPolicy.Chase : s == "ignore" ? PickupPolicy.Ignore : PickupPolicy.BotDecides;
-
-        private static PartId? ParsePart(string s)
-        {
-            switch (s)
-            {
-                case "rear_hull": return PartId.RearHull;
-                case "front_hull": return PartId.FrontHull;
-                case "tread_left": return PartId.TreadLeft;
-                case "tread_right": return PartId.TreadRight;
-                case "main_gun": return PartId.MainGun;
-                case "machine_gun": return PartId.MachineGun;
-                case "radar": return PartId.Radar;
-                default: return null;
-            }
         }
     }
 }

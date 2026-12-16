@@ -25,6 +25,8 @@ namespace Coachbots.Net
         PickBot = 9,      // string sample bot name, or "" for random
         SetReady = 10,    // bool
         UpdateConfig = 11,// RoomConfig (host only, room waiting; resets everyone's ready)
+        Order = 12,       // string: a live order for your own robot (typed or spoken), mid-match
+        SlowMo = 13,      // bool: the order line opened (slows the match for everyone, from your budget) or closed
 
         // server -> client
         Welcome = 101,    // int clientId, int protocol, bool signedIn, string userId, string name
@@ -34,6 +36,60 @@ namespace Coachbots.Net
         Frame = 105,      // Frame
         MatchEnd = 106,   // MatchEndInfo
         Error = 107,      // string
+        OrderReply = 108, // OrderReplyInfo, to the player who gave the order only
+        PlayerStatus = 109,// PlayerStatusInfo, to one player: slow-mo budget and orders left
+        SlowMoState = 110,// SlowMoInfo, to everyone in the room when slow-mo starts or stops
+        MatchOrders = 111,// OrderLogEntry[], to everyone after the match: every order, revealed
+    }
+
+    /// <summary>The answer to one live order, sent only to the player who gave it.</summary>
+    public sealed class OrderReplyInfo
+    {
+        public bool Ok;
+        public int Robot = -1;
+        /// <summary>The robot's radioed acknowledgement.</summary>
+        public string Reply = "";
+        /// <summary>Why it failed (when not Ok).</summary>
+        public string Error = "";
+        /// <summary>The orders now in force, as CoachOrders.ToString() shows them.</summary>
+        public string Summary = "";
+        /// <summary>The words that were sent.</summary>
+        public string Words = "";
+        /// <summary>Match seconds until the next order is allowed.</summary>
+        public float Cooldown;
+        public int OrdersLeft;
+        public int Milliseconds;
+    }
+
+    /// <summary>One player's own limits during a match.</summary>
+    public sealed class PlayerStatusInfo
+    {
+        /// <summary>The robot this player controls, or -1.</summary>
+        public int Robot = -1;
+        public float SlowMoLeft;
+        public float SlowMoBudget;
+        public int OrdersLeft;
+        public int OrdersPerHour;
+    }
+
+    /// <summary>Whether the match is slowed down for an order, and by whom.</summary>
+    public sealed class SlowMoInfo
+    {
+        public bool On;
+        public float Factor = 1f;
+        /// <summary>Names of the players holding it, joined for display.</summary>
+        public string Who = "";
+    }
+
+    /// <summary>One order given during a match, revealed to everyone after it ends.</summary>
+    public sealed class OrderLogEntry
+    {
+        public float Time;
+        public int Robot;
+        public string Player = "";
+        public string Words = "";
+        public string Summary = "";
+        public string Reply = "";
     }
 
     /// <summary>One line of the lobby list.</summary>
@@ -210,7 +266,7 @@ namespace Coachbots.Net
     /// </summary>
     public static class Codec
     {
-        public const int ProtocolVersion = 2;
+        public const int ProtocolVersion = 3;
         /// <summary>Largest message a client may send; anything bigger is refused.</summary>
         public const int MaxClientMessage = 16 * 1024;
 
@@ -238,6 +294,53 @@ namespace Coachbots.Net
         public static byte[] PickBot(string bot) => Build(MsgType.PickBot, w => WriteString(w, bot ?? ""));
         public static byte[] SetReady(bool ready) => Build(MsgType.SetReady, w => w.Write(ready));
         public static byte[] UpdateConfig(RoomConfig c) => Build(MsgType.UpdateConfig, w => Write(w, c));
+        public static byte[] Order(string words) => Build(MsgType.Order, w => WriteString(w, words));
+        public static byte[] SlowMo(bool on) => Build(MsgType.SlowMo, w => w.Write(on));
+
+        public static byte[] OrderReply(OrderReplyInfo o) => Build(MsgType.OrderReply, w =>
+        {
+            w.Write(o.Ok); w.Write(o.Robot); WriteString(w, o.Reply); WriteString(w, o.Error); WriteString(w, o.Summary); WriteString(w, o.Words);
+            w.Write(o.Cooldown); w.Write(o.OrdersLeft); w.Write(o.Milliseconds);
+        });
+        public static OrderReplyInfo ReadOrderReply(BinaryReader r) => new OrderReplyInfo
+        {
+            Ok = r.ReadBoolean(), Robot = r.ReadInt32(), Reply = ReadString(r) ?? "", Error = ReadString(r) ?? "", Summary = ReadString(r) ?? "",
+            Words = ReadString(r) ?? "", Cooldown = r.ReadSingle(), OrdersLeft = r.ReadInt32(), Milliseconds = r.ReadInt32(),
+        };
+
+        public static byte[] PlayerStatus(PlayerStatusInfo s) => Build(MsgType.PlayerStatus, w =>
+        {
+            w.Write(s.Robot); w.Write(s.SlowMoLeft); w.Write(s.SlowMoBudget); w.Write(s.OrdersLeft); w.Write(s.OrdersPerHour);
+        });
+        public static PlayerStatusInfo ReadPlayerStatus(BinaryReader r) => new PlayerStatusInfo
+        {
+            Robot = r.ReadInt32(), SlowMoLeft = r.ReadSingle(), SlowMoBudget = r.ReadSingle(), OrdersLeft = r.ReadInt32(), OrdersPerHour = r.ReadInt32(),
+        };
+
+        public static byte[] SlowMoState(SlowMoInfo s) => Build(MsgType.SlowMoState, w => { w.Write(s.On); w.Write(s.Factor); WriteString(w, s.Who); });
+        public static SlowMoInfo ReadSlowMoState(BinaryReader r) => new SlowMoInfo { On = r.ReadBoolean(), Factor = r.ReadSingle(), Who = ReadString(r) ?? "" };
+
+        public static byte[] MatchOrders(IReadOnlyList<OrderLogEntry> log) => Build(MsgType.MatchOrders, w =>
+        {
+            w.Write(log.Count);
+            foreach (OrderLogEntry e in log)
+            {
+                w.Write(e.Time); w.Write(e.Robot); WriteString(w, e.Player); WriteString(w, e.Words); WriteString(w, e.Summary); WriteString(w, e.Reply);
+            }
+        });
+        public static List<OrderLogEntry> ReadMatchOrders(BinaryReader r)
+        {
+            int n = r.ReadInt32();
+            if (n < 0 || n > 10000) throw new InvalidDataException("bad order log");
+            var list = new List<OrderLogEntry>(n);
+            for (int i = 0; i < n; i++)
+                list.Add(new OrderLogEntry
+                {
+                    Time = r.ReadSingle(), Robot = r.ReadInt32(), Player = ReadString(r) ?? "", Words = ReadString(r) ?? "",
+                    Summary = ReadString(r) ?? "", Reply = ReadString(r) ?? "",
+                });
+            return list;
+        }
 
         public static byte[] Welcome(int clientId, bool signedIn, string userId, string name) => Build(MsgType.Welcome, w =>
         {

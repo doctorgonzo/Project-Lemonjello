@@ -316,7 +316,9 @@ namespace Coachbots.Viewer
                         break;
                     }
                     case SimEventType.OrdersGiven:
-                        AddFeed(e, $"{Name(e.Robot)} ORDERS: {e.Text}", NeonPalette.Teams[e.Robot]);
+                        // Online the words are blanked for everyone: show your own from the server's reply, others' not at all.
+                        if (!string.IsNullOrEmpty(e.Text)) AddFeed(e, $"{Name(e.Robot)} ORDERS: {e.Text}", NeonPalette.Teams[e.Robot]);
+                        else if (Online && e.Robot == _myRobot && _onlineOrdersSummary != null) AddFeed(e, $"{Name(e.Robot)} ORDERS: {_onlineOrdersSummary}", NeonPalette.Teams[e.Robot]);
                         break;
                     case SimEventType.MatchEnded:
                         AddFeed(e, e.Robot < 0 ? "DRAW" : $"{WinnerName(e.Robot)} {(_match.Teams ? "WIN" : "WINS")}", NeonPalette.Bright);
@@ -956,7 +958,11 @@ namespace Coachbots.Viewer
             // Top strip.
             _canvas.Line(new Vector2(0f, top), new Vector2(w, top), 1f, NeonPalette.GridMajor, 0f);
             string status = _paused ? "PAUSED" : $"X{playbackSpeed:0.###}";
-            _canvas.Text($"{_arenas[_arenaPicked].Name.ToUpperInvariant()}{(_arenaSel == 0 ? " (RANDOM)" : "")}  ·  {FormatTime(_match.Time)}{(InSeries ? "" : $"  ·  TICK {_match.Tick}")}  ·  SEED {seed}{SeriesTag}{(_cfg.RadarSeesThroughCover ? "" : "  ·  RADAR BLOCKED BY COVER")}  ·  {status}", new Vector2(w * 0.5f, top + 14f), 12f, NeonPalette.Text, TextAlign.Center, 0.4f);
+            int arenaShown = Online ? _mirror.Start.Settings.Arena : _arenaPicked;
+            string arenaTag = Online ? "" : _arenaSel == 0 ? " (RANDOM)" : "";
+            int seedShown = Online ? _mirror.Start.Settings.Seed : seed;
+            if (Online) status = _slowMo.On ? "SLOW-MO" : "LIVE";
+            _canvas.Text($"{_arenas[arenaShown].Name.ToUpperInvariant()}{arenaTag}  ·  {FormatTime(_match.Time)}{(InSeries ? "" : $"  ·  TICK {_match.Tick}")}  ·  SEED {seedShown}{SeriesTag}{(_cfg.RadarSeesThroughCover ? "" : "  ·  RADAR BLOCKED BY COVER")}  ·  {status}", new Vector2(w * 0.5f, top + 14f), 12f, NeonPalette.Text, TextAlign.Center, 0.4f);
             if (_match.Robots.Count == 2)
             {
                 for (int i = 0; i < 2; i++)
@@ -994,7 +1000,8 @@ namespace Coachbots.Viewer
 
             DrawGhostHud(w);
             DrawOnlineStatus(w);
-            if (Online) _canvas.Text(_match.IsOver ? "ENTER BACK TO THE ROOM  ·  ESC LEAVE THE ROOM" : "ESC LEAVE THE ROOM (YOUR ROBOT FIGHTS ON)", new Vector2(w - 12f, 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            DrawOnlineOrdersHud(w);
+            if (Online) _canvas.Text(_match.IsOver ? "ENTER BACK TO THE ROOM  ·  ESC LEAVE THE ROOM" : _myRobot >= 0 ? "T ORDERS  ·  HOLD V TALK  ·  ESC LEAVE THE ROOM (YOUR ROBOT FIGHTS ON)" : "WATCHING  ·  ESC LEAVE THE ROOM", new Vector2(w - 12f, 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
             else _canvas.Text((_ghosts[0] != null || _ghosts[1] != null ? "G GHOST  ·  " : "") + "T ORDERS  ·  HOLD V TALK  ·  C COACH  ·  SPACE PAUSE  ·  ←/→ SPEED  ·  . STEP  ·  R RESTART  ·  N NEXT SEED  ·  ESC SETUP", new Vector2(w - 12f, 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
 
             if (_match.IsOver)
