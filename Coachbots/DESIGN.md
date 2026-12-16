@@ -28,7 +28,7 @@ second main gun (see **Loadouts**); a part a chassis doesn't fit can't fire, be 
 | Machine gun | Worse accuracy, slower fire rate | Can't fire |
 | Radar | Shorter scan range | Blind, except the direction hits come from |
 
-**Radar and movement:** radar reaches about **31%** of its normal range while moving (raised from 25% by +25%) and **150%** *(proposed)* while holding still (both tunable).
+**Radar and movement:** radar reaches about **47%** of its normal range while moving (raised from 25% by +25%, then from 31% by +50% on 2026-12-15) and **150%** *(proposed)* while holding still (both tunable).
 **Opening boost:** for the first **5 seconds** of a match, radar range is **2×** normal *(proposed)*, moving or not, so robots can find each other across the arena.
 
 **Ramming:** a collision does a little health damage to the part it strikes, **only if that part has no armor left**. It never wears armor. *(proposed)* up to 4 damage at full closing speed, nothing below 30 u/s.
@@ -162,7 +162,7 @@ Damaged guns: spread grows by up to +6° and fire interval by up to ×2 as healt
 | One tread destroyed | −50% top speed, pulls 25 °/s toward that side |
 | Damaged treads | top speed and turning scale down to 60% at 0 health; pull up to 25 °/s toward the more damaged side |
 | Rear hull destroyed | −60% top speed, −50% turning |
-| Radar | 45° cone, 750 u normal range (1125 still, ~190 moving), sweeps 180 °/s; range drops to 40% as health falls to 0 |
+| Radar | 45° cone, 750 u normal range (1125 still, ~350 moving), sweeps 180 °/s; range drops to 40% as health falls to 0 |
 | Mounted-part hit chance | front hull → guns 20%, rear hull → radar 15% |
 | Ricochet angle | 70° |
 

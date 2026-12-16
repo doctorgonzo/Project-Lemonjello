@@ -151,8 +151,8 @@ namespace Coachbots.Sim
         public float RadarMinRangeMultiplier = 0.4f;
         /// <summary>Radar range multiplier while holding still.</summary>
         public float RadarStillRangeMultiplier = 1.5f;
-        /// <summary>Radar range multiplier while moving.</summary>
-        public float RadarMovingRangeMultiplier = 0.3125f;
+        /// <summary>Radar range multiplier while moving (raised 50% from 0.3125 by the designer 2026-12-15).</summary>
+        public float RadarMovingRangeMultiplier = 0.46875f;
         /// <summary>Speed (fraction of top speed) at which the moving penalty fully applies. Below it, range blends from still to moving.</summary>
         public float RadarMovingSpeedFraction = 0.15f;
         /// <summary>For this many seconds at the start of a match, radar gets a boosted range, moving or not.</summary>

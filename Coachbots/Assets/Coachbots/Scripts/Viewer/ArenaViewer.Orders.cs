@@ -218,8 +218,15 @@ namespace Coachbots.Viewer
             if (_voiceFinishing && Time.unscaledTime > _voiceFinishBy) FinishVoice();
         }
 
+        /// <summary>Set once Windows refuses dictation, so V stops retrying the microphone for this session.</summary>
+        private bool _voiceUnavailable;
+
+        private void VoiceOffMessage() =>
+            Flash("VOICE IS OFF IN WINDOWS: SETTINGS > PRIVACY & SECURITY > SPEECH > TURN ON ONLINE SPEECH RECOGNITION.  T TO TYPE INSTEAD", 7f);
+
         private void StartVoice()
         {
+            if (_voiceUnavailable) { VoiceOffMessage(); CloseOrderLine(); return; }
 #if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
             try
             {
@@ -236,7 +243,8 @@ namespace Coachbots.Viewer
                     _dictation.DictationComplete += cause => { if (_voiceFinishing) FinishVoice(); };
                     _dictation.DictationError += (error, hresult) =>
                     {
-                        Flash("VOICE: " + error.ToUpperInvariant() + "  (CHECK WINDOWS SETTINGS > PRIVACY > SPEECH)", 6f);
+                        _voiceUnavailable = true;
+                        VoiceOffMessage();
                         StopVoice(false);
                     };
                 }
