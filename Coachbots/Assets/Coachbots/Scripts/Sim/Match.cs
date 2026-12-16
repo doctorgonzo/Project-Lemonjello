@@ -1079,6 +1079,16 @@ namespace Coachbots.Sim
         }
 
         /// <summary>A fingerprint of the match state. Two runs with the same inputs must give the same value.</summary>
+        // ------------------------------------------------------------ network mirror
+        // A multiplayer client never steps its match: MatchMirror copies the server's state in through these.
+
+        internal List<Projectile> MirrorProjectiles => _projectiles;
+        internal List<Pickup> MirrorPickups => _pickups;
+        internal List<Drone> MirrorDrones => _drones;
+        internal List<SimEvent> MirrorEvents => _events;
+        internal void MirrorSetTick(int tick) => Tick = tick;
+        internal void MirrorEnd(MatchResult result) { Result = result; IsOver = true; }
+
         public ulong StateHash()
         {
             ulong h = 1469598103934665603UL;

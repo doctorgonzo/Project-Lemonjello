@@ -132,6 +132,7 @@ namespace Coachbots.Viewer
                 if (k.leftArrowKey.wasPressedThisFrame) Change(_focus, -1);
                 if (k.rightArrowKey.wasPressedThisFrame) Change(_focus, 1);
                 if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame) { StartFromSetup(); return; }
+                if (k.wKey.wasPressedThisFrame) { StartOnline(); return; } // multiplayer test path until the lobby (phase 3)
                 if (k.escapeKey.wasPressedThisFrame && _match != null) { _inSetup = false; return; }
             }
 
@@ -237,6 +238,8 @@ namespace Coachbots.Viewer
             _canvas.Text($"SEED {seed}", new Vector2(w * 0.5f, 92f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
             _canvas.Text("UP/DOWN OR TAB CHOOSE  ·  LEFT/RIGHT CHANGE  ·  ENTER START  ·  CLICKING WORKS TOO", new Vector2(w * 0.5f, 40f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
             if (_match != null) _canvas.Text("ESC  BACK TO MATCH", new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            _canvas.Text("TEST  ·  W  WATCH THIS MATCH ON THE LOCAL SERVER", new Vector2(20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
+            if (_netSetupNote.Length > 0) _canvas.Text(_netSetupNote, new Vector2(w * 0.5f, 64f), 9f, NeonPalette.Amber, TextAlign.Center, 0.3f);
         }
 
         /// <summary>The drone count slider: label on the left, a 0-6 track with notches on the right. Returns the track rect.</summary>

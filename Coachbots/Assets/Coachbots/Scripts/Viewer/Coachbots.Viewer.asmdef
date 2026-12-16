@@ -5,6 +5,7 @@
         "Coachbots.Api",
         "Coachbots.Sim",
         "Coachbots.Bots.Samples",
+        "Coachbots.Net",
         "Unity.RenderPipelines.Universal.Runtime",
         "Unity.RenderPipelines.Core.Runtime",
         "Unity.InputSystem"

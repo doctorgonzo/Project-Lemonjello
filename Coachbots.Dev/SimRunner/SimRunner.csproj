@@ -12,9 +12,12 @@
   <ItemGroup>
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Sim\**\*.cs" />
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Bots\**\*.cs" />
+    <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Net\**\*.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- The API comes from its own assembly, as in Unity, so sandbox-compiled bots bind to the same types. -->
     <ProjectReference Include="..\Coach\Coach.csproj" />
+    <!-- Built alongside so the multiplayer checks can start it; not referenced as an assembly. -->
+    <ProjectReference Include="..\Server\Coachbots.Server.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

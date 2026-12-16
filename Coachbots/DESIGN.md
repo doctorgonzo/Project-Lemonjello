@@ -102,6 +102,17 @@ Getting around cover is a built-in game service, so AI-written code spends its e
 - Live orders: **any robot**, Tab cycles through all of them. Code coaching works for every robot (Tab pages through them). Series and before/after ghosts stay one-on-one.
 - HUD: compact panels, two stacked in each top corner.
 
+## Multiplayer (decided 2026-12-16; plan in MULTIPLAYER_PLAN.md, not built yet)
+- **Seats:** up to 4 humans per room, each coaching their own robot; empty robot seats filled by AI-only bots.
+- **Finding games:** public lobby list. **Identity:** sign in with Google or Discord; your bot library lives on the server, and you can bring any saved bot.
+- **Live orders:** opening the order line slows everyone to ×0.25, up to 10 s per player per match; voice orders unaffected.
+- **Coaching break:** timer, ended early when everyone is ready.
+- **Secrecy:** code and orders private during play, both sides revealed on the results screen.
+- **Format:** room host picks single match or best-of series. **Spectators:** anyone can watch from the lobby.
+- **AI cost:** the designer's key pays, about 60 live orders and 20 code rewrites per player per hour.
+- **Disconnects:** the robot fights on with its current code and last order; the player can rejoin.
+- **Hosting:** the designer's PC (tunnel) for friend tests, then a cloud VM. **Web build:** dropped for now.
+
 ## Before/after and series (decided 2026-12-15)
 - **Ghost overlay:** when a robot fields a coached version, the version it was coached from replays on the same seed, arena and opponent in the background. Its path shows as a faint dashed trail and outline, with a "PATHS SPLIT" marker where the new version first leaves the old route, and an X where the old one was knocked out. The HUD and the result card say how the old version did. **G** toggles it.
 - **Code changes:** the coach screen keeps the AI's plain-English change list. **F2** (or the button) opens a side-by-side diff: removed lines red on the left, added lines green on the right, long unchanged runs folded. Up/Down/wheel scroll, PgUp/PgDn, N/P jump between changes, Esc back.

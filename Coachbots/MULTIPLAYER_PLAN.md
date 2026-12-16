@@ -1,0 +1,222 @@
+# Coachbots multiplayer plan
+
+Draft, 2026-12-16. Nothing here is built yet. **Decisions marked 🎨 are yours** (creative or product calls). Decisions marked 🔧 are technical: I give a recommendation and the reason, and you can overrule it.
+
+## Your decisions (2026-12-16)
+
+| # | Decision | Your answer |
+|---|---|---|
+| D1 | Who plays whom | **Humans + AI fill-ins**: up to **4 humans** per room; empty robot seats are filled by AI-only bots |
+| D2 | Finding each other | **Public lobby list** of open rooms |
+| D3 | Identity | **Sign in with Google or Discord**; bot library stored on the server |
+| D4 | Slow-mo order line | **Slow-mo budget**: opening the order line slows everyone to ×0.25, up to **10 s per player per match**; voice orders unaffected |
+| D5 | Coaching break | **Timer, and "ready" ends it early** (length *(proposed: 90 s)*) |
+| D6 | Secrecy | **Private during play, revealed after the match**: both sides' code diffs and orders on the results screen |
+| D7 | Bots brought in | **Any bot from your saved library** |
+| D8 | Format | **Room host picks** single match or best-of series |
+| D9 | Spectators | **Anyone can watch** from the lobby (never sees private orders until the reveal) |
+| D10 | AI cost | **Your key pays, with generous limits**: about **60 live orders and 20 code rewrites per player per hour** |
+| D11 | Disconnects | **Robot fights on** with its current code and last order; the player can rejoin mid-match |
+| D12 | Hosting | **Your PC first** (with a tunnel) while testing with friends, **then a cloud VM** |
+| — | Web build | **Dropped** for now (designer 2026-12-16). Phase 7 is off the plan; §5 stays as reference only |
+
+Still open, to decide when we reach them: which AI bots fill empty seats (sample bots, or the host's saved bots), the coaching-break length, lobby room settings (name, password option, max seats), and how the results-screen reveal looks.
+
+---
+
+## 1. What multiplayer means here
+
+Today one person sits at one screen, picks every robot, and coaches all of them. Multiplayer means **each human owns and coaches their own robot(s)**:
+
+- each player gives their own live orders during the match;
+- each player writes their own coaching notes between rounds, and only their own bots get rewritten;
+- the match plays out on every player's screen at the same time.
+
+### 🎨 D1. Who plays whom?
+- **A.** 1v1 only (two humans, one robot each) to start; more later.
+- **B.** Up to 4 humans, one robot each (free-for-all or 2v2 human teams).
+- **C.** Humans plus AI-only robots filling empty seats (the sample bots, or a player's saved bots playing unattended).
+
+### 🎨 D2. How do players find each other?
+- **A.** Private room codes ("join ABCD"), friends only.
+- **B.** A public lobby list of open rooms.
+- **C.** Automatic matchmaking queue (needs enough players online).
+- **D.** A then B, then C later.
+
+### 🎨 D3. Identity
+- **A.** No accounts: type a display name, bots live with the session/room only.
+- **B.** Lightweight accounts (name + password or e-mail link) so your bot library follows you between sessions and machines.
+- **C.** Sign in with an existing provider (Google, Discord, Steam).
+
+---
+
+## 2. Architecture
+
+### 🔧 T1. Authoritative game server (recommended)
+
+One server process runs every match; clients send inputs and draw what the server tells them.
+
+**Why not peer-to-peer lockstep** (each client simulates the same match from the same inputs, like our replays do)?
+1. **AI-written bot code is compiled C#.** It must run inside our sandbox, and it can't run in a browser at all (see §5). A server can run it for everyone.
+2. **The API key must never reach a player's machine.** All Claude calls (live orders, code coaching) have to happen server-side anyway.
+3. **Cross-machine determinism isn't guaranteed.** Our match is deterministic on one machine, but `MathF.Sin/Cos/Atan2` and float behaviour can differ slightly between CPUs, browsers and Unity builds. A one-bit drift makes lockstep matches split apart. A server-run match can't desync.
+4. **Cheating:** a client can't edit its robot's health or peek at the other coach's orders if it never holds the authoritative state.
+
+**Why it's cheap for us:** `Coachbots.Api`, `Coachbots.Sim` and the sample bots are already engine-free. SimRunner already runs whole matches in plain .NET, and CoachHost already does the AI coaching, compiling and sandboxing outside Unity. The server reuses all of that unchanged.
+
+### 🔧 T2. Server technology (recommended: plain .NET, not a headless Unity server)
+- **Recommended:** a new `Coachbots.Server` project (ASP.NET Core, WebSockets), compiling the same shared sources as SimRunner and CoachHost. It's light to host, starts fast, and runs one thread pool for many rooms.
+- **Alternative:** a headless Unity dedicated server with Netcode for GameObjects. It's heavier to host, and nothing in our match needs Unity on the server.
+- **Consequence:** the client talks a small custom message protocol over WebSockets instead of using Netcode for GameObjects' synced objects. That suits us, because the viewer already draws from plain sim objects.
+
+### 🔧 T3. Transport: WebSockets everywhere
+Browsers can't open raw TCP/UDP sockets, so a web build has to use WebSockets ([Unity Web networking](https://docs.unity3d.com/Manual/webgl-networking.html)). Using WebSockets for the desktop build too gives one protocol and one server. They must be secure WebSockets (`wss://`) when the game is served over HTTPS.
+
+### Data flow
+
+```
+ client (Unity, desktop or web)                server (Coachbots.Server, .NET)
+ ─────────────────────────────                 ───────────────────────────────
+ join room, pick bot, ready      ──────────►   room: seats, settings, bot picks
+                                               Match.Step() 60×/s (same code as now)
+ draw interpolated snapshots     ◄──────────   snapshot 20×/s: poses, parts, shots, drones, pickups
+ effects / feed / popups         ◄──────────   SimEvents (reliable, in order)
+ live order text (typed/voice)   ──────────►   Sonnet 5.5 translator → GiveOrders (cooldown enforced here)
+ robot's radio reply             ◄──────────   (sent only to that robot's coach)
+ coaching note between rounds    ──────────►   BotAuthor → compile → sandbox → player's library
+ "new version ready" + diff      ◄──────────
+```
+
+**Bandwidth estimate:** about 1 KB per snapshot with 4 robots, 6 drones and a busy sky of shots, at 20 snapshots/s. That's about 20 KB/s per player, which is fine for any connection.
+
+**Latency:** clients draw about 100 ms behind the newest snapshot and interpolate, so motion looks smooth. Robots are AI-driven, so nobody steers in real time and 100–200 ms of lag is invisible. Orders already take about 2 s to translate.
+
+---
+
+## 3. Decisions about the match itself
+
+### 🎨 D4. The slow-motion order line
+Single-player slows the match to ×0.25 while you type an order. With two humans that can't stay as it is.
+- **A.** No slow-down in multiplayer: type fast or use voice.
+- **B.** Anyone opening the order line slows the match for everyone (open to abuse; needs a per-player budget, e.g. 10 s of slow-mo per match).
+- **C.** A limited number of short "timeouts" per player per match that pause everyone.
+
+### 🎨 D5. Coaching break between rounds
+- **A.** A fixed timer (e.g. 60 or 90 s) for everyone; the next round starts when it ends or when all players are ready.
+- **B.** No timer: the round starts when everyone presses ready.
+- **C.** Timer, plus "ready" ends it early.
+
+### 🎨 D6. Can you see the other side's code and orders?
+- **A.** Fully private: you see only your own bot's code, diff and orders (orders are already private in match reports).
+- **B.** Revealed after the match (both diffs shown on the results screen).
+- **C.** Always visible: a spectator-style "open book" mode.
+
+### 🎨 D7. Which bots can a player bring?
+- **A.** Start from a sample bot each session and coach it up during a series.
+- **B.** Any bot from your saved library (needs D3 B or C so the library is stored on the server).
+- **C.** A or B, chosen per room.
+
+### 🎨 D8. Format
+- **A.** Single matches.
+- **B.** Best-of series (as now: arenas rotate, coaching between rounds).
+- **C.** Both, room host picks.
+
+### 🎨 D9. Spectators
+- **A.** None at first.
+- **B.** Anyone with the room code can watch (they see snapshots and the feed, not private orders).
+
+### 🎨 D10. Who pays for the AI calls?
+Every live order (~300 tokens on Sonnet 5.5) and every code rewrite (several thousand tokens) costs money on the key it runs on.
+- **A.** Your key pays for everyone, with per-player limits (e.g. N rewrites and M orders per hour).
+- **B.** Players bring their own Anthropic key (entered once, stored only on the server, never shown back).
+- **C.** Free tier with tight limits, plus option B for more.
+
+### 🎨 D11. Disconnects
+- **A.** A dropped player's robot keeps fighting on its current code and orders; they can rejoin within the match.
+- **B.** The match pauses up to N seconds for them to reconnect.
+- **C.** A forfeit after N seconds.
+
+---
+
+## 4. Build phases
+
+Each phase ends in something you can test. Sim-side checks run in SimRunner as now, and you do the Unity testing.
+
+| # | Phase | What gets built | Done when |
+|---|---|---|---|
+| 0 | **Decisions** ✅ | Your answers to D1–D12 (table at the top) | Recorded in DESIGN.md |
+| 1 | **Server skeleton** ✅ (2026-12-16) | `Coachbots.Server`: rooms, a WebSocket endpoint, runs a Match at 60 Hz, streams snapshots and events. A headless test client in SimRunner | A test client receives a full match whose final state matches the same match run locally |
+| 2 | **Viewer refactor** ✅ (2026-12-16) | The viewer draws from a "match view" interface, fed either by a local Match (single-player, unchanged) or by network snapshots with interpolation | Single-player looks and plays exactly as now; the viewer can draw a server match |
+| 3 | **Lobby and rooms** | Create/join room (per D2), seat and robot pick, ready-up, start; per D3 for names/accounts | Two Unity clients on one PC play a server match with sample bots |
+| 4 | **Live orders online** | Order line and voice send text to the server; the server translates (Sonnet 5.5) and applies orders with the cooldown; the reply goes to that coach only; slow-mo per D4 | Each player orders only their own robot; opponents never see the orders |
+| 5 | **Code coaching online** | Server-side BotAuthor, compiler, sandbox and per-player library; coaching break per D5; diffs per D6; spend limits per D10 | A player's note rewrites only their bot, and the new version fights next round |
+| 6 | **Series, rematch, resilience** | Series per D8, rematches, reconnect per D11, spectators per D9 | A best-of-3 survives one client dropping and rejoining |
+| ~~7~~ | ~~**Web build**~~ (dropped 2026-12-16) | See §5: browser WebSocket bridge, Web Speech voice, web-safe code paths | The game runs in Chrome against the server |
+| 8 | **Hosting** | Deploy the server (TLS/`wss`), static hosting for the web build, logging, spend caps and alerts | Friends can play from their own machines |
+
+**Size, roughly:**
+- Phases 1, 3 and 4 are medium.
+- Phase 2 is the largest client change: the viewer currently reads `Match`/`Robot` objects directly in 80+ places.
+- Phase 5 is mostly moving the existing CoachHost logic behind the server.
+- Phase 8 depends on your hosting choice (🎨/🔧 D12).
+
+### 🎨 D12. Hosting (a cost decision)
+- **A.** Your own PC as the server while testing with friends (free; needs port forwarding or a tunnel).
+- **B.** A small cloud VM (a few dollars to low tens of dollars a month).
+- **C.** A managed container service that scales with players (more setup, pay per use).
+
+---
+
+## Phase 1 notes (built 2026-12-16)
+
+- **Server:** `Coachbots.Dev/Server` (ASP.NET Core, .NET 10). Run it with `dotnet run -c Release` in that folder. It listens on `http://127.0.0.1:5280` (WebSocket at `/ws`), localhost only until sign-in exists.
+- **Shared protocol:** `Assets/Coachbots/Scripts/Net` (engine-free `Coachbots.Net` assembly, compiled by Unity, the server and SimRunner). It has binary messages, `MatchSettings` and `MatchSetup` (builds a match from settings), and `Frame` snapshots carrying the events since the last frame.
+- **Rooms:** create (the creator watches), list, watch (also mid-match), start, leave. A room that never started closes when empty. A running match keeps going with nobody watching, and a finished room closes 30 s after the end.
+- **Loop:** 60 ticks/s, a frame every 3rd tick (20/s), about 630 bytes per frame with 4 robots and 3 drones (about 12 KB/s per watcher).
+- **Checks:** `dotnet run -c Release -- net` in SimRunner (also part of the full run). It starts the real server and confirms:
+  - streamed matches equal local runs frame for frame, with every event once and in order and the same final hash and result;
+  - mid-match watchers get the same match;
+  - server-picked random seeds and arenas replay;
+  - 8 rooms at once stream correctly;
+  - normal speed runs in real time;
+  - bad settings and junk messages are refused without taking the server down.
+- **Not yet:** seats and owned robots (phase 3); sample bots only, no saved/coached bots (phase 5); no Unity client (phase 2).
+
+## Phase 2 notes (built 2026-12-16)
+
+- **Approach (🔧):** a *mirror* match instead of rewriting the viewer. `MatchMirror` (Net) builds a real `Match` with placeholder bots and the server's names/chassis, never steps it, and copies each frame in. Between frames (3 ticks apart) positions and angles are interpolated tick by tick; parts and flags change on the frame; each event lands on its own tick. The viewer draws the mirror with no changes to its drawing code, and single-player still steps a local match exactly as before.
+- **Playback:** `PlaybackClock` shows the match about 100 ms behind the newest frame and catches up after a stall. `NetClient` is the game's WebSocket connection (background tasks, messages drained once per game frame).
+- **In Unity (test path until the phase 3 lobby):** on the setup screen, press **W** to send the current picks (sample bots only) to the local server and watch the match there. Start the server first (`dotnet run -c Release` in `Coachbots.Dev/Server`). Esc leaves. Orders, coaching, pause and speed keys are off while watching.
+- **Checks:** the mirror equals the server's state on every frame (2,311 frames over 1v1, 4-robot and 2v2-with-6-drones matches); interpolated robots stay within 1.7 units of the truth; every event once, in order; right end tick and result, also for late watchers; playback paces correctly with jitter and recovers from a 400 ms stall; the game's NetClient plays a whole server match; an unreachable server fails with a reason.
+- **Testing two players in Unity (from phase 3):** needs a second game instance. Options: Unity's own **Multiplayer Play Mode** package (extra virtual players inside one editor), **ParrelSync** (a cloned project in a second editor), or a standalone build next to the editor. To decide at phase 3.
+
+## 5. Can it run in a browser?
+
+**Yes, as a client of the server above. Not as the game exists today.** Five things in the current build can't work in a browser, and each has a fix:
+
+| Today | Why it fails in a browser | Fix |
+|---|---|---|
+| **AI coaching:** CoachLink starts the CoachHost program with `Process.Start` and reads it on a background thread, with the API key in its environment | Browsers can't start programs, managed C# threads aren't available on the Web platform ([Unity Web limitations](https://docs.unity3d.com/Manual/webgl-technical-overview.html)), and the key must never be in a web page | All coaching goes through the server (phases 4–5) |
+| **AI-written bots** load as compiled DLLs with `Assembly.Load(bytes)` | Web builds are ahead-of-time compiled (IL2CPP/WebAssembly); newly loaded C# can't be compiled at runtime there | AI-written bots run on the server; browsers only draw them. Sample bots are built in, so they still run locally for offline single-player |
+| **Voice:** Windows `DictationRecognizer` | Windows-only | The browser's Web Speech API through a small JavaScript plug-in ([MDN: Web Speech API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Speech_API/Using_the_Web_Speech_API)). Good in Chrome and Edge, patchy elsewhere; speech goes to the browser maker's service |
+| **Bot library** saved as files on disk | No normal file system in a browser | Stored on the server (D3 B/C), or in browser storage for offline single-player |
+| **Networking** | No `System.Net` sockets in a browser; .NET's ClientWebSocket isn't supported there ([Unity Web networking](https://docs.unity3d.com/Manual/webgl-networking.html), [Web .NET API support](https://docs.unity3d.com/Manual/web-dotnet-api-support.html)) | The browser's own WebSocket via a JavaScript plug-in (or Unity Transport's WebSocket mode, [docs](https://docs.unity3d.com/Packages/com.unity.transport@2.5/manual/websockets.html)) |
+
+**Things that should be fine in a browser:**
+- **Simulation speed:** the match is light (SimRunner plays hundreds of full matches in one test run on one thread). A web client only interpolates snapshots anyway.
+- **Rendering:** the neon look is lines and fills through URP with bloom, which the Web platform supports. Bloom cost on low-end laptops needs a check, with a quality toggle as the fallback.
+- **Offline single-player on the web:** works with the sample bots, but without coaching, which needs the server.
+
+**What it costs to try:**
+- A web build of the current single-player game, without coaching and voice and with sample bots only, is a small job. It mostly means hiding the Windows-only and process-based code behind `#if !UNITY_WEBGL` and adding the Web build target.
+- A good first step is to check performance and looks in a browser before the multiplayer work starts.
+- The full web experience (coaching, voice, multiplayer) arrives with phases 4–7.
+
+---
+
+## 6. Risks to watch
+
+- **AI cost runaway:** solved by D10 limits plus server-side spend caps and alerts.
+- **Sandbox escape attempts:** player-written notes steer the AI that writes code. Our compile-time sandbox and op budget already block file, network and reflection access, and the server runs it the same way. Bot runs could also be isolated per room process.
+- **Server load:** each match is cheap. AI-written bots run under the op budget per tick. A small VM should handle many rooms. Measure in phase 1.
+- **Viewer refactor regressions (phase 2):** single-player must stay identical. A replay comparison (local vs streamed, same seed) guards it.

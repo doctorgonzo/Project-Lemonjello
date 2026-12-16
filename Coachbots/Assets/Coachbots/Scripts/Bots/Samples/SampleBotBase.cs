@@ -458,18 +458,50 @@ namespace Coachbots.Bots.Samples
             }
         }
 
+        private float _droneHitAt = -99f, _droneHitFrom, _glanceUntil = -99f;
+        // Drones seen recently: id -> (position, velocity, time seen, health). Radar usually points at the enemy,
+        // so a drone seen a moment ago is remembered for a couple of seconds instead of forgotten.
+        private readonly System.Collections.Generic.Dictionary<int, (Vec2 pos, Vec2 vel, float seen, float health)> _drones =
+            new System.Collections.Generic.Dictionary<int, (Vec2, Vec2, float, float)>();
+        private readonly System.Collections.Generic.List<int> _dropDrones = new System.Collections.Generic.List<int>();
+
         /// <summary>
-        /// Drones: when no enemy robot is close (or a drone is right on top of the robot), turn the turret on the
-        /// nearest drone in range and shoot it down, for the energy it drops. Main guns only on chassis without a machine gun.
+        /// Drones: turn the turret on the nearest drone and shoot it down (for the energy it drops) whenever no enemy
+        /// robot is in sight, the drone is nearer than the enemy, the enemy is far off, or a drone has just hit us.
+        /// Main guns only on chassis without a machine gun, or to finish a drone that is close and already hurt.
         /// </summary>
         private void ShootDrones(ISensors s, IControls c)
         {
-            if (s.Drones.Count == 0) return;
-            DroneContact d = s.Drones[0];
-            for (int i = 1; i < s.Drones.Count; i++) if (s.Drones[i].Distance < d.Distance) d = s.Drones[i];
-            bool enemyClose = HasTarget && SecondsSinceSeen(s) < 1.5f && Vec2.Distance(s.Position, TargetPos) < 650f;
-            if (enemyClose && d.Distance > 220f) return;
-            if (d.Distance > Info.DroneRange + 80f) return;
+            foreach (HitReport h in s.HitsTaken)
+                if (h.Weapon == WeaponType.DroneGun) { _droneHitAt = s.Time; _droneHitFrom = h.FromDirection; }
+            foreach (DroneContact k in s.Drones) _drones[k.Id] = (k.Position, k.Velocity, s.Time, k.Health);
+            _dropDrones.Clear();
+            foreach (var kv in _drones) if (s.Time - kv.Value.seen > 2.5f) _dropDrones.Add(kv.Key);
+            foreach (int id in _dropDrones) _drones.Remove(id);
+
+            // Nearest remembered drone, moved on by its last known velocity.
+            bool found = false;
+            Vec2 dPos = Vec2.Zero, dVel = Vec2.Zero;
+            float dDist = float.MaxValue, dHealth = 1f;
+            foreach (var kv in _drones)
+            {
+                Vec2 p = kv.Value.pos + kv.Value.vel * (s.Time - kv.Value.seen);
+                float dist = Vec2.Distance(s.Position, p);
+                if (dist < dDist) { found = true; dDist = dist; dPos = p; dVel = kv.Value.vel; dHealth = kv.Value.health; }
+            }
+
+            // A drone is shooting us and we can't see it: glance the radar toward where the shots came from.
+            if (!found && s.Time - _droneHitAt < 0.3f) _glanceUntil = s.Time + 0.5f;
+            if (s.Time < _glanceUntil && !found)
+                c.RadarTurn = ArenaMath.TurnToward(s.RadarHeading, _droneHitFrom, PerTick(Info.RadarSweepRate));
+            if (!found) return;
+            var d = new DroneContact(-1, dPos, dVel, dDist, ArenaMath.AngleTo(s.Position, dPos), dHealth);
+            if (d.Distance > Info.DroneRange + 200f) return;
+            bool enemySeen = HasTarget && SecondsSinceSeen(s) < 1.5f;
+            float enemyDist = enemySeen ? Vec2.Distance(s.Position, TargetPos) : float.MaxValue;
+            bool underFire = s.Time - _droneHitAt < 1f && d.Distance <= Info.DroneRange + 30f;
+            bool worthIt = !enemySeen || d.Distance < enemyDist || enemyDist > 500f || underFire;
+            if (!worthIt) return;
 
             bool mg = Info.Loadout.HasMachineGun;
             float shotSpeed = mg ? Info.MachineGun.ProjectileSpeed : Info.MainGun.ProjectileSpeed;
@@ -478,7 +510,7 @@ namespace Coachbots.Bots.Samples
             c.TurretTurn = ArenaMath.TurnToward(s.TurretHeading, bearing, PerTick(Info.TurretTurnRate));
             if (System.MathF.Abs(ArenaMath.AngleDelta(s.TurretHeading, bearing)) > 6f) return;
             if (mg) c.FireMachineGun = true;
-            else { c.FireMainGun = true; c.FireSecondMainGun = true; }
+            if (!mg || (d.Distance < 260f && d.Health < 0.6f)) { c.FireMainGun = true; c.FireSecondMainGun = true; }
         }
 
         /// <summary>Repairs the most damaged part below the threshold, if there's energy to spare.</summary>

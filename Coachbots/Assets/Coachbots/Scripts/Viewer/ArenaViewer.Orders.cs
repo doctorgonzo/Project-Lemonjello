@@ -298,6 +298,7 @@ namespace Coachbots.Viewer
 
         private void OnDestroy()
         {
+            StopOnline();
 #if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
             if (_dictation != null) { try { _dictation.Dispose(); } catch (System.Exception) { } _dictation = null; }
 #endif

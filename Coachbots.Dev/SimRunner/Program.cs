@@ -19,6 +19,7 @@ namespace Coachbots.Dev
             if (args.Length > 0 && args[0] == "nav") { NavChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "orders") { OrderChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "multi") { MultiChecks.Run(Check); return Done(); }
+            if (args.Length > 0 && args[0] == "net") { NetChecks.Run(Check); return Done(); }
             RunChecks();
             if (args.Length > 0 && args[0] == "robin")
             {
@@ -33,6 +34,7 @@ namespace Coachbots.Dev
             NavChecks.Run(Check);
             OrderChecks.Run(Check);
             MultiChecks.Run(Check);
+            NetChecks.Run(Check);
             if (args.Length > 0 && args[0] == "sandbox") return Done();
 
             int seed = args.Length > 0 && int.TryParse(args[0], out int s) ? s : 1;

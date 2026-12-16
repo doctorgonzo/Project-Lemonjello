@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- The multiplayer game server: rooms, the authoritative match loop, WebSocket streaming.
+       Compiles the same engine-free .cs files Unity uses (LangVersion 9 like Unity). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>Coachbots.Server</RootNamespace>
+    <AssemblyName>Coachbots.Server</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Sim\**\*.cs" />
+    <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Bots\**\*.cs" />
+    <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Net\**\*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Coachbots.Api\Coachbots.Api.csproj" />
+  </ItemGroup>
+</Project>

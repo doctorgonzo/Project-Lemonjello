@@ -154,7 +154,7 @@ namespace Coachbots.Dev
             still.RunToEnd();
             check("with the slider at 0 there are no drones at all", still.Drones.Count == 0 && !still.Events.Any(e => e.Type == SimEventType.DroneSpawned || e.Type == SimEventType.DroneFired));
 
-            // How much drones change a duel: average match length and pickups.
+            // How much drones change a duel: average match length, and how many drones the sample bots shoot down.
             float len0 = 0f, len4 = 0f;
             for (int seed = 1; seed <= 10; seed++)
             {
@@ -162,6 +162,20 @@ namespace Coachbots.Dev
                 var b = new Match(Config(ArenaLayouts.All[seed % ArenaLayouts.All.Count], 4), seed, new Skirmisher(), new Dart()); b.RunToEnd(); len4 += b.Time;
             }
             Console.WriteLine($"    duel length, Skirmisher vs Dart: {len0 / 10f:0.0}s with no drones, {len4 / 10f:0.0}s with 4 drones");
+            float downedPerMatch = 0f, downedPerMinute = 0f;
+            int runs = 0;
+            for (int i = 0; i < Makers.Length; i++)
+                for (int j = 0; j < Makers.Length; j++)
+                {
+                    if (i == j) continue;
+                    var dm = new Match(Config(ArenaLayouts.All[(i + j) % ArenaLayouts.All.Count], 4), 11 + i * 5 + j, Makers[i](), Makers[j]());
+                    dm.RunToEnd();
+                    int k = dm.Events.Count(e => e.Type == SimEventType.DroneDestroyed);
+                    downedPerMatch += k; downedPerMinute += k / Math.Max(1f, dm.Time) * 60f; runs++;
+                }
+            downedPerMatch /= runs; downedPerMinute /= runs;
+            Console.WriteLine($"    drones shot down by sample bots (4 drones, every pairing): {downedPerMatch:0.0} per match, {downedPerMinute:0.0} per minute");
+            check($"sample bots shoot drones down regularly ({downedPerMinute:0.0} per minute)", downedPerMinute >= 6f);
         }
 
         /// <summary>Wraps a bot and records what its sensors say about teammates.</summary>

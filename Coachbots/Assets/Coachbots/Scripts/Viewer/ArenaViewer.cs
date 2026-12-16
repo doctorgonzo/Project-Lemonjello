@@ -102,6 +102,7 @@ namespace Coachbots.Viewer
 
         private void NewMatch(int s)
         {
+            StopOnline();
             seed = s;
             _inSetup = false;
             int[] kept = { _botPicked[0], _botPicked[1] };
@@ -113,6 +114,13 @@ namespace Coachbots.Viewer
             var names = new string[n];
             for (int i = 0; i < n; i++) { bots[i] = MakeBot(_botPicked[i]); names[i] = Library.Bots[_botPicked[i]].Name; }
             _match = new Match(_cfg, seed, bots, names);
+            ResetMatchVisuals();
+            StartGhosts();
+        }
+
+        /// <summary>Clears effects, feed, trails and popups for a fresh match (local or watched on the server).</summary>
+        private void ResetMatchVisuals()
+        {
             _accumulator = 0f;
             _eventCursor = 0;
             _overSince = -1f;
@@ -127,7 +135,6 @@ namespace Coachbots.Viewer
             _popups.Obstacles.Clear();
             _popups.Obstacles.Add(new Rect(10f, _cfg.ArenaHeight - 230f, 340f, 220f));
             _popups.Obstacles.Add(new Rect(_cfg.ArenaWidth - 350f, _cfg.ArenaHeight - 230f, 340f, 220f));
-            StartGhosts();
         }
 
         // ============================================================ update
@@ -138,6 +145,7 @@ namespace Coachbots.Viewer
             _link?.Poll();
             if (_coachOpen) { if (_diffOpen) UpdateDiff(); else UpdateCoach(); return; }
             if (_inSetup) { UpdateSetup(); return; }
+            if (Online) { UpdateOnline(); return; }
             if (_match != null) UpdateVoice();
             if (_orderOpen) UpdateOrderLine(); else HandleInput();
             if (_match == null) return;
@@ -177,6 +185,12 @@ namespace Coachbots.Viewer
         {
             _match.Step();
             TrackGhostSplit();
+            AfterStep();
+        }
+
+        /// <summary>Trails and effects for the tick just played (stepped locally, or copied in from the server).</summary>
+        private void AfterStep()
+        {
             if (_match.Tick % 4 == 0)
             {
                 for (int i = 0; i < _match.Robots.Count; i++)
@@ -520,7 +534,11 @@ namespace Coachbots.Viewer
                 _canvas.End();
                 return;
             }
-            if (_match == null) return;
+            if (_match == null)
+            {
+                if (Online) { _canvas.Begin(); DrawOnlineStatus(_cfg.ArenaWidth); _canvas.End(); }
+                return;
+            }
             _canvas.Begin();
             DrawArena();
             DrawPickups();
@@ -972,7 +990,9 @@ namespace Coachbots.Viewer
             }
 
             DrawGhostHud(w);
-            _canvas.Text((_ghosts[0] != null || _ghosts[1] != null ? "G GHOST  ·  " : "") + "T ORDERS  ·  HOLD V TALK  ·  C COACH  ·  SPACE PAUSE  ·  ←/→ SPEED  ·  . STEP  ·  R RESTART  ·  N NEXT SEED  ·  ESC SETUP", new Vector2(w - 12f, 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            DrawOnlineStatus(w);
+            if (Online) _canvas.Text("WATCHING A SERVER MATCH  ·  ESC LEAVE", new Vector2(w - 12f, 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            else _canvas.Text((_ghosts[0] != null || _ghosts[1] != null ? "G GHOST  ·  " : "") + "T ORDERS  ·  HOLD V TALK  ·  C COACH  ·  SPACE PAUSE  ·  ←/→ SPEED  ·  . STEP  ·  R RESTART  ·  N NEXT SEED  ·  ESC SETUP", new Vector2(w - 12f, 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
 
             if (_match.IsOver)
             {
@@ -994,7 +1014,8 @@ namespace Coachbots.Viewer
                 DrawSeriesCard(center, gy - 4f);
                 _canvas.Text(headline, center + new Vector2(0f, 18f), 34f, c, TextAlign.Center, 1.4f);
                 _canvas.Text(res.Reason.ToUpperInvariant(), center + new Vector2(0f, -16f), 11f, NeonPalette.Text, TextAlign.Center, 0.4f);
-                _canvas.Text(InSeries ? (SeriesDecided ? "C COACH  ·  R REPLAY THE LAST ROUND" : "COACHING BREAK IN A MOMENT  ·  C NOW  ·  N SKIP TO NEXT ROUND") : autoNextMatch ? "C COACH THE ROBOTS  ·  R REPLAY  ·  NEXT MATCH SOON" : "C COACH THE ROBOTS  ·  R REPLAY  ·  N NEXT SEED", center + new Vector2(0f, -40f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+                if (Online) _canvas.Text("ESC BACK TO SETUP", center + new Vector2(0f, -40f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+                else _canvas.Text(InSeries ? (SeriesDecided ? "C COACH  ·  R REPLAY THE LAST ROUND" : "COACHING BREAK IN A MOMENT  ·  C NOW  ·  N SKIP TO NEXT ROUND") : autoNextMatch ? "C COACH THE ROBOTS  ·  R REPLAY  ·  NEXT MATCH SOON" : "C COACH THE ROBOTS  ·  R REPLAY  ·  N NEXT SEED", center + new Vector2(0f, -40f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
             }
         }
 
