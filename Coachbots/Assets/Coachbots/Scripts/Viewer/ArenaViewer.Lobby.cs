@@ -1,0 +1,538 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using System.Threading.Tasks;
+using Coachbots.Net;
+using Coachbots.Sim;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace Coachbots.Viewer
+{
+    /// <summary>
+    /// Playing online: sign in (Google or Discord in the browser, or a typed name on a test server), the public room list,
+    /// and the room screen with seats, bot picks, ready and the host's rules (multiplayer phase 3).
+    /// </summary>
+    public sealed partial class ArenaViewer
+    {
+        // Sign-in.
+        private AuthClient _auth;
+        private Task<string[]> _providersTask;
+        private Task<SignInResult> _signInTask;
+        private string _signInMsg = "";
+        private readonly StringBuilder _devName = new StringBuilder();
+        private string _sessionToken;
+
+        // Lobby and room.
+        private List<RoomInfo> _lobbyRooms = new List<RoomInfo>();
+        private float _lobbyNextList, _reconnectAt;
+        private RoomStateInfo _room;
+        private string _rejoinRoom;
+        private float _roomMatchOverSince = -1f;
+        /// <summary>True when the room screen is shown over a finished match (Enter, or a few seconds after the end).</summary>
+        private bool _roomScreenOverMatch;
+
+        private static (int robots, bool teams)[] Modes => new[] { (2, false), (3, false), (4, false), (4, true) };
+        private static int ModeOf(RoomConfig c) => c.Teams ? 3 : c.Robots - 2;
+        private static string ModeLabel(int robots, bool teams) => ModeName(teams ? ModeTeams : robots == 2 ? ModeDuel : robots == 3 ? ModeFfa3 : ModeFfa4);
+
+        private void PlayOnline()
+        {
+            (string token, string name) = LoadSession();
+            if (token != null) GoLobby(token);
+            else OpenSignIn("");
+        }
+
+        // ============================================================ sign-in
+
+        private void OpenSignIn(string message)
+        {
+            StopOnline();
+            CloseSignIn();
+            _screen = NetScreen.SignIn;
+            _match = null; _mirror = null; _room = null;
+            _cfg = new ArenaConfig();
+            _auth = new AuthClient(AuthClient.HttpBase(serverUrl));
+            _providersTask = _auth.GetProviders();
+            _signInMsg = message ?? "";
+            if (_devName.Length == 0) _devName.Append(LoadSession().name ?? "");
+        }
+
+        private void CloseSignIn()
+        {
+            _auth?.Dispose();
+            _auth = null;
+            _signInTask = null;
+            _providersTask = null;
+        }
+
+        private string[] Providers => _providersTask != null && _providersTask.Status == TaskStatus.RanToCompletion ? _providersTask.Result : Array.Empty<string>();
+        private bool DevSignInOffered => Array.IndexOf(Providers, "dev") >= 0;
+
+        private void BrowserSignIn(string provider)
+        {
+            if (_auth == null || _signInTask != null) return;
+            string url = _auth.BeginBrowserSignIn(provider, out _signInTask);
+            Application.OpenURL(url);
+            _signInMsg = "";
+        }
+
+        private void DevSignIn()
+        {
+            if (_auth == null || _signInTask != null) return;
+            string name = _devName.ToString().Trim();
+            if (name.Length == 0) { _signInMsg = "TYPE A NAME FIRST"; return; }
+            _signInTask = _auth.DevSignIn(name);
+            _signInMsg = "";
+        }
+
+        private void UpdateSignIn()
+        {
+            if (_signInTask != null && _signInTask.IsCompleted)
+            {
+                SignInResult r = _signInTask.Status == TaskStatus.RanToCompletion ? _signInTask.Result
+                    : SignInResult.Fail("can't reach the server");
+                _signInTask = null;
+                if (r.Ok)
+                {
+                    SaveSession(r.Token, r.Name);
+                    GoLobby(r.Token);
+                    return;
+                }
+                _signInMsg = (r.Error == "access_denied" ? "SIGN-IN CANCELLED" : "SIGN-IN FAILED: " + r.Error).ToUpperInvariant();
+                _auth?.Cancel();
+            }
+            Keyboard k = Keyboard.current;
+            if (k != null)
+            {
+                if (k.escapeKey.wasPressedThisFrame)
+                {
+                    if (_signInTask != null) { _auth?.Cancel(); _signInTask = null; _signInMsg = "SIGN-IN CANCELLED"; }
+                    else EnterTitle();
+                    return;
+                }
+                if ((k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame) && DevSignInOffered) DevSignIn();
+            }
+            ClickNetHits();
+        }
+
+        /// <summary>Typing on the sign-in screen goes into the test name box.</summary>
+        private bool NetTextInput(char ch)
+        {
+            if (_screen != NetScreen.SignIn) return false;
+            if (!DevSignInOffered || _signInTask != null) return true;
+            if (ch == '\b') { if (_devName.Length > 0) _devName.Length--; return true; }
+            if (char.IsControl(ch) || _devName.Length >= 20) return true;
+            _devName.Append(char.ToUpperInvariant(ch));
+            return true;
+        }
+
+        private void DrawSignIn()
+        {
+            _netHits.Clear();
+            float w = _cfg.ArenaWidth;
+            float cx = w * 0.5f;
+            _canvas.Text("PLAY ONLINE", new Vector2(cx, 790f), 30f, NeonPalette.Bright, TextAlign.Center, 1.2f);
+            _canvas.Text("SIGN IN TO TAKE A SEAT  ·  WATCHING NEEDS NO ACCOUNT", new Vector2(cx, 760f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+
+            float y = 620f;
+            if (_providersTask == null || !_providersTask.IsCompleted)
+                _canvas.Text("ASKING THE SERVER HOW TO SIGN IN", new Vector2(cx, y), 12f, NeonPalette.Text, TextAlign.Center, 0.4f);
+            else if (_providersTask.Status != TaskStatus.RanToCompletion)
+            {
+                _canvas.Text("CAN'T REACH THE SERVER AT " + AuthClient.HttpBase(serverUrl).ToUpperInvariant(), new Vector2(cx, y + 20f), 12f, NeonPalette.Amber, TextAlign.Center, 0.4f);
+                NetButton(new Rect(cx - 120f, y - 60f, 240f, 50f), "TRY AGAIN", NeonPalette.Bright, true, () => OpenSignIn(""));
+            }
+            else
+            {
+                bool any = false;
+                bool waiting = _signInTask != null;
+                foreach (string p in Providers)
+                {
+                    if (p == "dev") continue;
+                    any = true;
+                    string label = p == "google" ? "SIGN IN WITH GOOGLE" : p == "discord" ? "SIGN IN WITH DISCORD" : "SIGN IN WITH " + p.ToUpperInvariant();
+                    Color c = p == "google" ? NeonPalette.Teams[0] : NeonPalette.Teams[1];
+                    string provider = p;
+                    NetButton(new Rect(cx - 200f, y - 25f, 400f, 54f), label, c, !waiting, () => BrowserSignIn(provider));
+                    y -= 80f;
+                }
+                if (DevSignInOffered)
+                {
+                    y -= 10f;
+                    _canvas.Text("TEST SERVER  ·  TYPE ANY NAME", new Vector2(cx, y + 18f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+                    Rect box = new Rect(cx - 200f, y - 40f, 250f, 46f);
+                    _canvas.FillRect(box.min, box.max, NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.8f));
+                    _canvas.Rect(box.min, box.max, 1.4f, NeonPalette.WithAlpha(NeonPalette.Amber, 0.8f), 0.4f);
+                    bool caret = !waiting && (int)(Time.unscaledTime * 2f) % 2 == 0;
+                    _canvas.Text(_devName + (caret ? "_" : ""), new Vector2(box.xMin + 12f, box.center.y - 6f), 13f, NeonPalette.Bright, TextAlign.Left, 0.4f);
+                    NetButton(new Rect(cx + 60f, y - 40f, 140f, 46f), "SIGN IN", NeonPalette.Amber, !waiting, DevSignIn, false, 12f);
+                    y -= 70f;
+                    any = true;
+                }
+                if (!any) _canvas.Text("SIGN-IN ISN'T SET UP ON THIS SERVER YET", new Vector2(cx, y), 12f, NeonPalette.Amber, TextAlign.Center, 0.4f);
+                if (waiting)
+                    _canvas.Text("FINISH SIGNING IN IN YOUR BROWSER  ·  ESC CANCEL", new Vector2(cx, y - 20f), 11f, NeonPalette.Energy, TextAlign.Center, 0.4f);
+            }
+            if (_signInMsg.Length > 0) _canvas.Text(_signInMsg, new Vector2(cx, 200f), 11f, NeonPalette.Amber, TextAlign.Center, 0.4f);
+            _canvas.Text("ESC BACK", new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+        }
+
+        // ============================================================ lobby
+
+        private void GoLobby(string token)
+        {
+            CloseSignIn();
+            _sessionToken = token;
+            _screen = NetScreen.Lobby;
+            _match = null; _mirror = null; _room = null;
+            _cfg = new ArenaConfig();
+            _lobbyRooms = new List<RoomInfo>();
+            Connect(token);
+        }
+
+        private void SignOut()
+        {
+            string token = _sessionToken;
+            SaveSession(null, null);
+            _sessionToken = null;
+            if (token != null)
+            {
+                var a = new AuthClient(AuthClient.HttpBase(serverUrl));
+                _ = a.SignOut(token).ContinueWith(_ => a.Dispose());
+            }
+            EnterTitle();
+        }
+
+        /// <summary>Keeps the connection up while in the lobby or a room: reconnects, and rejoins the room we were in.</summary>
+        private void KeepConnected()
+        {
+            if (_net != null && !_net.Closed) return;
+            if (_reconnectAt <= 0f) _reconnectAt = Time.unscaledTime + 3f;
+            if (Time.unscaledTime < _reconnectAt) return;
+            _reconnectAt = 0f;
+            if (_room != null) _rejoinRoom = _room.Id;
+            Connect(_sessionToken);
+        }
+
+        private void UpdateLobby()
+        {
+            PumpNet();
+            if (_screen != NetScreen.Lobby) return;
+            KeepConnected();
+            if (_welcomed && Time.unscaledTime > _lobbyNextList) { _net.Send(Codec.ListRooms()); _lobbyNextList = Time.unscaledTime + 2f; }
+            Keyboard k = Keyboard.current;
+            if (k != null && k.escapeKey.wasPressedThisFrame) { EnterTitle(); return; }
+            ClickNetHits();
+        }
+
+        private void CreateRoom()
+        {
+            if (!_welcomed) return;
+            string name = (_myName ?? "PLAYER").ToUpperInvariant() + "'S ROOM";
+            if (name.Length > 40) name = name.Substring(0, 40);
+            _net.Send(Codec.CreateRoom(new RoomConfig { Name = name }));
+        }
+
+        private void JoinRoom(string id)
+        {
+            if (!_welcomed) return;
+            _net.Send(Codec.Watch(id));
+        }
+
+        private void DrawLobby()
+        {
+            _netHits.Clear();
+            float w = _cfg.ArenaWidth;
+            float cx = w * 0.5f;
+            _canvas.Text("ONLINE ROOMS", new Vector2(cx, 820f), 30f, NeonPalette.Bright, TextAlign.Center, 1.2f);
+            string who = _welcomed ? $"SIGNED IN AS {(_myName ?? "").ToUpperInvariant()}" : _net != null && _net.Closed ? (_net.Failure ?? "disconnected").ToUpperInvariant() + "  ·  RETRYING" : "CONNECTING TO THE SERVER";
+            _canvas.Text(who, new Vector2(cx, 790f), 10f, _net != null && _net.Closed ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Center, 0.2f);
+
+            // Column heads.
+            float left = 140f, right = w - 140f, top = 730f, rowH = 46f;
+            Color head = NeonPalette.TextDim;
+            _canvas.Text("ROOM", new Vector2(left + 14f, top), 9f, head, TextAlign.Left, 0.1f);
+            _canvas.Text("HOST", new Vector2(left + 520f, top), 9f, head, TextAlign.Left, 0.1f);
+            _canvas.Text("MODE", new Vector2(left + 740f, top), 9f, head, TextAlign.Left, 0.1f);
+            _canvas.Text("PLAYERS", new Vector2(left + 960f, top), 9f, head, TextAlign.Left, 0.1f);
+            _canvas.Text("STATUS", new Vector2(right - 14f, top), 9f, head, TextAlign.Right, 0.1f);
+
+            float y = top - 16f;
+            int shown = 0;
+            foreach (RoomInfo r in _lobbyRooms)
+            {
+                if (shown >= 10) break;
+                Rect row = new Rect(left, y - rowH, right - left, rowH - 6f);
+                bool playing = r.State == 1;
+                Color c = playing ? NeonPalette.Energy : NeonPalette.Text;
+                _canvas.FillRect(row.min, row.max, NeonPalette.WithAlpha(c, 0.05f));
+                _canvas.Rect(row.min, row.max, 1.2f, NeonPalette.WithAlpha(c, 0.5f), 0.3f);
+                float ty = row.center.y - 5f;
+                string name = string.IsNullOrEmpty(r.Name) ? "ROOM " + r.Id : r.Name.ToUpperInvariant();
+                _canvas.Text(name, new Vector2(left + 14f, ty), 12f, NeonPalette.Bright, TextAlign.Left, 0.4f);
+                _canvas.Text(r.Id, new Vector2(left + 440f, ty), 9f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
+                _canvas.Text((r.HostName ?? "").ToUpperInvariant(), new Vector2(left + 520f, ty), 11f, NeonPalette.Text, TextAlign.Left, 0.3f);
+                _canvas.Text(ModeLabel(r.Robots, r.Teams) + (r.Drones > 0 ? $"  ·  {r.Drones} DRONES" : ""), new Vector2(left + 740f, ty), 9f, NeonPalette.Text, TextAlign.Left, 0.2f);
+                _canvas.Text($"{r.Humans}/{r.Robots}" + (r.Watchers > 0 ? $"  ·  {r.Watchers} WATCHING" : ""), new Vector2(left + 960f, ty), 10f, NeonPalette.Text, TextAlign.Left, 0.2f);
+                _canvas.Text(playing ? "PLAYING  ·  WATCH" : "WAITING  ·  JOIN", new Vector2(right - 14f, ty), 10f, c, TextAlign.Right, 0.4f);
+                string id = r.Id;
+                _netHits.Add((row, () => JoinRoom(id)));
+                y -= rowH;
+                shown++;
+            }
+            if (_welcomed && _lobbyRooms.Count == 0)
+                _canvas.Text("NO ROOMS YET  ·  CREATE ONE AND OTHERS CAN JOIN", new Vector2(cx, top - 80f), 12f, NeonPalette.Text, TextAlign.Center, 0.4f);
+
+            NetButton(new Rect(cx - 160f, 110f, 320f, 58f), "CREATE ROOM", NeonPalette.Bright, _welcomed, CreateRoom, true);
+            NetButton(new Rect(40f, 40f, 180f, 40f), "SIGN OUT", NeonPalette.TextDim, true, SignOut, false, 10f);
+            _canvas.Text("CLICK A ROOM TO JOIN OR WATCH  ·  ESC TITLE MENU", new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            DrawNetNote(w);
+        }
+
+        // ============================================================ room
+
+        private void OnRoomState(RoomStateInfo r)
+        {
+            if (_screen == NetScreen.Title) return; // watching behind the title: only the match matters
+            bool entering = _screen == NetScreen.Lobby;
+            _room = r;
+            if (entering)
+            {
+                _screen = NetScreen.Room;
+                _roomScreenOverMatch = false;
+                _rejoinRoom = null;
+            }
+        }
+
+        private int MySeat()
+        {
+            if (_room == null || _myUserId == null) return -1;
+            for (int i = 0; i < _room.Seats.Length; i++) if (_room.Seats[i].UserId == _myUserId) return i;
+            return -1;
+        }
+
+        private bool AmHost => _room != null && _myUserId != null && _room.HostUserId == _myUserId;
+
+        private bool CanStart()
+        {
+            if (!AmHost || _room.State != 0) return false;
+            bool anyone = false;
+            foreach (SeatInfo s in _room.Seats)
+            {
+                if (!s.Taken) continue;
+                anyone = true;
+                if (!s.Ready) return false;
+            }
+            return anyone;
+        }
+
+        private void LeaveRoom()
+        {
+            if (_net != null && _net.Connected) _net.Send(Codec.Leave());
+            _room = null;
+            _rejoinRoom = null;
+            _mirror = null;
+            _match = null;
+            _cfg = new ArenaConfig();
+            _screen = NetScreen.Lobby;
+            _lobbyNextList = 0f;
+        }
+
+        private void UpdateRoom()
+        {
+            PumpNet();
+            if (_screen != NetScreen.Room) return;
+            KeepConnected();
+            if (_welcomed && _rejoinRoom != null) { _net.Send(Codec.Watch(_rejoinRoom)); _rejoinRoom = null; }
+            Keyboard k = Keyboard.current;
+
+            if (Online && !_roomScreenOverMatch)
+            {
+                _cfg = _match.Config;
+                StepBackground();
+                if (_match.IsOver)
+                {
+                    if (_roomMatchOverSince < 0f) _roomMatchOverSince = Time.unscaledTime;
+                    bool enter = k != null && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame);
+                    if (enter || Time.unscaledTime - _roomMatchOverSince > 8f) ShowRoomScreen();
+                }
+                if (k != null && k.escapeKey.wasPressedThisFrame) LeaveRoom();
+                return;
+            }
+
+            if (k != null)
+            {
+                if (k.escapeKey.wasPressedThisFrame) { LeaveRoom(); return; }
+                if (k.rKey.wasPressedThisFrame && MySeat() >= 0) ToggleReady();
+                if ((k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame) && CanStart()) _net.Send(Codec.StartMatch());
+            }
+            ClickNetHits();
+        }
+
+        private void ShowRoomScreen()
+        {
+            _roomScreenOverMatch = true;
+            _cfg = new ArenaConfig();
+        }
+
+        private void ToggleReady()
+        {
+            int s = MySeat();
+            if (s < 0 || _room.State != 0) return;
+            _net.Send(Codec.SetReady(!_room.Seats[s].Ready));
+        }
+
+        private void SendConfig(Action<RoomConfig> change)
+        {
+            if (!AmHost || _room.State != 0) return;
+            RoomConfig c = _room.Config.Clone();
+            change(c);
+            _net.Send(Codec.UpdateConfig(c));
+        }
+
+        private void CycleBot(int delta)
+        {
+            int s = MySeat();
+            if (s < 0) return;
+            var names = new List<string> { "" };
+            names.AddRange(MatchSetup.SampleNames);
+            int i = Math.Max(0, names.IndexOf(_room.Seats[s].Bot ?? ""));
+            _net.Send(Codec.PickBot(names[Wrap(i + delta, names.Count)]));
+        }
+
+        private void DrawRoom()
+        {
+            _netHits.Clear();
+            float w = _cfg.ArenaWidth;
+            float cx = w * 0.5f;
+            if (_room == null) return;
+            RoomConfig c = _room.Config;
+            bool host = AmHost, waiting = _room.State == 0;
+            int mine = MySeat();
+
+            string title = string.IsNullOrEmpty(c.Name) ? "ROOM " + _room.Id : c.Name.ToUpperInvariant();
+            _canvas.Text(title, new Vector2(cx, 830f), 28f, NeonPalette.Bright, TextAlign.Center, 1.1f);
+            string hostName = "";
+            foreach (SeatInfo s in _room.Seats) if (s.UserId == _room.HostUserId) hostName = s.Name;
+            string sub = $"ROOM {_room.Id}" + (hostName.Length > 0 ? $"  ·  HOST {hostName.ToUpperInvariant()}" : host ? "  ·  YOU'RE THE HOST" : "")
+                + (_room.Watchers > 0 ? $"  ·  {_room.Watchers} WATCHING" : "");
+            _canvas.Text(sub, new Vector2(cx, 802f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+
+            // The host's rules: a row of steppers (read-only for everyone else).
+            float y = 740f;
+            bool edit = host && waiting;
+            string arena = c.Arena < 0 ? "RANDOM" : ArenaLayouts.All[c.Arena].Name.ToUpperInvariant();
+            float colW = (w - 120f) / 6f;
+            DrawStepper(new Rect(60f + colW * 0, y, colW - 14f, 52f), "MODE", ModeLabel(c.Robots, c.Teams), edit,
+                d => SendConfig(x => { var m = Modes[Wrap(ModeOf(x) + d, 4)]; x.Robots = m.robots; x.Teams = m.teams; }));
+            DrawStepper(new Rect(60f + colW * 1, y, colW - 14f, 52f), "ARENA", arena, edit,
+                d => SendConfig(x => x.Arena = Wrap(x.Arena + 1 + d, ArenaLayouts.All.Count + 1) - 1));
+            DrawStepper(new Rect(60f + colW * 2, y, colW - 14f, 52f), "DRONES", c.Drones == 0 ? "NONE" : c.Drones.ToString(), edit,
+                d => SendConfig(x => x.Drones = Mathf.Clamp(x.Drones + d, 0, MaxDrones)));
+            DrawStepper(new Rect(60f + colW * 3, y, colW - 14f, 52f), "RADAR", c.RadarThroughCover ? "SEES THROUGH COVER" : "BLOCKED BY COVER", edit,
+                d => SendConfig(x => x.RadarThroughCover = !x.RadarThroughCover));
+            DrawStepper(new Rect(60f + colW * 4, y, colW - 14f, 52f), "RADAR RANGE MOVING", $"{c.RadarMoving:0.00}×", edit,
+                d => SendConfig(x => x.RadarMoving = Mathf.Clamp(Mathf.Round((x.RadarMoving + d * SliderStep) / SliderStep) * SliderStep, MovingMin, MovingMax)));
+            DrawStepper(new Rect(60f + colW * 5, y, colW - 14f, 52f), "RADAR RANGE STILL", $"{c.RadarStill:0.00}×", edit,
+                d => SendConfig(x => x.RadarStill = Mathf.Clamp(Mathf.Round((x.RadarStill + d * SliderStep) / SliderStep) * SliderStep, StillMin, StillMax)));
+
+            // Seats.
+            int n = _room.Seats.Length;
+            float gap = 20f, cardW = Mathf.Min(340f, (w - 120f - gap * (n - 1)) / n);
+            float total = cardW * n + gap * (n - 1);
+            float x0 = cx - total * 0.5f;
+            for (int i = 0; i < n; i++) DrawSeatCard(i, new Rect(x0 + i * (cardW + gap), 300f, cardW, 380f), mine, waiting);
+
+            // Result of the last match, then the start and leave buttons.
+            if (_room.LastWinner != -2 && waiting)
+            {
+                string res = _room.LastWinner < 0 ? "LAST MATCH: DRAW" : $"LAST MATCH: {(_room.LastWinnerName ?? "").ToUpperInvariant()} {(c.Teams ? "WIN" : "WINS")}";
+                _canvas.Text(res + "  ·  " + (_room.LastReason ?? "").ToUpperInvariant(), new Vector2(cx, 262f), 10f, NeonPalette.Text, TextAlign.Center, 0.3f);
+            }
+            if (!waiting)
+            {
+                _canvas.Text(_mirror != null && _mirror.HasState ? "MATCH IN PROGRESS" : "MATCH STARTING", new Vector2(cx, 200f), 14f, NeonPalette.Energy, TextAlign.Center, 0.6f);
+                if (Online) NetButton(new Rect(cx - 140f, 120f, 280f, 54f), "WATCH THE MATCH", NeonPalette.Energy, true, () => _roomScreenOverMatch = false);
+            }
+            else if (host)
+            {
+                bool can = CanStart();
+                NetButton(new Rect(cx - 160f, 150f, 320f, 58f), "START MATCH", NeonPalette.Bright, can, () => _net.Send(Codec.StartMatch()), can);
+                string why = can ? "ENTER START" : mine < 0 && !AnyoneSeated() ? "SOMEONE NEEDS TO TAKE A SEAT" : "WAITING FOR EVERYONE SEATED TO BE READY";
+                _canvas.Text(why, new Vector2(cx, 130f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+            }
+            else
+            {
+                _canvas.Text(mine >= 0 ? "THE HOST STARTS WHEN EVERYONE SEATED IS READY" : "YOU'RE WATCHING  ·  TAKE AN EMPTY SEAT TO PLAY", new Vector2(cx, 180f), 11f, NeonPalette.Text, TextAlign.Center, 0.3f);
+            }
+            NetButton(new Rect(40f, 40f, 200f, 40f), "LEAVE ROOM", NeonPalette.TextDim, true, LeaveRoom, false, 10f);
+            _canvas.Text("EMPTY SEATS ARE PLAYED BY RANDOM SAMPLE BOTS  ·  R READY  ·  ESC LEAVE", new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            if (_net != null && _net.Closed) _canvas.Text("CONNECTION LOST  ·  RECONNECTING", new Vector2(cx, 230f), 11f, NeonPalette.Amber, TextAlign.Center, 0.4f);
+            DrawNetNote(w);
+        }
+
+        private bool AnyoneSeated()
+        {
+            foreach (SeatInfo s in _room.Seats) if (s.Taken) return true;
+            return false;
+        }
+
+        private void DrawStepper(Rect r, string label, string value, bool editable, Action<int> change)
+        {
+            _canvas.FillRect(r.min, r.max, NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.5f));
+            _canvas.Rect(r.min, r.max, 1.2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.7f), 0.3f);
+            _canvas.Text(label, new Vector2(r.center.x, r.yMax - 15f), 7.5f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            _canvas.Text(value, new Vector2(r.center.x, r.yMin + 12f), 10.5f, editable ? NeonPalette.Bright : NeonPalette.Text, TextAlign.Center, 0.4f);
+            if (!editable) return;
+            Rect lt = new Rect(r.xMin, r.yMin, 34f, r.height), rt = new Rect(r.xMax - 34f, r.yMin, 34f, r.height);
+            _canvas.Text("<", new Vector2(lt.center.x, lt.center.y - 7f), 14f, NeonPalette.Bright, TextAlign.Center, 0.6f);
+            _canvas.Text(">", new Vector2(rt.center.x, rt.center.y - 7f), 14f, NeonPalette.Bright, TextAlign.Center, 0.6f);
+            _netHits.Add((lt, () => change(-1)));
+            _netHits.Add((rt, () => change(1)));
+        }
+
+        private void DrawSeatCard(int i, Rect r, int mine, bool waiting)
+        {
+            SeatInfo s = _room.Seats[i];
+            RoomConfig c = _room.Config;
+            Color team = NeonPalette.Teams[i];
+            bool isMine = i == mine;
+            _canvas.FillRect(r.min, r.max, NeonPalette.WithAlpha(team, isMine ? 0.08f : 0.03f));
+            _canvas.Rect(r.min, r.max, isMine ? 2.4f : 1.4f, NeonPalette.WithAlpha(team, isMine ? 1f : 0.6f), isMine ? 1f : 0.4f);
+            string head = $"SEAT {i + 1}" + (c.Teams ? (i % 2 == 0 ? "  ·  TEAM 1" : "  ·  TEAM 2") : "");
+            _canvas.Text(head, new Vector2(r.center.x, r.yMax - 24f), 9f, team, TextAlign.Center, 0.3f);
+
+            float cy = r.yMax - 80f;
+            if (s.Taken)
+            {
+                _canvas.Text(s.Name.ToUpperInvariant(), new Vector2(r.center.x, cy), 18f, NeonPalette.Bright, TextAlign.Center, 0.8f);
+                string tags = (s.UserId == _room.HostUserId ? "HOST" : "") + (isMine ? (s.UserId == _room.HostUserId ? "  ·  YOU" : "YOU") : "");
+                if (tags.Length > 0) _canvas.Text(tags, new Vector2(r.center.x, cy - 24f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+                string bot = string.IsNullOrEmpty(s.Bot) ? "RANDOM SAMPLE BOT" : s.Bot.ToUpperInvariant();
+                if (isMine && waiting)
+                    DrawStepper(new Rect(r.xMin + 16f, cy - 110f, r.width - 32f, 52f), "YOUR BOT", bot, true, CycleBot);
+                else
+                    _canvas.Text("BOT  " + bot, new Vector2(r.center.x, cy - 80f), 10f, NeonPalette.Text, TextAlign.Center, 0.3f);
+                string status = !s.Connected ? "DISCONNECTED" : s.Ready ? "READY" : "NOT READY";
+                Color sc = !s.Connected ? NeonPalette.Amber : s.Ready ? NeonPalette.Energy : NeonPalette.TextDim;
+                _canvas.Text(status, new Vector2(r.center.x, r.yMin + 120f), 13f, sc, TextAlign.Center, 0.6f);
+                if (isMine && waiting)
+                {
+                    NetButton(new Rect(r.xMin + 16f, r.yMin + 60f, r.width - 32f, 44f), s.Ready ? "NOT READY" : "READY", s.Ready ? NeonPalette.TextDim : NeonPalette.Energy, true, ToggleReady, !s.Ready, 12f);
+                    NetButton(new Rect(r.xMin + 16f, r.yMin + 14f, r.width - 32f, 36f), "LEAVE SEAT", NeonPalette.TextDim, true, () => _net.Send(Codec.LeaveSeat()), false, 9f);
+                }
+            }
+            else
+            {
+                _canvas.Text("AI FILL-IN", new Vector2(r.center.x, cy), 16f, NeonPalette.Text, TextAlign.Center, 0.4f);
+                _canvas.Text("RANDOM SAMPLE BOT", new Vector2(r.center.x, cy - 24f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+                if (waiting && _myUserId != null)
+                {
+                    int seat = i;
+                    NetButton(new Rect(r.xMin + 16f, r.yMin + 40f, r.width - 32f, 50f), mine >= 0 ? "MOVE HERE" : "TAKE SEAT", team, true, () => _net.Send(Codec.TakeSeat(seat)), mine < 0, 12f);
+                }
+            }
+        }
+    }
+}

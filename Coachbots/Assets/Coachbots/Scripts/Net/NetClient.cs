@@ -27,9 +27,10 @@ namespace Coachbots.Net
         /// <summary>Why the connection failed, or null.</summary>
         public string Failure => _failure;
 
-        public NetClient(string url, string name)
+        /// <param name="token">Session token from signing in, or null to only list and watch rooms.</param>
+        public NetClient(string url, string token)
         {
-            _ = Run(new Uri(url), name);
+            _ = Run(new Uri(url), token);
         }
 
         public void Send(byte[] message)
@@ -39,7 +40,7 @@ namespace Coachbots.Net
 
         public bool TryReceive(out byte[] message) => _in.TryDequeue(out message);
 
-        private async Task Run(Uri url, string name)
+        private async Task Run(Uri url, string token)
         {
             try
             {
@@ -47,7 +48,7 @@ namespace Coachbots.Net
                 using (var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, _cts.Token))
                     await _ws.ConnectAsync(url, linked.Token).ConfigureAwait(false);
                 _connected = true;
-                _out.Add(Codec.Hello(name));
+                _out.Add(Codec.Hello(token));
                 Task writer = Task.Run(WriteLoop);
                 await ReadLoop().ConfigureAwait(false);
                 _cts.Cancel();

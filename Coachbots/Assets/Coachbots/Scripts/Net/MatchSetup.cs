@@ -72,6 +72,30 @@ namespace Coachbots.Net
             return null;
         }
 
+        /// <summary>Checks a room's rules from a client. Null when fine, otherwise a short reason.</summary>
+        public static string Validate(RoomConfig c, bool allowFastSpeed)
+        {
+            if (c == null) return "no settings";
+            if (c.Robots < 2 || c.Robots > 4) return "a match needs 2 to 4 robots";
+            if (c.Teams && c.Robots != 4) return "2v2 needs 4 robots";
+            if (c.Drones < 0 || c.Drones > MaxDrones) return $"drones must be 0-{MaxDrones}";
+            if (c.Arena < -1 || c.Arena >= ArenaLayouts.All.Count) return "unknown arena";
+            if (!(c.Speed >= 1f && c.Speed <= MaxSpeed) || (!allowFastSpeed && c.Speed != 1f)) return "bad speed";
+            if (!(c.RadarMoving > 0.1f && c.RadarMoving < 5f) || !(c.RadarStill > 0.1f && c.RadarStill < 5f)) return "bad radar range";
+            if (c.Name != null && c.Name.Length > 40) return "room name too long";
+            return null;
+        }
+
+        /// <summary>Match settings for one match in a room: the room's rules plus the bots in its seats.</summary>
+        public static MatchSettings FromRoom(RoomConfig c, string[] bots, Random rng) => Resolve(new MatchSettings
+        {
+            RoomName = c.Name ?? "", Arena = c.Arena, Seed = 0, Bots = bots, Teams = c.Teams, Drones = c.Drones,
+            RadarThroughCover = c.RadarThroughCover, RadarMoving = c.RadarMoving, RadarStill = c.RadarStill, Speed = c.Speed,
+        }, rng);
+
+        /// <summary>A random sample bot name.</summary>
+        public static string RandomSample(Random rng) => Samples[rng.Next(Samples.Length)].name;
+
         /// <summary>Copies the settings with the random arena and seed filled in.</summary>
         public static MatchSettings Resolve(MatchSettings s, Random rng)
         {
@@ -94,13 +118,13 @@ namespace Coachbots.Net
         }
 
         /// <summary>Builds the match for resolved settings (arena and seed already picked).</summary>
-        public static Match Build(MatchSettings s)
+        public static Match Build(MatchSettings s, IReadOnlyList<string> names = null)
         {
             if (s.Arena < 0 || s.Seed == 0) throw new ArgumentException("Resolve the settings first.");
             var bots = new IBot[s.Bots.Length];
-            var names = new string[s.Bots.Length];
-            for (int i = 0; i < bots.Length; i++) { bots[i] = MakeSample(s.Bots[i]); names[i] = s.Bots[i]; }
-            return new Match(Config(s), s.Seed, bots, names);
+            var n = new string[s.Bots.Length];
+            for (int i = 0; i < bots.Length; i++) { bots[i] = MakeSample(s.Bots[i]); n[i] = names != null && i < names.Count ? names[i] : s.Bots[i]; }
+            return new Match(Config(s), s.Seed, bots, n);
         }
     }
 }

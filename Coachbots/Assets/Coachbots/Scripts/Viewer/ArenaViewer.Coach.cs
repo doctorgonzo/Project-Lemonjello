@@ -83,6 +83,7 @@ namespace Coachbots.Viewer
 
         private void OnTextInput(char ch)
         {
+            if (NetTextInput(ch)) return;
             if (!_coachOpen && OrderTextInput(ch)) return;
             if (!_coachOpen || _diffOpen) return;
             CoachSlot s = _slots[_coachSide];

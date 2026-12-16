@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Coachbots.Server
 {
-    /// <summary>All rooms. A client is in at most one room at a time.</summary>
+    /// <summary>All rooms. A connection is in at most one room at a time.</summary>
     public sealed class Lobby
     {
         private const string IdLetters = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // no I or O
@@ -15,14 +15,22 @@ namespace Coachbots.Server
         private readonly Random _rng = new Random();
         private readonly ILogger _log;
 
-        public Lobby(ILogger log) { _log = log; }
+        /// <summary>Started for tests: rooms may run faster than real time.</summary>
+        public bool TestMode { get; }
+
+        public Lobby(ILogger log, bool testMode) { _log = log; TestMode = testMode; }
 
         public int RoomCount => _rooms.Count;
 
-        public IReadOnlyList<RoomInfo> List() => _rooms.Values.Select(r => r.Info()).OrderBy(i => i.State).ThenBy(i => i.Id).ToList();
+        public IReadOnlyList<RoomInfo> List() =>
+            _rooms.Values.Select(r => r.Info()).OrderByDescending(i => i.State).ThenBy(i => i.Name).ThenBy(i => i.Id).ToList();
 
-        public Room Create(Connection owner, MatchSettings settings)
+        /// <summary>Creates a room; its creator becomes host and takes the first seat. Returns an error or null.</summary>
+        public string Create(Connection owner, RoomConfig config)
         {
+            if (owner.User == null) return "sign in to create a room";
+            string bad = MatchSetup.Validate(config, TestMode);
+            if (bad != null) return bad;
             Leave(owner);
             Room room;
             lock (_rng)
@@ -30,31 +38,25 @@ namespace Coachbots.Server
                 string id;
                 do id = new string(Enumerable.Range(0, 4).Select(_ => IdLetters[_rng.Next(IdLetters.Length)]).ToArray());
                 while (_rooms.ContainsKey(id));
-                room = new Room(id, MatchSetup.Resolve(settings, _rng), this, _log);
+                room = new Room(id, config, this, _log);
                 _rooms[id] = room;
             }
-            _log.LogInformation("Room {Id} created by client {Client}: {Bots}", room.Id, owner.Id, string.Join(", ", settings.Bots));
-            room.Add(owner);
-            return room;
+            _log.LogInformation("Room {Id} created by {User}", room.Id, owner.User.Name);
+            room.Add(owner, 0);
+            return null;
         }
 
         public bool Watch(Connection c, string id)
         {
-            if (!_rooms.TryGetValue(id.ToUpperInvariant(), out Room room)) return false;
+            if (!_rooms.TryGetValue((id ?? "").ToUpperInvariant(), out Room room) || room.Closed) return false;
             if (c.Room == room) return true;
             Leave(c);
             room.Add(c);
             return true;
         }
 
-        public void Leave(Connection c)
-        {
-            Room room = c.Room;
-            if (room == null) return;
-            room.Remove(c);
-        }
+        public void Leave(Connection c) => c.Room?.Remove(c);
 
-        /// <summary>Called by a room when it is empty and not playing, or long finished.</summary>
         internal void Close(Room room)
         {
             if (_rooms.TryRemove(room.Id, out _)) _log.LogInformation("Room {Id} closed", room.Id);

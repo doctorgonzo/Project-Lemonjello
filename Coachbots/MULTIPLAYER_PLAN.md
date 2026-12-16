@@ -20,7 +20,16 @@ Draft, 2026-12-16. Nothing here is built yet. **Decisions marked 🎨 are yours*
 | D12 | Hosting | **Your PC first** (with a tunnel) while testing with friends, **then a cloud VM** |
 | — | Web build | **Dropped** for now (designer 2026-12-16). Phase 7 is off the plan; §5 stays as reference only |
 
-Still open, to decide when we reach them: which AI bots fill empty seats (sample bots, or the host's saved bots), the coaching-break length, lobby room settings (name, password option, max seats), and how the results-screen reveal looks.
+**Phase 3 decisions (2026-12-16):**
+- **Second test player:** ParrelSync, a cloned project in a second editor.
+- **Sign-in:** Google and Discord, built now in phase 3. You register both apps.
+- **Entry point:** a new title menu with **PLAY LOCAL** and **PLAY ONLINE**, over a dimmed live match. The background watches a random live online room when one is playing, and falls back to local sample bots fighting when none is.
+- **Empty seats:** filled with random sample bots.
+- **Starting:** the host starts once every human is ready.
+- **Seats:** players pick a free colored seat; in 2v2 that also picks the team.
+- **Privacy:** public rooms only.
+
+Still open, to decide when we reach them: the coaching-break length, lobby room settings (name, password option, max seats), and how the results-screen reveal looks.
 
 ---
 
@@ -147,7 +156,7 @@ Each phase ends in something you can test. Sim-side checks run in SimRunner as n
 | 0 | **Decisions** ✅ | Your answers to D1–D12 (table at the top) | Recorded in DESIGN.md |
 | 1 | **Server skeleton** ✅ (2026-12-16) | `Coachbots.Server`: rooms, a WebSocket endpoint, runs a Match at 60 Hz, streams snapshots and events. A headless test client in SimRunner | A test client receives a full match whose final state matches the same match run locally |
 | 2 | **Viewer refactor** ✅ (2026-12-16) | The viewer draws from a "match view" interface, fed either by a local Match (single-player, unchanged) or by network snapshots with interpolation | Single-player looks and plays exactly as now; the viewer can draw a server match |
-| 3 | **Lobby and rooms** | Create/join room (per D2), seat and robot pick, ready-up, start; per D3 for names/accounts | Two Unity clients on one PC play a server match with sample bots |
+| 3 | **Lobby and rooms** ✅ (2026-12-16, awaiting your Unity test) | Create/join room (per D2), seat and robot pick, ready-up, start; per D3 for names/accounts | Two Unity clients on one PC play a server match with sample bots |
 | 4 | **Live orders online** | Order line and voice send text to the server; the server translates (Sonnet 5.5) and applies orders with the cooldown; the reply goes to that coach only; slow-mo per D4 | Each player orders only their own robot; opponents never see the orders |
 | 5 | **Code coaching online** | Server-side BotAuthor, compiler, sandbox and per-player library; coaching break per D5; diffs per D6; spend limits per D10 | A player's note rewrites only their bot, and the new version fights next round |
 | 6 | **Series, rematch, resilience** | Series per D8, rematches, reconnect per D11, spectators per D9 | A best-of-3 survives one client dropping and rejoining |
@@ -186,9 +195,43 @@ Each phase ends in something you can test. Sim-side checks run in SimRunner as n
 
 - **Approach (🔧):** a *mirror* match instead of rewriting the viewer. `MatchMirror` (Net) builds a real `Match` with placeholder bots and the server's names/chassis, never steps it, and copies each frame in. Between frames (3 ticks apart) positions and angles are interpolated tick by tick; parts and flags change on the frame; each event lands on its own tick. The viewer draws the mirror with no changes to its drawing code, and single-player still steps a local match exactly as before.
 - **Playback:** `PlaybackClock` shows the match about 100 ms behind the newest frame and catches up after a stall. `NetClient` is the game's WebSocket connection (background tasks, messages drained once per game frame).
-- **In Unity (test path until the phase 3 lobby):** on the setup screen, press **W** to send the current picks (sample bots only) to the local server and watch the match there. Start the server first (`dotnet run -c Release` in `Coachbots.Dev/Server`). Esc leaves. Orders, coaching, pause and speed keys are off while watching.
+- **In Unity:** the W test path was replaced by the phase 3 title menu and lobby.
 - **Checks:** the mirror equals the server's state on every frame (2,311 frames over 1v1, 4-robot and 2v2-with-6-drones matches); interpolated robots stay within 1.7 units of the truth; every event once, in order; right end tick and result, also for late watchers; playback paces correctly with jitter and recovers from a 400 ms stall; the game's NetClient plays a whole server match; an unreachable server fails with a reason.
 - **Testing two players in Unity (from phase 3):** needs a second game instance. Options: Unity's own **Multiplayer Play Mode** package (extra virtual players inside one editor), **ParrelSync** (a cloned project in a second editor), or a standalone build next to the editor. To decide at phase 3.
+
+## Phase 3 notes (built 2026-12-16)
+
+- **Title menu:** PLAY LOCAL (the existing setup screen) and PLAY ONLINE, over a dimmed live match. The game asks the server for a room that is playing and watches it without signing in (a random one if several). With none, or no server, sample bots fight locally; it checks again every 5 s and after each match. The corner says LIVE · ROOM … or DEMO · SAMPLE BOTS.
+- **Sign-in:** Google and Discord through the browser:
+  1. The game opens `/auth/start` on the server.
+  2. The provider signs the player in and sends the browser back to `/auth/callback/{provider}`.
+  3. The server hands the browser to a one-time port on the game's own machine with a ticket.
+  4. The game redeems the ticket with a secret only it knows (PKCE-style) and gets a 30-day session.
+  - Accounts and sessions are in `Coachbots.Dev/Server/data/accounts.json` (gitignored).
+  - The game keeps its session in `Library/CoachbotsSession.txt` in the editor (`CoachbotsSession-Player2.txt` and so on for Multiplayer Play Mode's extra players, told apart by their `-name` launch argument), and in the player data folder in builds.
+- **Provider setup:** environment variables `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` (Windows user environment is read too). Redirect URIs: `http://localhost:5280/auth/callback/google` and `/discord`. Never in the repo.
+- **Test sign-in (🔧):** with `--dev-auth` the server also accepts any typed name (shown as a name box on the sign-in screen). It is for local testing only; that flag also lets tests run rooms faster than real time. Run `dotnet run -c Release -- --dev-auth` in `Coachbots.Dev/Server`.
+- **Lobby:** the public room list (playing rooms first), refreshed every 2 s. Click a room to join or watch it; CREATE ROOM makes "NAME'S ROOM" with you as host in seat 1. Sign out is here.
+- **Room:**
+  - The host edits mode, arena, drones and both radar settings. Every rule change un-readies everyone; shrinking the room moves people in removed seats to watching.
+  - Players take any free seat (in 2v2, seats 1 and 3 are team 1) and pick a sample bot or random, then READY.
+  - The host starts once everyone seated is ready. Empty seats get random sample bots.
+  - The match plays full screen. Esc leaves the room; your robot fights on, and your seat is kept if you come back during the match.
+  - After the match the room shows the result and is ready for another round. Seats of people who left are freed.
+  - When the host leaves, a seated player (or a signed-in watcher) becomes host.
+- **My calls, flagged for your review (🔧, easy to change):**
+  - Robots carry the player's name in human seats and the bot's name in AI seats.
+  - After a match the room goes straight back to waiting, with ready reset, which acts as the rematch.
+  - Watching needs no sign-in.
+  - The title demo picks a random mode (1v1, 3, 4 or 2v2) with 0-2 drones.
+  - Room name defaults to "NAME'S ROOM" (no rename box yet).
+- **Checks** (`dotnet run -c Release -- net`, also in the full run), against the real server with a fake Google/Discord:
+  - Both browser sign-ins complete end to end. Tickets are useless without the game's secret and can't be reused. Bad providers and ports are refused. Cancelling at the provider is reported. Sign-out ends the session. A made-up token only watches.
+  - Rooms list correctly. The creator hosts from seat 1. Taken seats and anonymous players are refused. Only the host starts, and only once all seated are ready.
+  - 2v2 seats pick teams. Seats are locked mid-match. Only the host changes rules, and shrinking moves people to watching. Host handoff works.
+  - A player who drops keeps their seat and rejoins the running match; while waiting, dropping frees the seat.
+  - Every streamed match still equals the local run frame for frame.
+- **Testing two players:** Unity's Multiplayer Play Mode (`com.unity.multiplayer.playmode` 3.0.0, installed). Window → Multiplayer → Multiplayer Play Mode, tick Player 2 (up to 4), press Play. ParrelSync was tried first and dropped: on Unity 6.7 its clone copy hit locked cache files and its folder linking failed.
 
 ## 5. Can it run in a browser?
 

@@ -97,7 +97,7 @@ namespace Coachbots.Viewer
         private void Start()
         {
             _cfg = new ArenaConfig();
-            EnterSetup();
+            EnterTitle();
         }
 
         private void NewMatch(int s)
@@ -144,8 +144,8 @@ namespace Coachbots.Viewer
             FitCamera();
             _link?.Poll();
             if (_coachOpen) { if (_diffOpen) UpdateDiff(); else UpdateCoach(); return; }
+            if (_screen != NetScreen.None) { UpdateNetScreen(); return; }
             if (_inSetup) { UpdateSetup(); return; }
-            if (Online) { UpdateOnline(); return; }
             if (_match != null) UpdateVoice();
             if (_orderOpen) UpdateOrderLine(); else HandleInput();
             if (_match == null) return;
@@ -534,12 +534,18 @@ namespace Coachbots.Viewer
                 _canvas.End();
                 return;
             }
-            if (_match == null)
-            {
-                if (Online) { _canvas.Begin(); DrawOnlineStatus(_cfg.ArenaWidth); _canvas.End(); }
-                return;
-            }
+            if (_screen != NetScreen.None) { _canvas.Begin(); DrawNetScreen(); _canvas.End(); return; }
+            if (_match == null) return;
             _canvas.Begin();
+            DrawMatchScene();
+            DrawHud();
+            DrawOrders();
+            _canvas.End();
+        }
+
+        /// <summary>The arena and everything in it, without the HUD (also drawn dimmed behind the title menu).</summary>
+        private void DrawMatchScene()
+        {
             DrawArena();
             DrawPickups();
             int count = _match.Robots.Count;
@@ -569,9 +575,6 @@ namespace Coachbots.Viewer
             foreach (Drone d in _match.Drones)
                 if (d.Alive) _labelObstacles.Add(new Rect(d.Position.X - 22f, d.Position.Y - 22f, 44f, 44f));
             _labels.Resolve(_canvas, _labelObstacles, new Rect(4f, 4f, _cfg.ArenaWidth - 8f, _cfg.ArenaHeight - 8f));
-            DrawHud();
-            DrawOrders();
-            _canvas.End();
         }
 
         private void DrawArena()
@@ -991,7 +994,7 @@ namespace Coachbots.Viewer
 
             DrawGhostHud(w);
             DrawOnlineStatus(w);
-            if (Online) _canvas.Text("WATCHING A SERVER MATCH  ·  ESC LEAVE", new Vector2(w - 12f, 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            if (Online) _canvas.Text(_match.IsOver ? "ENTER BACK TO THE ROOM  ·  ESC LEAVE THE ROOM" : "ESC LEAVE THE ROOM (YOUR ROBOT FIGHTS ON)", new Vector2(w - 12f, 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
             else _canvas.Text((_ghosts[0] != null || _ghosts[1] != null ? "G GHOST  ·  " : "") + "T ORDERS  ·  HOLD V TALK  ·  C COACH  ·  SPACE PAUSE  ·  ←/→ SPEED  ·  . STEP  ·  R RESTART  ·  N NEXT SEED  ·  ESC SETUP", new Vector2(w - 12f, 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
 
             if (_match.IsOver)
@@ -1014,7 +1017,7 @@ namespace Coachbots.Viewer
                 DrawSeriesCard(center, gy - 4f);
                 _canvas.Text(headline, center + new Vector2(0f, 18f), 34f, c, TextAlign.Center, 1.4f);
                 _canvas.Text(res.Reason.ToUpperInvariant(), center + new Vector2(0f, -16f), 11f, NeonPalette.Text, TextAlign.Center, 0.4f);
-                if (Online) _canvas.Text("ESC BACK TO SETUP", center + new Vector2(0f, -40f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+                if (Online) _canvas.Text("ENTER BACK TO THE ROOM", center + new Vector2(0f, -40f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
                 else _canvas.Text(InSeries ? (SeriesDecided ? "C COACH  ·  R REPLAY THE LAST ROUND" : "COACHING BREAK IN A MOMENT  ·  C NOW  ·  N SKIP TO NEXT ROUND") : autoNextMatch ? "C COACH THE ROBOTS  ·  R REPLAY  ·  NEXT MATCH SOON" : "C COACH THE ROBOTS  ·  R REPLAY  ·  N NEXT SEED", center + new Vector2(0f, -40f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
             }
         }

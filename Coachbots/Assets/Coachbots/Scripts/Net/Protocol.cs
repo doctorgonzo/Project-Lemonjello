@@ -14,33 +14,89 @@ namespace Coachbots.Net
     public enum MsgType : byte
     {
         // client -> server
-        Hello = 1,       // string name
+        Hello = 1,        // string session token (null: not signed in; can still list and watch rooms)
         ListRooms = 2,
-        CreateRoom = 3,  // MatchSettings (the creator watches the room)
-        Watch = 4,       // string roomId
-        StartMatch = 5,  // (the room the client is in)
-        Leave = 6,
+        CreateRoom = 3,   // RoomConfig; the creator becomes host and takes seat 0 (signed in)
+        Watch = 4,        // string roomId; join a room as a watcher (anyone)
+        StartMatch = 5,   // host only, once every seated human is ready
+        Leave = 6,        // leave the room
+        TakeSeat = 7,     // int seat (signed in, room waiting)
+        LeaveSeat = 8,
+        PickBot = 9,      // string sample bot name, or "" for random
+        SetReady = 10,    // bool
+        UpdateConfig = 11,// RoomConfig (host only, room waiting; resets everyone's ready)
 
         // server -> client
-        Welcome = 101,   // int clientId, int protocol version
-        RoomList = 102,  // RoomInfo[]
-        RoomJoined = 103,// RoomInfo
-        MatchStart = 104,// MatchSettings (resolved), robot names, chassis, teams
-        Frame = 105,     // Frame
-        MatchEnd = 106,  // MatchEndInfo
-        Error = 107,     // string
+        Welcome = 101,    // int clientId, int protocol, bool signedIn, string userId, string name
+        RoomList = 102,   // RoomInfo[]
+        RoomState = 103,  // RoomStateInfo: sent on joining and after every change
+        MatchStart = 104, // MatchStartInfo
+        Frame = 105,      // Frame
+        MatchEnd = 106,   // MatchEndInfo
+        Error = 107,      // string
     }
 
+    /// <summary>One line of the lobby list.</summary>
     public sealed class RoomInfo
     {
         public string Id = "";
         public string Name = "";
-        /// <summary>0 waiting, 1 playing, 2 finished.</summary>
+        /// <summary>0 waiting, 1 playing.</summary>
         public byte State;
         public int Robots;
+        /// <summary>Seats taken by people (the rest are filled by AI bots).</summary>
+        public int Humans;
         public int Watchers;
         public bool Teams;
         public int Drones;
+        public string HostName = "";
+    }
+
+    /// <summary>A room's rules, set by its host. Turned into <see cref="MatchSettings"/> when a match starts.</summary>
+    public sealed class RoomConfig
+    {
+        public string Name = "";
+        public int Robots = 2;
+        public bool Teams;
+        /// <summary>Index into ArenaLayouts.All, or -1 for a random arena each match.</summary>
+        public int Arena = -1;
+        public int Drones;
+        public bool RadarThroughCover = true;
+        public float RadarMoving = 0.9375f;
+        public float RadarStill = 1f;
+        /// <summary>Playback speed; above 1 only on a server started for tests.</summary>
+        public float Speed = 1f;
+
+        public RoomConfig Clone() => (RoomConfig)MemberwiseClone();
+    }
+
+    public sealed class SeatInfo
+    {
+        /// <summary>The person in this seat, or null when an AI bot will fill it.</summary>
+        public string UserId;
+        public string Name = "";
+        /// <summary>Their sample bot, or "" for random.</summary>
+        public string Bot = "";
+        public bool Ready;
+        /// <summary>The seat's person is connected (a seat stays theirs through a match if they drop).</summary>
+        public bool Connected;
+        public bool Taken => UserId != null;
+    }
+
+    /// <summary>Everything a client needs to draw a room screen.</summary>
+    public sealed class RoomStateInfo
+    {
+        public string Id = "";
+        public RoomConfig Config = new RoomConfig();
+        /// <summary>0 waiting, 1 playing.</summary>
+        public byte State;
+        public string HostUserId;
+        public SeatInfo[] Seats = Array.Empty<SeatInfo>();
+        public int Watchers;
+        /// <summary>The last match's winner (team), -1 for a draw, -2 when no match has been played yet.</summary>
+        public int LastWinner = -2;
+        public string LastReason = "";
+        public string LastWinnerName = "";
     }
 
     public sealed class MatchStartInfo
@@ -50,6 +106,8 @@ namespace Coachbots.Net
         public string[] Names = Array.Empty<string>();
         public ChassisType[] Chassis = Array.Empty<ChassisType>();
         public int[] Teams = Array.Empty<int>();
+        /// <summary>For each robot, the user id of the person coaching it, or null for an AI seat.</summary>
+        public string[] Owners = Array.Empty<string>();
     }
 
     public struct RobotState
@@ -152,7 +210,7 @@ namespace Coachbots.Net
     /// </summary>
     public static class Codec
     {
-        public const int ProtocolVersion = 1;
+        public const int ProtocolVersion = 2;
         /// <summary>Largest message a client may send; anything bigger is refused.</summary>
         public const int MaxClientMessage = 16 * 1024;
 
@@ -169,16 +227,24 @@ namespace Coachbots.Net
             return ms.ToArray();
         }
 
-        public static byte[] Hello(string name) => Build(MsgType.Hello, w => WriteString(w, name));
+        public static byte[] Hello(string token) => Build(MsgType.Hello, w => WriteString(w, token));
         public static byte[] ListRooms() => Build(MsgType.ListRooms);
-        public static byte[] CreateRoom(MatchSettings s) => Build(MsgType.CreateRoom, w => Write(w, s));
+        public static byte[] CreateRoom(RoomConfig c) => Build(MsgType.CreateRoom, w => Write(w, c));
         public static byte[] Watch(string roomId) => Build(MsgType.Watch, w => WriteString(w, roomId));
         public static byte[] StartMatch() => Build(MsgType.StartMatch);
         public static byte[] Leave() => Build(MsgType.Leave);
+        public static byte[] TakeSeat(int seat) => Build(MsgType.TakeSeat, w => w.Write(seat));
+        public static byte[] LeaveSeat() => Build(MsgType.LeaveSeat);
+        public static byte[] PickBot(string bot) => Build(MsgType.PickBot, w => WriteString(w, bot ?? ""));
+        public static byte[] SetReady(bool ready) => Build(MsgType.SetReady, w => w.Write(ready));
+        public static byte[] UpdateConfig(RoomConfig c) => Build(MsgType.UpdateConfig, w => Write(w, c));
 
-        public static byte[] Welcome(int clientId) => Build(MsgType.Welcome, w => { w.Write(clientId); w.Write(ProtocolVersion); });
+        public static byte[] Welcome(int clientId, bool signedIn, string userId, string name) => Build(MsgType.Welcome, w =>
+        {
+            w.Write(clientId); w.Write(ProtocolVersion); w.Write(signedIn); WriteString(w, userId); WriteString(w, name);
+        });
         public static byte[] Error(string text) => Build(MsgType.Error, w => WriteString(w, text));
-        public static byte[] RoomJoined(RoomInfo r) => Build(MsgType.RoomJoined, w => Write(w, r));
+        public static byte[] RoomState(RoomStateInfo r) => Build(MsgType.RoomState, w => Write(w, r));
         public static byte[] RoomList(IReadOnlyList<RoomInfo> rooms) => Build(MsgType.RoomList, w =>
         {
             w.Write(rooms.Count);
@@ -243,16 +309,57 @@ namespace Coachbots.Net
             return s;
         }
 
+        public sealed class WelcomeInfo { public int ClientId, Protocol; public bool SignedIn; public string UserId, Name; }
+
+        public static WelcomeInfo ReadWelcome(BinaryReader r) => new WelcomeInfo
+        {
+            ClientId = r.ReadInt32(), Protocol = r.ReadInt32(), SignedIn = r.ReadBoolean(), UserId = ReadString(r), Name = ReadString(r),
+        };
+
         public static void Write(BinaryWriter w, RoomInfo i)
         {
-            WriteString(w, i.Id); WriteString(w, i.Name); w.Write(i.State); w.Write(i.Robots); w.Write(i.Watchers); w.Write(i.Teams); w.Write(i.Drones);
+            WriteString(w, i.Id); WriteString(w, i.Name); w.Write(i.State); w.Write(i.Robots); w.Write(i.Humans); w.Write(i.Watchers);
+            w.Write(i.Teams); w.Write(i.Drones); WriteString(w, i.HostName);
         }
 
         public static RoomInfo ReadRoom(BinaryReader r) => new RoomInfo
         {
-            Id = ReadString(r), Name = ReadString(r), State = r.ReadByte(), Robots = r.ReadInt32(), Watchers = r.ReadInt32(),
-            Teams = r.ReadBoolean(), Drones = r.ReadInt32(),
+            Id = ReadString(r), Name = ReadString(r), State = r.ReadByte(), Robots = r.ReadInt32(), Humans = r.ReadInt32(), Watchers = r.ReadInt32(),
+            Teams = r.ReadBoolean(), Drones = r.ReadInt32(), HostName = ReadString(r) ?? "",
         };
+
+        public static void Write(BinaryWriter w, RoomConfig c)
+        {
+            WriteString(w, c.Name); w.Write(c.Robots); w.Write(c.Teams); w.Write(c.Arena); w.Write(c.Drones);
+            w.Write(c.RadarThroughCover); w.Write(c.RadarMoving); w.Write(c.RadarStill); w.Write(c.Speed);
+        }
+
+        public static RoomConfig ReadConfig(BinaryReader r) => new RoomConfig
+        {
+            Name = ReadString(r, 64) ?? "", Robots = r.ReadInt32(), Teams = r.ReadBoolean(), Arena = r.ReadInt32(), Drones = r.ReadInt32(),
+            RadarThroughCover = r.ReadBoolean(), RadarMoving = r.ReadSingle(), RadarStill = r.ReadSingle(), Speed = r.ReadSingle(),
+        };
+
+        public static void Write(BinaryWriter w, RoomStateInfo s)
+        {
+            WriteString(w, s.Id); Write(w, s.Config); w.Write(s.State); WriteString(w, s.HostUserId);
+            w.Write(s.Seats.Length);
+            foreach (SeatInfo seat in s.Seats)
+            {
+                WriteString(w, seat.UserId); WriteString(w, seat.Name); WriteString(w, seat.Bot); w.Write(seat.Ready); w.Write(seat.Connected);
+            }
+            w.Write(s.Watchers); w.Write(s.LastWinner); WriteString(w, s.LastReason); WriteString(w, s.LastWinnerName);
+        }
+
+        public static RoomStateInfo ReadRoomState(BinaryReader r)
+        {
+            var s = new RoomStateInfo { Id = ReadString(r), Config = ReadConfig(r), State = r.ReadByte(), HostUserId = ReadString(r) };
+            s.Seats = new SeatInfo[ReadCount(r, 8)];
+            for (int i = 0; i < s.Seats.Length; i++)
+                s.Seats[i] = new SeatInfo { UserId = ReadString(r), Name = ReadString(r) ?? "", Bot = ReadString(r) ?? "", Ready = r.ReadBoolean(), Connected = r.ReadBoolean() };
+            s.Watchers = r.ReadInt32(); s.LastWinner = r.ReadInt32(); s.LastReason = ReadString(r) ?? ""; s.LastWinnerName = ReadString(r) ?? "";
+            return s;
+        }
 
         public static List<RoomInfo> ReadRoomList(BinaryReader r)
         {
@@ -266,15 +373,19 @@ namespace Coachbots.Net
         {
             WriteString(w, m.RoomId); Write(w, m.Settings);
             w.Write(m.Names.Length);
-            for (int i = 0; i < m.Names.Length; i++) { WriteString(w, m.Names[i]); w.Write((byte)m.Chassis[i]); w.Write((byte)m.Teams[i]); }
+            for (int i = 0; i < m.Names.Length; i++)
+            {
+                WriteString(w, m.Names[i]); w.Write((byte)m.Chassis[i]); w.Write((byte)m.Teams[i]);
+                WriteString(w, m.Owners != null && i < m.Owners.Length ? m.Owners[i] : null);
+            }
         }
 
         public static MatchStartInfo ReadMatchStart(BinaryReader r)
         {
             var m = new MatchStartInfo { RoomId = ReadString(r), Settings = ReadSettings(r) };
             int n = ReadCount(r, 8);
-            m.Names = new string[n]; m.Chassis = new ChassisType[n]; m.Teams = new int[n];
-            for (int i = 0; i < n; i++) { m.Names[i] = ReadString(r); m.Chassis[i] = (ChassisType)r.ReadByte(); m.Teams[i] = r.ReadByte(); }
+            m.Names = new string[n]; m.Chassis = new ChassisType[n]; m.Teams = new int[n]; m.Owners = new string[n];
+            for (int i = 0; i < n; i++) { m.Names[i] = ReadString(r); m.Chassis[i] = (ChassisType)r.ReadByte(); m.Teams[i] = r.ReadByte(); m.Owners[i] = ReadString(r); }
             return m;
         }
 

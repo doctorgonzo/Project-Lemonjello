@@ -112,6 +112,9 @@ Getting around cover is a built-in game service, so AI-written code spends its e
 - **AI cost:** the designer's key pays, about 60 live orders and 20 code rewrites per player per hour.
 - **Disconnects:** the robot fights on with its current code and last order; the player can rejoin.
 - **Hosting:** the designer's PC (tunnel) for friend tests, then a cloud VM. **Web build:** dropped for now.
+- **Title menu:** PLAY LOCAL and PLAY ONLINE over a dimmed live match. It watches a random live online room when one is playing; otherwise local sample bots fight.
+- **Rooms:** public only. Players pick a free colored seat (in 2v2 that picks the team), and empty seats get random sample bots. Each human presses READY, and the host starts once everyone is ready.
+- **Testing two players:** Unity's Multiplayer Play Mode (ParrelSync was tried first and dropped: it failed on Unity 6.7).
 
 ## Before/after and series (decided 2026-12-15)
 - **Ghost overlay:** when a robot fields a coached version, the version it was coached from replays on the same seed, arena and opponent in the background. Its path shows as a faint dashed trail and outline, with a "PATHS SPLIT" marker where the new version first leaves the old route, and an X where the old one was knocked out. The HUD and the result card say how the old version did. **G** toggles it.

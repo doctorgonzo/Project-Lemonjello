@@ -24,3 +24,6 @@ obj/
 .env
 *.env
 secrets*
+
+# Game server data: accounts and sign-in sessions. Never committed.
+Coachbots.Dev/Server/data/

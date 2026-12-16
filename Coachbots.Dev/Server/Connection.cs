@@ -10,8 +10,9 @@ using Microsoft.Extensions.Logging;
 namespace Coachbots.Server
 {
     /// <summary>
-    /// One client. A receive loop reads and handles its messages; a single send loop writes queued messages, so sends
-    /// never overlap. A client that falls too far behind is dropped rather than letting its queue grow without limit.
+    /// One client. Its first message must be Hello (with a session token, or none to only list and watch). A receive loop
+    /// handles its messages; a single send loop writes queued messages so sends never overlap. A client that falls too far
+    /// behind is dropped rather than letting its queue grow without limit.
     /// </summary>
     public sealed class Connection
     {
@@ -20,16 +21,19 @@ namespace Coachbots.Server
         private static int _nextId;
         private readonly WebSocket _ws;
         private readonly Lobby _lobby;
+        private readonly Auth _auth;
         private readonly ILogger _log;
         private readonly Channel<byte[]> _out = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
         private int _queued;
+        private bool _greeted;
         private readonly CancellationTokenSource _cts = new CancellationTokenSource();
 
         public int Id { get; } = Interlocked.Increment(ref _nextId);
-        public string Name { get; private set; } = "";
+        /// <summary>The signed-in account, or null for a watcher who hasn't signed in.</summary>
+        public User User { get; private set; }
         public Room Room { get; internal set; }
 
-        public Connection(WebSocket ws, Lobby lobby, ILogger log) { _ws = ws; _lobby = lobby; _log = log; }
+        public Connection(WebSocket ws, Lobby lobby, Auth auth, ILogger log) { _ws = ws; _lobby = lobby; _auth = auth; _log = log; }
 
         public void Send(byte[] message)
         {
@@ -48,8 +52,9 @@ namespace Coachbots.Server
             Task sender = SendLoop(linked.Token);
             try
             {
-                Send(Codec.Welcome(Id));
-                await ReceiveLoop(linked.Token);
+                using var helloTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                using (helloTimeout.Token.Register(() => { if (!_greeted) _cts.Cancel(); }))
+                    await ReceiveLoop(linked.Token);
             }
             catch (OperationCanceledException) { }
             catch (WebSocketException) { }
@@ -101,6 +106,7 @@ namespace Coachbots.Server
                     await Refuse("malformed message");
                     return;
                 }
+                if (!_greeted) { await Refuse("say hello first"); return; }
             }
         }
 
@@ -110,41 +116,48 @@ namespace Coachbots.Server
             await Task.Delay(100); // let the error go out before closing
         }
 
+        private void Reply(string error)
+        {
+            if (error != null) Send(Codec.Error(error));
+        }
+
         private void Handle(byte[] msg, int length)
         {
             using BinaryReader body = Codec.Body(msg, length);
-            switch ((MsgType)msg[0])
+            var type = (MsgType)msg[0];
+            if (!_greeted)
             {
-                case MsgType.Hello:
-                    Name = Codec.ReadString(body, 32) ?? "";
-                    break;
-                case MsgType.ListRooms:
-                    Send(Codec.RoomList(_lobby.List()));
-                    break;
-                case MsgType.CreateRoom:
-                {
-                    MatchSettings s = Codec.ReadSettings(body);
-                    string bad = MatchSetup.Validate(s);
-                    if (bad != null) { Send(Codec.Error(bad)); break; }
-                    _lobby.Create(this, s);
-                    break;
-                }
+                if (type != MsgType.Hello) return; // ReceiveLoop refuses
+                User = _auth.UserForToken(Codec.ReadString(body, 128));
+                _greeted = true;
+                Send(Codec.Welcome(Id, User != null, User?.Id, User?.Name));
+                return;
+            }
+            switch (type)
+            {
+                case MsgType.ListRooms: Send(Codec.RoomList(_lobby.List())); break;
+                case MsgType.CreateRoom: Reply(_lobby.Create(this, Codec.ReadConfig(body))); break;
                 case MsgType.Watch:
                 {
                     string id = Codec.ReadString(body, 16) ?? "";
                     if (!_lobby.Watch(this, id)) Send(Codec.Error($"no room '{id}'"));
                     break;
                 }
-                case MsgType.StartMatch:
-                    if (Room == null) Send(Codec.Error("not in a room"));
-                    else if (!Room.Start()) Send(Codec.Error("the match already started"));
+                case MsgType.Leave: _lobby.Leave(this); break;
+                case MsgType.StartMatch: Reply(Room == null ? "not in a room" : Room.Start(this)); break;
+                case MsgType.TakeSeat: { int seat = body.ReadInt32(); Reply(Room == null ? "not in a room" : Room.TakeSeat(this, seat)); break; }
+                case MsgType.LeaveSeat: Reply(Room == null ? "not in a room" : Room.LeaveSeat(this)); break;
+                case MsgType.PickBot: { string bot = Codec.ReadString(body, 64); Reply(Room == null ? "not in a room" : Room.PickBot(this, bot)); break; }
+                case MsgType.SetReady: { bool ready = body.ReadBoolean(); Reply(Room == null ? "not in a room" : Room.SetReady(this, ready)); break; }
+                case MsgType.UpdateConfig:
+                {
+                    RoomConfig c = Codec.ReadConfig(body);
+                    string bad = MatchSetup.Validate(c, _lobby.TestMode);
+                    Reply(bad ?? (Room == null ? "not in a room" : Room.UpdateConfig(this, c)));
                     break;
-                case MsgType.Leave:
-                    _lobby.Leave(this);
-                    break;
-                default:
-                    Send(Codec.Error("unknown message"));
-                    break;
+                }
+                case MsgType.Hello: Send(Codec.Error("already said hello")); break;
+                default: Send(Codec.Error("unknown message")); break;
             }
         }
     }

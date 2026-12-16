@@ -79,8 +79,12 @@ namespace Coachbots.Viewer
 
         // ------------------------------------------------------------ raw geometry (world space)
 
+        /// <summary>Multiplies everything drawn while it is below 1 (the dimmed match behind the title menu).</summary>
+        public float Fade = 1f;
+
         private void RawQuad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color ca, Color cb, Color cc, Color cd)
         {
+            if (Fade < 1f) { ca.a *= Fade; cb.a *= Fade; cc.a *= Fade; cd.a *= Fade; }
             int i = _verts.Count;
             _verts.Add(a); _verts.Add(b); _verts.Add(c); _verts.Add(d);
             _colors.Add(ca); _colors.Add(cb); _colors.Add(cc); _colors.Add(cd);
@@ -90,6 +94,7 @@ namespace Coachbots.Viewer
 
         private void RawTri(Vector2 a, Vector2 b, Vector2 c, Color ca, Color cb, Color cc)
         {
+            if (Fade < 1f) { ca.a *= Fade; cb.a *= Fade; cc.a *= Fade; }
             int i = _verts.Count;
             _verts.Add(a); _verts.Add(b); _verts.Add(c);
             _colors.Add(ca); _colors.Add(cb); _colors.Add(cc);
