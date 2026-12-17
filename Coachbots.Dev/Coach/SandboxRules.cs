@@ -60,6 +60,16 @@ namespace Coachbots.Coach
             "System.Linq.Enumerable.Repeat",
         };
 
+        /// <summary>Preprocessor lines that can't change what the code does. Every other one (#if, #define, #line...) is refused.</summary>
+        private static readonly HashSet<SyntaxKind> HarmlessDirectives = new HashSet<SyntaxKind>
+        {
+            SyntaxKind.RegionDirectiveTrivia, SyntaxKind.EndRegionDirectiveTrivia, SyntaxKind.NullableDirectiveTrivia,
+            SyntaxKind.PragmaWarningDirectiveTrivia,
+        };
+
+        private const string DirectiveMessage =
+            "Preprocessor lines like #if and #define aren't allowed in bot code (only #region, #nullable and #pragma warning are).";
+
         /// <summary>Checks a parsed, compiled bot. Returns one message per violation (empty when clean).</summary>
         public static List<Diagnostic> Check(CSharpCompilation compilation, SyntaxTree tree)
         {
@@ -67,10 +77,19 @@ namespace Coachbots.Coach
             SemanticModel model = compilation.GetSemanticModel(tree);
             IAssemblySymbol self = compilation.Assembly;
 
-            void Fail(SyntaxNode node, string message)
+            void FailAt(Location where, string message)
             {
                 problems.Add(Diagnostic.Create(new DiagnosticDescriptor("SANDBOX", "Not allowed in bot code", "{0}", "Sandbox",
-                    DiagnosticSeverity.Error, true), node.GetLocation(), message));
+                    DiagnosticSeverity.Error, true), where, message));
+            }
+            void Fail(SyntaxNode node, string message) => FailAt(node.GetLocation(), message);
+
+            // ---- preprocessor lines: a switched-off #if branch is text none of the checks below ever look at, so
+            //      conditional compilation is refused outright. Lines that can't change what the code does are fine.
+            foreach (SyntaxTrivia t in tree.GetRoot().DescendantTrivia(descendIntoTrivia: true))
+            {
+                if (t.IsKind(SyntaxKind.DisabledTextTrivia)) { FailAt(t.GetLocation(), DirectiveMessage); continue; }
+                if (t.IsDirective && !HarmlessDirectives.Contains(t.Kind())) FailAt(t.GetLocation(), DirectiveMessage);
             }
 
             foreach (SyntaxNode node in tree.GetRoot().DescendantNodesAndSelf())

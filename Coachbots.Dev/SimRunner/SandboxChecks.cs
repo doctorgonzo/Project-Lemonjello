@@ -66,6 +66,20 @@ namespace Coachbots.Dev
             Refused(check, "dynamic", "dynamic d = 1; d.Foo();", "dynamic");
             Refused(check, "async", "System.Func<int> f = async () => 1;", "");
 
+            // ---- conditional compilation is refused: a switched-off #if branch is text the checks never read
+            Refused(check, "#if blocks", "\n#if FAST\nint a = 1;\n#else\nint a = 2;\n#endif\n", "Preprocessor");
+            RefusedSource(check, "#define", "#define FAST\n" + BotTemplate(""), "Preprocessor");
+            RefusedSource(check, "#line", "#line 500\n" + BotTemplate(""), "Preprocessor");
+            CompileResult tidy = BotCompiler.Compile("#nullable disable\n#pragma warning disable CS0168\n" + BotTemplate("\n#region move\ncontrols.Throttle = 1f;\n#endregion\n"));
+            check("#region, #nullable and #pragma warning still compile" + (tidy.Success ? "" : ": " + string.Join(" | ", tidy.Errors)), tidy.Success);
+
+            // ---- array sizes are charged as the code the checker saw: comments and odd spacing in them change nothing
+            Contained(check, "huge array with comments in its size", "var a = new int[/* big */ 50_000_000 /* very */]; a[0] = 1;");
+            Contained(check, "huge array inside another array's size", "var a = new int[new int[50_000_000].Length > 0 ? 1 : 2]; a[0] = 1;");
+            Plays(check, "ordinary arrays (computed, jagged and 2D sizes)",
+                "var a = new int[(2 + 3) * 2]; var b = new float[a.Length][]; b[0] = new float[ a.Length + 1 ]; var g = new byte[3, a.Length];"
+                + " if (a.Length != 10 || b[0].Length != 11 || g.Length != 30) { while (true) { } } controls.Throttle = 1f;");
+
             CompileResult syntax = BotCompiler.Compile(BotTemplate("int x = ;"));
             check("syntax errors come back with line numbers", !syntax.Success && syntax.Errors.Any(e => e.StartsWith("line ")));
             CompileResult noBot = BotCompiler.Compile("public class NotABot { }");
@@ -113,6 +127,24 @@ public class MyBot : IBot
             CompileResult r = BotCompiler.Compile(BotTemplate(tickBody));
             bool ok = !r.Success && r.Errors.Any(e => e.Contains(expect));
             check($"refuses {what}" + (ok ? "" : $" (got: {(r.Success ? "compiled!" : string.Join(" | ", r.Errors))})"), ok);
+        }
+
+        /// <summary>A whole file (not just a tick body) must be refused, with the expected reason.</summary>
+        private static void RefusedSource(Action<string, bool> check, string what, string source, string expect)
+        {
+            CompileResult r = BotCompiler.Compile(source);
+            bool ok = !r.Success && r.Errors.Any(e => e.Contains(expect));
+            check($"refuses {what}" + (ok ? "" : $" (got: {(r.Success ? "compiled!" : string.Join(" | ", r.Errors))})"), ok);
+        }
+
+        /// <summary>Good code compiles and runs two seconds of a match without one call cut short.</summary>
+        private static void Plays(Action<string, bool> check, string what, string tickBody)
+        {
+            CompileResult r = BotCompiler.Compile(BotTemplate(tickBody));
+            if (!r.Success) { check($"runs {what}: compile failed: {string.Join(" | ", r.Errors)}", false); return; }
+            var m = new Match(new ArenaConfig(), 1, LoadedBot.Load(r.Assembly, r.BotTypeName).Create(), new Brawler());
+            for (int i = 0; i < 120 && !m.IsOver; i++) m.Step();
+            check($"runs {what} ({m.Robots[0].BudgetOverruns} calls cut short)", m.Robots[0].BudgetOverruns == 0);
         }
 
         private static void RefusedMember(Action<string, bool> check, string what, string member, string expect)

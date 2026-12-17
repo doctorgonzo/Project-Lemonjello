@@ -65,12 +65,17 @@ namespace Coachbots.Coach
             return n.WithBlock(n.Block.WithStatements(n.Block.Statements.Insert(0, Call("Rethrow"))));
         }
 
+        /// <summary>The budget's Alloc method, as a name to call. Parsed from our own fixed text, never the bot's.</summary>
+        private static readonly ExpressionSyntax AllocMethod = ParseExpression($"{B}.Alloc");
+
         public override SyntaxNode VisitArrayRankSpecifier(ArrayRankSpecifierSyntax node)
         {
             var n = (ArrayRankSpecifierSyntax)base.VisitArrayRankSpecifier(node);
             if (!(node.Parent?.Parent is ArrayCreationExpressionSyntax)) return n;
-            return n.WithSizes(SeparatedList(n.Sizes.Select(s =>
-                s is OmittedArraySizeExpressionSyntax ? s : (ExpressionSyntax)ParseExpression($"{B}.Alloc({s.ToFullString()})"))));
+            // Each size is wrapped as the node the checker saw. It must never be turned back into text and parsed again:
+            // text can carry code the checker didn't see (a switched-off #if branch, for one).
+            return n.WithSizes(SeparatedList(n.Sizes.Select(s => s is OmittedArraySizeExpressionSyntax ? s
+                : InvocationExpression(AllocMethod, ArgumentList(SingletonSeparatedList(Argument(s.WithoutTrivia())))).WithTriviaFrom(s))));
         }
 
         // ------------------------------------------------------------- bodies: depth + tick

@@ -16,6 +16,7 @@ namespace Coachbots.Dev
             Console.OutputEncoding = System.Text.Encoding.UTF8;
             if (args.Length > 0 && args[0] == "coach")
                 return CoachTrial.Run(args.Length > 1 ? args[1] : "Stop charging straight in. Circle the enemy at medium range and aim for its side armor.").GetAwaiter().GetResult();
+            if (args.Length > 0 && args[0] == "sandbox-only") { SandboxChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "nav") { NavChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "orders") { OrderChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "multi") { MultiChecks.Run(Check); return Done(); }

@@ -86,6 +86,16 @@ namespace Coachbots.Coach
             SyntaxTree budget = CSharpSyntaxTree.ParseText(BudgetSource, ParseOptions, path: "Budget.cs");
             CSharpCompilation final = CSharpCompilation.Create(assemblyName, new[] { guardedTree, support, budget }, References, options);
 
+            // 3. The code that will actually run goes through the same rules once more, so nothing the budget step
+            //    changed (or got wrong) can reach the build without having been checked.
+            List<Diagnostic> changed = SandboxRules.Check(final, guardedTree);
+            if (changed.Count > 0)
+            {
+                result.Errors.Add("Internal error: the code failed the sandbox rules after the budget checks were added, so it was refused:");
+                result.Errors.AddRange(changed.Take(10).Select(Describe));
+                return result;
+            }
+
             using var ms = new MemoryStream();
             var emit = final.Emit(ms);
             if (!emit.Success)
