@@ -1,0 +1,122 @@
+# Corner: design
+
+*Status: design agreed 2026-12-17, nothing built yet. "Corner" is a working name (the designer will rename it).*
+
+A boxing mode where you are the coach, not the fighter. Your fighter is an AI boxer that does what its corner tells it,
+and the only way to fight is to talk to it: *"Hands up, be patient."* *"Go to the body."* *"He drops his left after the
+jab, make him pay."* The fighter keeps following its last orders until it hears new ones. The skill is reading the
+opponent and saying the right thing at the right time.
+
+It's a behind-the-fighter boxing game in the pattern-reading style, with our own fighters, names and look. Nothing is
+taken from any existing boxing game's characters, art or roster.
+
+## Decisions (designer, 2026-12-17)
+| Question | Decision |
+|---|---|
+| Name | "Corner" for now; to be renamed later |
+| View | Behind the fighter, 2.5D. Fighters are **pseudo-3D wireframes** |
+| Rounds | 3 rounds; **5 for title fights** |
+| Order cooldown during a round | **3 s** |
+| Refusals | **None.** The fighter always tries to follow orders. It only falls short where it physically can't (see Physical limits) |
+| Coaching | A player coaches **exactly one fighter**, always |
+| Cheek damage | Each cheek takes its own damage. A hurt cheek slows stamina recovery, and punches to an already-hurt cheek do extra damage |
+| Rib damage | Left and right ribs take their own damage, and it **heavily** slows stamina recovery. Body work hurts stamina; head work hurts health (mostly) |
+
+## What already exists and gets reused
+- **Hold-V voice orders:** Windows speech-to-text, with "LISTENING..." and "HEARD:" on screen (`ArenaViewer.Orders.cs`).
+- **Translators from words to structured orders:** `OrderTranslator` (live robot orders), and `SalvoGunnerTranslator`, which also writes a spoken radio reply.
+- **Synthesized speech** (`Speech.cs`) for the fighter's replies.
+- **The deterministic sim pattern** (60 ticks/s, seeded, replayable), online live orders, rooms, the lobby, the game server, and SimRunner checks.
+
+New work: the boxing sim and its fighter AI, the orders vocabulary and its translator, the 2.5D view, the opponents, and the corner scenes.
+
+## Match structure
+- **Rounds:** 3 rounds of **90 s of sim time**, or 5 for title fights. A fight ends in a KO, a TKO (3 knockdowns in a round) or a decision.
+- **During a round:** hold V and speak. An order takes effect after a short "heard you" beat (about 0.5 s), and the fighter visibly switches stance at once, so it never feels ignored.
+- **Order cooldown:** **3 s** between orders during a round. You coach; you don't play.
+- **Between rounds, 40 s in the corner:** the conversational heart of the mode. The fighter reports how it's doing, built from real sim numbers (*"My right eye's closing, I can't see the hook coming"*, *"Left cheek's swollen, I can't get my breath back"*), and you talk strategy for the next round, back and forth by voice.
+
+## The fight sim
+A one-on-one sim, deterministic like the arena sim.
+- **Fighter state:** **health** (mostly drained by head shots), **stamina**, **guard** (high, normal, low), **damage to each eye** (worse vision on a side means slower reactions to punches from that side), **damage to each cheek** and **to each side's ribs** (see below), and ring position (centre or ropes, near or far).
+- **Offence:** jab, cross, hook (left or right), uppercut, body shot. Each has a **visible wind-up** (a tell), a speed, a stamina cost, and the openings it leaves.
+- **Defence:** block high or low, slip left or right, duck, step back, clinch.
+- **Counters:** a punch thrown into a slipped wind-up lands for extra damage. This is what makes reading patterns pay off.
+- **Cheek damage:** head punches land on the left or right cheek (hooks and crosses mostly on the side they come from, jabs and uppercuts split). Each cheek's damage does two things *(numbers proposed)*:
+  - **Slower stamina recovery:** each cheek at full damage cuts recovery by up to 25%, so two busted cheeks recover at half speed.
+  - **It snowballs:** a punch to a damaged cheek does up to **+50% damage** at full cheek damage, scaling with how hurt that cheek is.
+
+  So a coach should both *protect* a damaged cheek ("cover up on the left", "turn him so he can't reach the right side") and *target* the opponent's ("keep hooking that left cheek").
+- **Ribs, and what body work does** (designer, 2026-12-17): body punches land on the left or right ribs (a lead-hand body hook on the opponent's right side, a rear-hand one on the left). *Numbers proposed:*
+  - **Body work hurts stamina:** a landed body shot drains stamina straight away (about 1.5x its damage) and takes only a little health (about 25% of its damage).
+  - **Ribs heavily slow stamina recovery:** each side's ribs at full damage cut recovery by up to 40% (both sides gone: 80%), stacking with the cheeks' slowdown.
+  - **Head work hurts health:** head shots drain health, which is what leads to knockdowns.
+  - **The "mostly":** a body shot that lands on a fighter with almost no stamina left and badly hurt ribs on that side drops them: the body-shot knockdown.
+- **Knockdowns:** a 10-count with a recovery check driven by health and stamina. The corner can shout through it (*"Stay down till eight!"*), and when the fighter gets up is part of its orders.
+
+### Physical limits (the only way an order falls short)
+The fighter always tries. It only falls short of an order where its body can't do it, and it says so in its reply:
+- **Out of stamina:** punches slow down and lose power, and "all-out" pressure can't be kept up.
+- **Badly hurt or on the ropes:** footwork is slower, so "circle left" happens slowly.
+- **Eye damage:** reactions to punches from that side are slower, whatever the orders.
+- **Cheek damage:** stamina comes back slower, so high-tempo orders run out of gas sooner.
+- **Rib damage:** stamina comes back much slower; a fighter with busted ribs can't keep up a busy tempo for long.
+- **Knocked down:** no orders apply until it's up.
+
+## Orders: what the coach can say
+The translator turns speech into a standing **game plan**:
+- **Guard:** high, normal, low ("hands up!").
+- **Aggression:** survive, patient, steady, pressure, all-out.
+- **Target:** head, body, mixed, or a side ("go after his left cheek", "work his right ribs").
+- **Range:** inside, mid, outside ("stay on the outside, use the jab").
+- **Tempo:** slow, normal, busy.
+- **Focus** (one at a time): counter the right hand, work the jab, go for the KO, clinch when hurt, circle left, stay off the ropes, protect the left (or right) side...
+- **Read** (optional): a pattern the coach has spotted, like "he drops his left after a jab". If it's real, counters against it get faster and stronger. If it isn't, nothing happens. This rewards actually watching the fight.
+
+The fighter **answers out loud** in its own voice (*"Hands up. Got it."*). Emotional or vague input still works:
+*"He's killing you!"* → survive, high guard, clinch when hurt. *"He's gassed, GO!"* → pressure, KO hunt.
+A **keyword fallback** applies the common orders instantly and offline; the AI translator refines them when it answers.
+
+## Opponents (all original)
+A ladder where each opponent needs *different advice*:
+1. **A patient counterpuncher** who punishes lazy jabs. Needs "feint, don't commit".
+2. **A body-snatcher** who wears down stamina. Needs "elbows in, guard low".
+3. **A slow giant** with a huge haymaker and an obvious wind-up. Read the tell, call the counter.
+4. **A southpaw** whose angles break your fighter's default guard.
+5. **A switch-hitter** who changes style every round, so the coach has to read again in the corner.
+6. **A mirror boss** that uses the coach's own last order, one round later.
+
+**The opposing corner is audible:** you hear their coach bark ("Go to the body!"). A fair tell against the computer, and the mind game in PvP.
+
+## Modes
+- **Career:** the ladder, with a short corner scene before each fight. Title fights are 5 rounds.
+- **Online PvP:** two coaches, two AI fighters, one sim, orders as the only input. Reuses rooms, the lobby and online live orders. Spectators hear both corners.
+- **Exhibition:** pick any two fighters and coach one of them. A player only ever coaches one fighter.
+
+## View and UI
+- **Behind your fighter, 2.5D,** in the game's neon line-art style. The opponent is big and readable, with clearly animated tells.
+- **Pseudo-3D wireframe fighters** (designer, 2026-12-17). Each fighter is a low-poly model (6-8-sided limbs, a faceted head and jaw, gloves) on a skeleton of joints. Poses (guard, jab, hook wind-up, uppercut, block, slip...) are joint positions, and animation blends between them. Every frame the points are projected through a camera behind the player's fighter and the edges drawn as neon lines with `NeonCanvas`, so it matches the arena's look. **Hidden lines are removed:** faces are drawn back to front, each filled with the background colour before its edges are stroked, so the far side doesn't show through. Further lines are dimmer and thinner for depth. Tells flash amber on the moving limb, and damage shows on the model (a flickering, cracked cheek or eye panel). The view is display-only: the fight sim stays deterministic and doesn't know about the 3D.
+- **Orders card**, always on screen: `GUARD HIGH · BODY · PATIENT · COUNTER RIGHT`, flashing when it changes, with the cooldown shown.
+- The "HEARD: ..." transcript line and the fighter's reply bubble.
+- Health and stamina bars for both fighters, plus eye, cheek and rib damage (a small face-and-torso diagram), and the round clock.
+- **After the fight:** a coaching report with every order on a timeline next to what happened (*"Pressure at 1:12 → took 3 counters"*).
+
+## Build order (each phase checked in SimRunner before the next)
+1. **Fight sim:** fighter state (health, stamina, guard, eyes, cheeks, ribs, ring position), punches and defence, counters, knockdowns and the 10-count, rounds and judges, physical limits, and the fighter AI driven by standing orders. Checks: determinism, every order *measurably* changes behaviour, physical limits (including cheek and rib damage, and the body-shot knockdown).
+2. **Wireframe view:** skeleton and low-poly models, pose library and blending, projection with hidden lines in `NeonCanvas`, ring and crowd, tells and damage on the model, the camera behind the fighter. **Decision point:** do fights look and feel right before building more.
+3. **HUD and screens:** health, gas and face diagrams, orders card with the cooldown ring, round clock, fight intro, between-round and result screens.
+4. **Text orders:** the orders vocabulary, a new translator (like `OrderTranslator`), the keyword fallback, and checks that phrases map to the right orders.
+5. **Voice in the ring:** hold-V, the 0.5 s acknowledgement, the 3 s cooldown, spoken replies through `Speech`, the reply bubble.
+6. **Corner scenes:** the fighter's report built from real stats, back-and-forth voice between rounds, the strategy carried into the next round.
+7. **Opponents and career:** six original fighters with patterns and tells, the opposing corner's barks, the career ladder, 5-round title fights.
+8. **Online PvP and polish:** rooms, lobby and server for two coaches, spectators hearing both corners, crowd, bell, commentary, the coaching report.
+
+Phases 1-5 make a first playable version.
+
+## Risks
+- **Shouted speech** trips up recognition. The keyword fallback and the on-screen "HEARD" line keep it honest.
+- **Translator latency** (about 1 s). The keyword path applies common orders instantly while the AI refines them.
+- **"The AI ignored me."** Prevented by the instant stance change, the spoken acknowledgement, and replies that name the physical limit when an order can't be fully carried out.
+
+## Still open
+- The final name.
