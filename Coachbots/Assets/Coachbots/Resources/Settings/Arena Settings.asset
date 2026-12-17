@@ -30,7 +30,7 @@ MonoBehaviour:
     CoverChunkHealth: 90
     SpawnInsetX: 200
     CustomSpawns: 0
-    RadarSeesThroughCover: 1
+    RadarSeesThroughCover: 0
     Spawn0X: 0
     Spawn0Y: 0
     Spawn0Heading: 0

@@ -62,8 +62,8 @@ namespace Coachbots.Viewer
         private const float MovingMin = 0.1f, MovingMax = 2f, StillMin = 0.5f, StillMax = 3f, SliderStep = 0.05f;
         private Rect _movingTrack, _stillTrack;
         private int _dragSlider = -1;
-        /// <summary>Radar sees through cover (default) or is blocked by it.</summary>
-        private bool _radarThroughCover = true;
+        /// <summary>Radar sees through cover, or is blocked by it (the default).</summary>
+        private bool _radarThroughCover = false;
         private Match _previewMatch;
         private readonly List<(Rect rect, Action action)> _hits = new List<(Rect, Action)>();
 
@@ -220,7 +220,7 @@ namespace Coachbots.Viewer
             }
             _droneTrack = DrawDroneSlider(drones);
             bool tf = _focus == 3;
-            Color tc = _radarThroughCover ? NeonPalette.Teams[0] : NeonPalette.Amber;
+            Color tc = _radarThroughCover ? NeonPalette.Amber : NeonPalette.Teams[0];
             _canvas.Rect(toggle.min, toggle.max, tf ? 1.8f : 1f, NeonPalette.WithAlpha(tc, tf ? 0.9f : 0.35f), tf ? 0.8f : 0.2f);
             _canvas.Text($"RADAR THROUGH COVER:  {(_radarThroughCover ? "ON" : "OFF")}", new Vector2(toggle.center.x, toggle.yMin + 8f), 10f, tc, TextAlign.Center, tf ? 0.8f : 0.3f);
             _hits.Add((toggle, () => { _focus = 3; Change(3, 1); }));

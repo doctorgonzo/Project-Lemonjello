@@ -332,7 +332,7 @@ namespace Coachbots.Net
         /// <summary>Index into ArenaLayouts.All, or -1 for a random arena each match.</summary>
         public int Arena = -1;
         public int Drones;
-        public bool RadarThroughCover = true;
+        public bool RadarThroughCover = false;
         public float RadarMoving = 0.9375f;
         public float RadarStill = 1f;
         /// <summary>Playback speed; above 1 only on a server started for tests.</summary>

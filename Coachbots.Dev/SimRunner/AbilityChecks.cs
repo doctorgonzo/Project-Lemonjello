@@ -133,6 +133,7 @@ namespace Coachbots.Dev
         {
             var cfg = new ArenaConfig { CustomSpawns = true, Spawn0X = 450f, Spawn0Y = 450f, Spawn0Heading = 0f, Spawn1X = 900f, Spawn1Y = 450f, Spawn1Heading = 180f };
             cfg.Cover = new List<CoverSpec> { new CoverSpec(700f, 300f, 760f, 600f) };
+            cfg.RadarSeesThroughCover = true; // the order is about cover hiding an enemy the bot has on radar
             var m = new Match(cfg, 11, bot, new Idle());
             m.Robots[0].Part(PartId.TreadLeft).Health = 0f; m.Robots[0].Part(PartId.TreadRight).Health = 0f;
             m.Robots[0].Energy = 100f;

@@ -98,8 +98,8 @@ namespace Coachbots.Sim
         public float SpawnInsetX = 200f;
         /// <summary>When true, robots start at the Spawn fields below instead of mid-height at SpawnInsetX.</summary>
         public bool CustomSpawns;
-        /// <summary>Radar sees robots and pickups through cover. Off: cover blocks radar like it blocks shots.</summary>
-        public bool RadarSeesThroughCover = true;
+        /// <summary>Radar sees robots and pickups through cover. Off (the default since 2026-12-17): cover blocks radar like it blocks shots.</summary>
+        public bool RadarSeesThroughCover = false;
         public float Spawn0X, Spawn0Y, Spawn0Heading;
         public float Spawn1X, Spawn1Y, Spawn1Heading = 180f;
 

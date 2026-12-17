@@ -110,7 +110,7 @@ namespace Coachbots.Api
             float maxMatchSeconds, float topSpeed, float acceleration, float turnRate, float turretTurnRate,
             float radarSweepRate, float radarRange, float radarArc, WeaponSpecs mainGun, WeaponSpecs machineGun,
             float maxEnergy, float repairRate, float repairEnergyPerHealth, float radarStillMultiplier, float radarMovingMultiplier,
-            float openingRadarSeconds, float openingRadarMultiplier, bool radarSeesThroughCover = true,
+            float openingRadarSeconds, float openingRadarMultiplier, bool radarSeesThroughCover = false,
             float sittingDuckRange = 120f, float sittingDuckStillSpeed = 15f, float sittingDuckGraceSeconds = 0.75f, float sittingDuckDamageMultiplier = 1.5f,
             Loadout loadout = null, IReadOnlyList<Loadout> loadouts = null,
             int navPlanCost = 2000, int navQueryCost = 6000, int navCheckCost = 50,

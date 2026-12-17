@@ -22,7 +22,7 @@ namespace Coachbots.Net
         public string[] Bots = { "Skirmisher", "Dart" };
         public bool Teams;
         public int Drones;
-        public bool RadarThroughCover = true;
+        public bool RadarThroughCover = false;
         public float RadarMoving = 0.9375f;
         public float RadarStill = 1f;
         /// <summary>Playback speed: 1 is real time. Above 1 is for tests only.</summary>

@@ -430,6 +430,20 @@ namespace Coachbots.Sim
                 s = _g.From(start, null, cost);
                 _g.CostTo(s, end, out via, cost);
             }
+            if (via < 0 && !_g.IsFree(goal, null))
+            {
+                // A goal inside cover whose nearest free spot is sealed off (a pocket shot hollow inside a big block):
+                // go to the reachable waypoint closest to the goal instead.
+                int near = -1; float nearD = float.MaxValue;
+                for (int i = 0; i < s.Nodes.Count; i++)
+                {
+                    if (s.Dist[i] == float.MaxValue) continue;
+                    float d = Vec2.Distance(s.Nodes[i], goal);
+                    if (d < nearD) { nearD = d; near = i; }
+                }
+                if (near == 0) return new NavPath(new[] { here }, true); // already as close as it gets
+                if (near > 0) { end = s.Nodes[near]; via = s.Prev[near]; }
+            }
             if (via < 0) return new NavPath(new[] { here }, false);
             List<Vec2> pts = _g.Route(s, via, end);
             if (Vec2.Distance(here, start) > 0.5f) pts.Insert(0, here);
@@ -513,16 +527,24 @@ namespace Coachbots.Sim
 
             NavPath best = new NavPath(new[] { _r.Position }, false);
             float bestCost = float.MaxValue;
-            foreach (float side in new[] { 90f, -90f, 180f, 135f, -135f })
+            void Try(float side, float dist)
             {
-                Vec2 goal = _g.NearestFree(enemyPosition + Vec2.FromAngle(enemyHeading + side, range), null);
-                if (!_g.ShotClear(goal, enemyPosition)) continue; // must be able to shoot from the end
+                Vec2 goal = _g.NearestFree(enemyPosition + Vec2.FromAngle(enemyHeading + side, dist), null);
+                if (!_g.ShotClear(goal, enemyPosition)) return; // must be able to shoot from the end
+                // A spot pushed back in front of the enemy (by a wall or cover) is no flank.
+                if (MathF.Abs(ArenaMath.AngleDelta(enemyHeading, ArenaMath.AngleTo(enemyPosition, goal))) <= 60f) return;
                 NavPath p = Plan(goal, true, Exposed);
-                if (!p.Found) continue;
+                if (!p.Found) return;
                 float cost = 0f;
                 for (int i = 1; i < p.Points.Count; i++) cost += Exposed(p.Points[i - 1], p.Points[i]);
                 if (cost < bestCost) { bestCost = cost; best = p; }
             }
+            foreach (float side in new[] { 90f, -90f, 180f, 135f, -135f }) Try(side, range);
+            if (best.Found) return best;
+            // Dense cover can block all five: widen the search to other distances and angles (still off the nose).
+            foreach (float dist in new[] { range * 0.65f, range * 1.4f, range * 1.8f })
+                foreach (float side in new[] { 90f, -90f, 180f, 135f, -135f, 70f, -70f, 110f, -110f, 160f, -160f })
+                    Try(side, dist);
             return best;
         }
 

@@ -1069,7 +1069,7 @@ namespace Coachbots.Viewer
             string arenaTag = Online || _tutOn ? "" : _arenaSel == 0 ? " (RANDOM)" : "";
             int seedShown = Online ? _mirror.Start.Settings.Seed : seed;
             if (Online) status = _slowMo.On ? "SLOW-MO" : "LIVE";
-            _canvas.Text($"{_arenas[arenaShown].Name.ToUpperInvariant()}{arenaTag}  ·  {FormatTime(_match.Time)}{(InSeries ? "" : $"  ·  TICK {_match.Tick}")}  ·  SEED {seedShown}{SeriesTag}{(_cfg.RadarSeesThroughCover ? "" : "  ·  RADAR BLOCKED BY COVER")}  ·  {status}", new Vector2(w * 0.5f, top + 14f), 12f, NeonPalette.Text, TextAlign.Center, 0.4f);
+            _canvas.Text($"{_arenas[arenaShown].Name.ToUpperInvariant()}{arenaTag}  ·  {FormatTime(_match.Time)}{(InSeries ? "" : $"  ·  TICK {_match.Tick}")}  ·  SEED {seedShown}{SeriesTag}{(_cfg.RadarSeesThroughCover ? "  ·  RADAR SEES THROUGH COVER" : "")}  ·  {status}", new Vector2(w * 0.5f, top + 14f), 12f, NeonPalette.Text, TextAlign.Center, 0.4f);
             if (_match.Robots.Count == 2)
             {
                 for (int i = 0; i < 2; i++)

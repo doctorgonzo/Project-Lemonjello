@@ -354,7 +354,7 @@ namespace Coachbots.Dev
                         Destroy(m, alive[rng.Next(alive.Count)].Index);
                     }
                 }
-                check($"routes planned while cover breaks up never cross a standing chunk ({routes} routes on 5 arenas, {unfound} not found, {bad} bad)", bad == 0 && unfound == 0);
+                check($"routes planned while cover breaks up never cross a standing chunk ({routes} routes on {ArenaLayouts.All.Count} arenas, {unfound} not found, {bad} bad)", bad == 0 && unfound == 0);
             }
 
             // The rebuilt map depends on which chunks stand, not on when it was rebuilt; and it replays.
@@ -635,6 +635,7 @@ namespace Coachbots.Dev
             foreach (string name in new[] { "Brawler", "Dart" })
             {
                 ArenaConfig cfg = OneBlock(new CoverSpec(770f, 0f, 830f, 900f), new Vec2(450f, 450f), new Vec2(1000f, 450f));
+                cfg.RadarSeesThroughCover = true; // this is about shooting through, so the bot must know the enemy is there
                 var m = new Match(cfg, 21, Sample(name), new Idle());
                 m.RunToEnd();
                 int hits = m.Events.Count(e => e.Type == SimEventType.Hit && e.Robot == 1 && e.OtherRobot == 0);
@@ -649,6 +650,7 @@ namespace Coachbots.Dev
             {
                 ArenaConfig cfg = OneBlock(new CoverSpec(700f, 300f, 760f, 600f), new Vec2(450f, 450f), new Vec2(900f, 450f));
                 cfg.StartEnergy = 100f; cfg.RepairRate = 0.2f; cfg.RepairBlocksFiring = false;
+                cfg.RadarSeesThroughCover = true; // the enemy must stay on radar for the temptation to shoot to be real
                 var m = new Match(cfg, 31, new Brawler(), new Idle());
                 m.Robots[0].Part(PartId.FrontHull).Health *= 0.3f;
                 m.GiveOrders(0, new CoachOrders(retreatBelow: 0.95f), out _);

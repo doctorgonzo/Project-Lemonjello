@@ -18,6 +18,7 @@ namespace Coachbots.Tutorial
             cfg.ZoneEnabled = false;
             cfg.DroneCount = 0;
             cfg.TeamMode = false;
+            cfg.RadarSeesThroughCover = true; // lessons were scripted with radar seeing through cover (the match default until 2026-12-17)
             tweak?.Invoke(cfg);
             return cfg;
         }

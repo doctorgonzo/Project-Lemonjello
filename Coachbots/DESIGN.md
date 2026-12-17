@@ -30,6 +30,7 @@ second main gun (see **Loadouts**); a part a chassis doesn't fit can't fire, be 
 
 **Radar and movement:** radar reaches about **94%** of its normal range while moving (raised from 25% by +25%, then +50%, then doubled on 2026-12-15) and **150%** *(proposed)* while holding still (both tunable).
 **Radar sliders:** the setup screen has sliders for moving (10%-200%) and still (50%-300%) radar range, applied to the next match.
+**Radar and cover:** cover blocks radar like it blocks shots (default since 2026-12-17; the setup screen and lobby can switch radar to see through cover).
 **Opening boost:** for the first **5 seconds** of a match, radar range is **2×** normal *(proposed)*, moving or not, so robots can find each other across the arena.
 
 **Ramming:** a collision does a little health damage to the part it strikes, **only if that part has no armor left**. It never wears armor. *(proposed)* up to 4 damage at full closing speed, nothing below 30 u/s.
@@ -166,12 +167,22 @@ Coaches can steer a robot mid-match without changing its code.
 ## Navigation service (decided 2026-12-15)
 Getting around cover is a built-in game service, so AI-written code spends its effort on tactics instead of re-inventing pathfinding.
 - **How it works:** at match start every cover block is grown by the robot's collision radius plus 8 units, and the grown corners become waypoints, joined wherever a robot can drive straight between them. Routes are the shortest path over that map, so they hug corners and use every gap a robot fits through. The follower aims a short way ahead along the route, and aims at the corner itself on sharp turns so it doesn't clip cover.
-- **Calls (`ISensors.Nav`):** PathTo / HeadingTo (shortest route), FindCover (nearest reachable spot hidden from a threat), FindFiringSpot (nearest reachable spot with a clear shot, at a preferred range), FlankRoute (to the enemy's side or rear, staying out of its line of fire where cover allows), IsFree and ClearShot.
+- **Calls (`ISensors.Nav`):** PathTo / HeadingTo (shortest route), FindCover (nearest reachable spot hidden from a threat), FindFiringSpot (nearest reachable spot with a clear shot, at a preferred range), FlankRoute (to the enemy's side or rear, staying out of its line of fire where cover allows; spots that a wall or cover pushes back within 60° of the enemy's nose are rejected, and if all five usual spots fail it tries more distances and angles), IsFree and ClearShot.
 - **Route variety:** each robot's route map is varied a little per match, seeded so the same seed always replays the same (ghosts and rematches stay exact). Three knobs in ArenaConfig: `NavRouteVariety` 0.15 (each link costs up to 15% more at random, so near-equal routes such as left or right round a pillar vary), `NavCornerVariety` 24 (corner waypoints sit up to 24 units further out from cover), and `NavWander` 50 (long straight legs bow sideways by up to 50 units). Ramming routes go straight. Set all three to 0 for identical routes every match.
 - **The enemy:** routes swing around the enemy where radar last saw it (within the last second), unless the bot passes `avoidEnemy: false` because it has decided to ram.
 - **Cost:** a small fixed charge against the bot's 200,000-operation tick budget: 2,000 per route, 6,000 per cover / firing-spot / flank search, 50 per IsFree / ClearShot. Built-in sample bots aren't charged when run natively.
 - **Sample bots** use it through a shared `GoTo` helper (re-plans when the goal moves 40+ units or every 0.5 s); the old look-ahead steering is now only a fallback for heading-based moves (orbits, dodges).
 - **Measured:** on random goals across all arenas, planned routes reach 147 goals vs 106 with the old steering, and stuck time falls from 2.0% to 0.6% (The Wall: 28 vs 4).
+
+## Arenas
+Ten arenas, all 1600 × 900, every one mirrored through the centre so both sides get the same cover (`ArenaLayouts.cs`). Approved 2026-12-15: Two Pillars, Crossroads, The Wall, Open Floor, Bunkers. Approved 2026-12-17, denser and more varied cover:
+- **Switchback:** walls hang off the top and bottom edges and force an S-shaped route; each has a foot pointing inward to hide behind.
+- **Scrapyard:** 15 small crates of mixed sizes. Lots of peeks, nothing to sit behind for long.
+- **Hourglass:** two huge blocks pinch the middle into one channel with a post in it; short walls and the blocks' lips cover the way in.
+- **Pinwheel:** four hooked walls swirl round a central block; each hook makes a pocket facing the centre.
+- **Colonnade:** a grid of pillars, thin at the edges and fat in the middle, so sightlines open and close as you move.
+
+Every gap a robot is meant to use is at least 90 units wide (routes need 76); smaller gaps are closed by making the boxes touch.
 
 ## Drones (decided 2026-12-16)
 - Hostile drones: small red X-frame quad-rotors with spinning rotor rings and a faint range circle.
