@@ -7,38 +7,23 @@ using Coachbots.Sim;
 
 namespace Coachbots.Dev
 {
-    public static class Program
+    public static partial class Program
     {
         private static int _failures;
 
         public static int Main(string[] args)
         {
+            if (RunSections(args, out int sectionsExit)) return sectionsExit;
             Console.OutputEncoding = System.Text.Encoding.UTF8;
             if (args.Length > 0 && args[0] == "coach")
                 return CoachTrial.Run(args.Length > 1 ? args[1] : "Stop charging straight in. Circle the enemy at medium range and aim for its side armor.").GetAwaiter().GetResult();
             if (args.Length > 0 && args[0] == "sandbox-only") { SandboxChecks.Run(Check); return Done(); }
-            if (args.Length > 0 && args[0] == "nav") { NavChecks.Run(Check); return Done(); }
-            if (args.Length > 0 && args[0] == "orders") { OrderChecks.Run(Check); return Done(); }
-            if (args.Length > 0 && args[0] == "multi") { MultiChecks.Run(Check); return Done(); }
-            if (args.Length > 0 && args[0] == "net") { NetChecks.Run(Check); return Done(); }
-            if (args.Length > 0 && args[0] == "salvo-net") { NetChecks.RunSalvo(Check); NetChecks.RunSettings(Check); return Done(); }
-            if (args.Length > 0 && args[0] == "updates") { NetChecks.RunUpdates(Check); return Done(); }
-            if (args.Length > 0 && args[0] == "tutorial") { TutorialChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "tutorial-scout") { TutorialChecks.Scout(args); return 0; }
             if (args.Length > 0 && args[0] == "tutorial-trace") { TutorialChecks.Trace(args); return 0; }
             if (args.Length > 1 && args[0] == "tutorial-seeds") { TutorialChecks.SeedScout(args); return 0; }
-            if (args.Length > 0 && args[0] == "local-ai") { NetChecks.RunLocalAi(Check); return Done(); }
-            if (args.Length > 0 && args[0] == "settings") { SettingsChecks.Run(Check); NetChecks.RunSettings(Check); return Done(); }
-            if (args.Length > 0 && args[0] == "zone-log") { ZoneLogChecks.Run(Check); return Done(); }
             if (args.Length > 3 && args[0] == "say") { AudioChecks.SayToWav(args[1], args[2], args[3]); return 0; }
             if (args.Length > 0 && args[0] == "audio") { AudioChecks.Probe = args.Contains("probe"); AudioChecks.Run(Check, args.Length > 1 ? args[1] : null); return Done(); }
-            if (args.Length > 0 && args[0] == "cover") { CoverChecks.Run(Check); return Done(); }
-            if (args.Length > 0 && args[0] == "search") { SearchChecks.Run(Check); return Done(); }
-            if (args.Length > 0 && args[0] == "punch") { PunchChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "measure") { CoverChecks.Measure(Check); return Done(); }
-            if (args.Length > 0 && args[0] == "abilities") { AbilityChecks.Run(Check); return Done(); }
-            if (args.Length > 0 && args[0] == "tactics") { TacticsChecks.Run(Check); return Done(); }
-            if (args.Length > 0 && args[0] == "salvo") { SalvoChecks.Run(Check); SalvoSeriesChecks.Run(Check); SalvoCrewChecks.Run(Check); SalvoViewerChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "salvo-radio") return SalvoRadio.Run(args);
             if (args.Length > 0 && args[0] == "salvo-play") { SalvoSeriesChecks.Play(args.Length > 1 && int.TryParse(args[1], out int ps) ? ps : 1, args.Length > 2 && int.TryParse(args[2], out int pb) ? pb : 3); return 0; }
             if (args.Length > 0 && args[0] == "robin-cpu")
