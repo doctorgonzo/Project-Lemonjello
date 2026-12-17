@@ -24,6 +24,8 @@ namespace Coachbots.Dev
             if (args.Length > 0 && args[0] == "updates") { NetChecks.RunUpdates(Check); return Done(); }
             if (args.Length > 0 && args[0] == "settings") { SettingsChecks.Run(Check); NetChecks.RunSettings(Check); return Done(); }
             if (args.Length > 0 && args[0] == "zone-log") { ZoneLogChecks.Run(Check); return Done(); }
+            if (args.Length > 3 && args[0] == "say") { AudioChecks.SayToWav(args[1], args[2], args[3]); return 0; }
+            if (args.Length > 0 && args[0] == "audio") { AudioChecks.Probe = args.Contains("probe"); AudioChecks.Run(Check, args.Length > 1 ? args[1] : null); return Done(); }
             if (args.Length > 0 && args[0] == "cover") { CoverChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "measure") { CoverChecks.Measure(Check); return Done(); }
             if (args.Length > 0 && args[0] == "abilities") { AbilityChecks.Run(Check); return Done(); }
@@ -65,6 +67,7 @@ namespace Coachbots.Dev
             NetChecks.RunSettings(Check);
             NetChecks.RunUpdates(Check);
             ZoneLogChecks.Run(Check);
+            AudioChecks.Run(Check, null);
             if (args.Length > 0 && args[0] == "sandbox") return Done();
 
             int seed = args.Length > 0 && int.TryParse(args[0], out int s) ? s : 1;

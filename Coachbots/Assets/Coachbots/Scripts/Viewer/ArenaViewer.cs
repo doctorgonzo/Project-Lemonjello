@@ -145,6 +145,7 @@ namespace Coachbots.Viewer
         private void Start()
         {
             _cfg = new ArenaConfig();
+            InitMusic();
             EnterTitle();
         }
 
@@ -201,6 +202,8 @@ namespace Coachbots.Viewer
             FitCamera();
             SyncTextCamera();
             _link?.Poll();
+            UpdateMusic();
+            UpdateUiSounds();
             if (_coachOpen) { if (_diffOpen) UpdateDiff(); else UpdateCoach(); return; }
             if (_screen != NetScreen.None) { UpdateNetScreen(); return; }
             if (_inSetup) { UpdateSetup(); return; }
@@ -306,6 +309,7 @@ namespace Coachbots.Viewer
                 SimEvent e = ev[_eventCursor];
                 Vector2 p = V(e.Position);
                 EmitParticles(e);
+                MatchSound(e);
                 switch (e.Type)
                 {
                     case SimEventType.Fired:

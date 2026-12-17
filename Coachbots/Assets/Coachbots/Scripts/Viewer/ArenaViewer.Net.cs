@@ -1,3 +1,4 @@
+using Coachbots.Audio;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -37,7 +38,7 @@ namespace Coachbots.Viewer
         private int _titleFocus;
         /// <summary>A build has a QUIT entry on the title menu (it runs full screen); the editor has its own stop button.</summary>
         private static bool TitleHasQuit => !Application.isEditor;
-        private static int TitleEntries => TitleHasQuit ? 4 : 3;
+        private static int TitleEntries => TitleHasQuit ? 5 : 4;
         private string _titleLiveRoom;      // room being watched behind the title, if any
         private string _titleLiveLabel = "";
         private float _titleNextList, _titleRetryAt, _titleWatchSince, _titleOverSince = -1f;
@@ -128,11 +129,11 @@ namespace Coachbots.Viewer
                 if (k.upArrowKey.wasPressedThisFrame) _titleFocus = (_titleFocus + TitleEntries - 1) % TitleEntries;
                 if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)
                 {
-                    if (_titleFocus == 0) PlayLocal(); else if (_titleFocus == 1) PlayOnline(); else if (_titleFocus == 2) PlaySalvo(); else QuitGame();
+                    if (_titleFocus == 0) PlayLocal(); else if (_titleFocus == 1) PlayOnline(); else if (_titleFocus == 2) PlaySalvo(); else if (_titleFocus == 3) OpenOptions(); else QuitGame();
                     return;
                 }
                 // Esc on the title only moves to QUIT: leaving takes Enter (or a click) as well.
-                if (TitleHasQuit && k.escapeKey.wasPressedThisFrame) _titleFocus = 3;
+                if (TitleHasQuit && k.escapeKey.wasPressedThisFrame) _titleFocus = 4;
                 if (k.lKey.wasPressedThisFrame) { PlayLocal(); return; }
                 if (k.oKey.wasPressedThisFrame) { PlayOnline(); return; }
                 if (k.sKey.wasPressedThisFrame) { PlaySalvo(); return; }
@@ -203,7 +204,7 @@ namespace Coachbots.Viewer
             }
             _netHits.Clear();
             Vector2 c = new Vector2(w * 0.5f, h * 0.5f);
-            float bottom = TitleHasQuit ? -310f : -230f;
+            float bottom = TitleHasQuit ? -390f : -310f;
             _canvas.FillRect(c + new Vector2(-300f, bottom), c + new Vector2(300f, 190f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.75f));
             _canvas.Rect(c + new Vector2(-300f, bottom), c + new Vector2(300f, 190f), 2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.9f), 1f);
             _canvas.Text("COACHBOTS", c + new Vector2(0f, 110f), 52f, NeonPalette.Bright, TextAlign.Center, 1.6f, 0.15f);
@@ -211,7 +212,8 @@ namespace Coachbots.Viewer
             NetButton(new Rect(c.x - 160f, c.y - 10f, 320f, 58f), "PLAY LOCAL", NeonPalette.Teams[0], true, PlayLocal, _titleFocus == 0);
             NetButton(new Rect(c.x - 160f, c.y - 90f, 320f, 58f), "PLAY ONLINE", NeonPalette.Teams[1], true, PlayOnline, _titleFocus == 1);
             NetButton(new Rect(c.x - 160f, c.y - 170f, 320f, 58f), "PLAY SALVO", NeonPalette.Amber, true, PlaySalvo, _titleFocus == 2);
-            if (TitleHasQuit) NetButton(new Rect(c.x - 160f, c.y - 250f, 320f, 58f), "QUIT", NeonPalette.TextDim, true, QuitGame, _titleFocus == 3);
+            NetButton(new Rect(c.x - 160f, c.y - 250f, 320f, 58f), "OPTIONS", NeonPalette.Energy, true, OpenOptions, _titleFocus == 3);
+            if (TitleHasQuit) NetButton(new Rect(c.x - 160f, c.y - 330f, 320f, 58f), "QUIT", NeonPalette.TextDim, true, QuitGame, _titleFocus == 4);
             _canvas.Text("UP/DOWN CHOOSE  ·  ENTER  ·  L LOCAL  ·  O ONLINE  ·  S SALVO" + (TitleHasQuit ? "  ·  ESC + ENTER QUIT" : ""), c + new Vector2(0f, bottom + 20f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
 
             string live = _titleLiveLabel.Length > 0 ? "LIVE  ·  " + _titleLiveLabel : "DEMO  ·  SAMPLE BOTS";
@@ -472,6 +474,7 @@ namespace Coachbots.Viewer
         {
             _netNote = text.ToUpperInvariant();
             _netNoteUntil = Time.unscaledTime + 5f;
+            Sfx(SfxId.Error);
         }
 
         private void DrawNetNote(float w)
@@ -493,6 +496,7 @@ namespace Coachbots.Viewer
 
         private void UpdateNetScreen()
         {
+            if (_optionsOpen) { UpdateOptions(); return; }
             if (_serverEditOpen) { UpdateServerEdit(); return; }
             switch (_screen)
             {
@@ -505,6 +509,7 @@ namespace Coachbots.Viewer
 
         private void DrawNetScreen()
         {
+            if (_optionsOpen) { DrawGrid(); DrawOptions(); return; }
             if (_serverEditOpen) { DrawGrid(); DrawServerEdit(); return; }
             switch (_screen)
             {

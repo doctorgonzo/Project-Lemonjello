@@ -1,3 +1,4 @@
+using Coachbots.Audio;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -85,7 +86,7 @@ namespace Coachbots.Viewer
         {
             if (_auth == null || _signInTask != null) return;
             string name = _devName.ToString().Trim();
-            if (name.Length == 0) { _signInMsg = "TYPE A NAME FIRST"; return; }
+            if (name.Length == 0) { _signInMsg = "TYPE A NAME FIRST"; Sfx(SfxId.Error); return; }
             _signInTask = _auth.DevSignIn(name);
             _signInMsg = "";
         }

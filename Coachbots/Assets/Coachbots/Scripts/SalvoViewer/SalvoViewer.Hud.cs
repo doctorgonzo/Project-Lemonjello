@@ -133,7 +133,7 @@ namespace Coachbots.SalvoViewer
             // Round and wins on the left, money on the right.
             string round = s.Round > 0 ? $"ROUND {s.Round}{(s.BestOf > 1 ? " OF BEST " + s.BestOf : "")}  ·  VOLLEY {s.Turn}" : "";
             _ui.Text(round, new Vector2(20f, MapH + 66f), 18f, SalvoColors.Ink, TextAlign.Left, 0f);
-            _ui.Text($"F9 CAMERA: {(_follow ? "FOLLOW" : "WHOLE MAP")}  ·  F10 SOUND: {(_audio != null && _audio.mute ? "OFF" : "ON")}", new Vector2(20f, MapH + 12f), 13f, SalvoColors.InkDim, TextAlign.Left, 0f);
+            _ui.Text($"F9 CAMERA: {(_follow ? "FOLLOW" : "WHOLE MAP")}  ·  F10 SOUND: {(_muted ? "OFF" : "ON")}", new Vector2(20f, MapH + 12f), 13f, SalvoColors.InkDim, TextAlign.Left, 0f);
             if (s.BestOf > 1)
             {
                 string wins = "";

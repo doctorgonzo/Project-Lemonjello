@@ -98,6 +98,7 @@ namespace Coachbots.SalvoViewer
             if (_screen != Screen.Play || _game == null || !_game.CanSpeak) return;
             if (char.IsControl(ch) || _input.Length >= MaxWords) return;
             _input.Append(ch);
+            _music?.PlaySfx(Coachbots.Audio.SfxId.Type);
         }
 
         /// <summary>Fits the whole band (panel, map, clock) on screen, centred, with the sky filling any extra room.</summary>

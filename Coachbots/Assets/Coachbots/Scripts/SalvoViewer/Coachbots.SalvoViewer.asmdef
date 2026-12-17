@@ -2,6 +2,7 @@
     "name": "Coachbots.SalvoViewer",
     "rootNamespace": "Coachbots.SalvoViewer",
     "references": [
+        "Coachbots.Audio",
         "Coachbots.Api",
         "Coachbots.Salvo",
         "Coachbots.Salvo.Samples",

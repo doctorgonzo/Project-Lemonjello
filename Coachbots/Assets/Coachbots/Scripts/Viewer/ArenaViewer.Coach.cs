@@ -83,16 +83,17 @@ namespace Coachbots.Viewer
 
         private void OnTextInput(char ch)
         {
-            if (NetTextInput(ch)) return;
-            if (!_coachOpen && OrderTextInput(ch)) return;
+            if (NetTextInput(ch)) { TypeSound(ch); return; }
+            if (!_coachOpen && OrderTextInput(ch)) { TypeSound(ch); return; }
             if (!_coachOpen || _diffOpen) return;
             CoachSlot s = _slots[_coachSide];
             if (s.State == CoachState.Waiting) return;
-            if (ch == '\b') { if (s.Note.Length > 0) s.Note.Length--; Retype(s); return; }
+            if (ch == '\b') { if (s.Note.Length > 0) s.Note.Length--; Retype(s); TypeSound(ch); return; }
             if (ch == '\r' || ch == '\n' || ch == '\t' || ch == 27) return; // handled as keys
             if (char.IsControl(ch) || s.Note.Length >= MaxNoteChars) return;
             s.Note.Append(ch);
             Retype(s);
+            TypeSound(ch);
         }
 
         /// <summary>Typing after a result starts a fresh note for the next round.</summary>

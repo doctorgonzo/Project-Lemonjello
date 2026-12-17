@@ -1,3 +1,4 @@
+using Coachbots.Audio;
 using System;
 using System.IO;
 using System.Text;
@@ -118,7 +119,7 @@ namespace Coachbots.Viewer
         {
             string typed = _serverEdit.ToString().Trim();
             if (typed.Length == 0) { ResetServer(); return; }
-            if (!NetClient.TryHttpBase(typed, out string address)) { _serverEditMsg = "THAT ISN'T A SERVER ADDRESS  ·  TRY SOMETHING LIKE PLAY.EXAMPLE.COM"; return; }
+            if (!NetClient.TryHttpBase(typed, out string address)) { _serverEditMsg = "THAT ISN'T A SERVER ADDRESS  ·  TRY SOMETHING LIKE PLAY.EXAMPLE.COM"; Sfx(SfxId.Error); return; }
             UseServer(address);
         }
 

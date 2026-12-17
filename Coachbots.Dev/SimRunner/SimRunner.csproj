@@ -12,6 +12,7 @@
   <ItemGroup>
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Sim\**\*.cs" />
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Settings\**\*.cs" />
+    <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Audio\**\*.cs" Exclude="..\..\Coachbots\Assets\Coachbots\Scripts\Audio\NoAutoStaticsCleanup.cs" />
     <Compile Include="..\Server\ZoneLog.cs" />
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Bots\**\*.cs" />
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Net\**\*.cs" />
