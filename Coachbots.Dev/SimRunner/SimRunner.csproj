@@ -19,6 +19,7 @@
     <!-- The arena tutorial's robots and script (engine-free), so the checks play the very lessons the game shows. -->
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Tutorial\**\*.cs" />
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Salvo\**\*.cs" />
+    <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Punch\**\*.cs" />
     <!-- The SALVO screens' engine-free game models (the local game and what both modes share). -->
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\SalvoViewer\SalvoGame.cs" />
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\SalvoViewer\SalvoLocalGame.cs" />

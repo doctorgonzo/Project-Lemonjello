@@ -1,0 +1,512 @@
+using System;
+using System.Collections.Generic;
+
+namespace Coachbots.Punch
+{
+    public enum PunchPhase { Fighting, BetweenRounds, Over }
+
+    /// <summary>
+    /// One Punch! fight: two AI boxers following their corners' standing orders, round by round.
+    /// Deterministic and engine-free: the same seed, starting orders and orders given at the same ticks always give the
+    /// same fight. Drive it with <see cref="Step"/> (one tick) while <see cref="Phase"/> is Fighting, then
+    /// <see cref="StartNextRound"/> after each round's break, or <see cref="RunToEnd"/>.
+    /// The fighters' decisions are in PunchBrain.cs.
+    /// </summary>
+    public sealed partial class PunchMatch
+    {
+        private readonly PunchConfig _cfg;
+        private readonly PunchRandom _rng;
+        private readonly PunchFighter[] _f;
+        private readonly List<PunchEvent> _events = new List<PunchEvent>();
+        private readonly List<int[]> _roundScores = new List<int[]>();
+
+        public PunchConfig Config => _cfg;
+        public IReadOnlyList<PunchFighter> Fighters => _f;
+        public IReadOnlyList<PunchEvent> Events => _events;
+        /// <summary>Judges' cards: one [fighter 0, fighter 1] pair per finished round.</summary>
+        public IReadOnlyList<int[]> RoundScores => _roundScores;
+        public PunchPhase Phase { get; private set; } = PunchPhase.Fighting;
+        public PunchResult Result { get; private set; }
+        public bool IsOver => Phase == PunchPhase.Over;
+        public int Tick { get; private set; }
+        /// <summary>Ticks of fighting in this round (the clock stops during a knockdown count).</summary>
+        public int RoundTick { get; private set; }
+        public int Round { get; private set; } = 1;
+        public int RoundsTotal { get; }
+        public bool Title { get; }
+
+        public PunchMatch(PunchConfig cfg, int seed, PunchOrders orders0, PunchOrders orders1, bool title = false, string name0 = "Red", string name1 = "Blue")
+        {
+            _cfg = cfg ?? throw new ArgumentNullException(nameof(cfg));
+            _rng = new PunchRandom(seed);
+            Title = title;
+            RoundsTotal = title ? cfg.TitleRounds : cfg.Rounds;
+            _f = new[] { new PunchFighter(0, name0, cfg, orders0), new PunchFighter(1, name1, cfg, orders1) };
+            PlaceForRound();
+        }
+
+        private CVec Centre => new CVec(_cfg.RingSize * 0.5f, _cfg.RingSize * 0.5f);
+
+        private void PlaceForRound()
+        {
+            _f[0].Position = Centre - new CVec(_cfg.StartDistance * 0.5f, 0f);
+            _f[1].Position = Centre + new CVec(_cfg.StartDistance * 0.5f, 0f);
+        }
+
+        // ------------------------------------------------------------ orders
+
+        /// <summary>
+        /// The corner gives new standing orders. During a round they're heard after a short beat (OrderAckSeconds) and
+        /// the corner must wait OrderCooldownSeconds before the next; between rounds they apply at once.
+        /// </summary>
+        public bool GiveOrders(int fighter, PunchOrders orders, out string why)
+        {
+            why = null;
+            if (Phase == PunchPhase.Over) { why = "the fight is over"; return false; }
+            PunchFighter f = _f[fighter];
+            if (Phase == PunchPhase.BetweenRounds)
+            {
+                f.Orders = orders.Clone(); f.PendingOrders = null; f.PendingAt = -1;
+                if (f.Down) RefreshGetUp(f);
+                Add(PunchEventType.OrdersApplied, fighter);
+                return true;
+            }
+            int cooldown = (int)MathF.Round(_cfg.OrderCooldownSeconds * _cfg.TickRate);
+            if (Tick - f.LastOrderTick < cooldown)
+            {
+                why = $"wait {(cooldown - (Tick - f.LastOrderTick)) / (float)_cfg.TickRate:0.0} s";
+                return false;
+            }
+            f.PendingOrders = orders.Clone();
+            f.PendingAt = Tick + (int)MathF.Round(_cfg.OrderAckSeconds * _cfg.TickRate);
+            f.LastOrderTick = Tick;
+            Add(PunchEventType.OrdersHeard, fighter);
+            return true;
+        }
+
+        private void ApplyPendingOrders()
+        {
+            foreach (PunchFighter f in _f)
+            {
+                if (f.PendingOrders == null || Tick < f.PendingAt) continue;
+                f.Orders = f.PendingOrders; f.PendingOrders = null; f.PendingAt = -1;
+                if (f.Down) RefreshGetUp(f);
+                Add(PunchEventType.OrdersApplied, f.Index);
+            }
+        }
+
+        // ------------------------------------------------------------ the tick
+
+        public void Step()
+        {
+            if (Phase != PunchPhase.Fighting) return;
+            Tick++;
+            ApplyPendingOrders();
+
+            if (_f[0].Down || _f[1].Down) { CountDown(); return; }
+
+            if (_f[0].State == FighterState.Clinch)
+            {
+                RoundTick++;
+                foreach (PunchFighter f in _f) { Regen(f, 1f); if (--f.StateTicks <= 0) f.State = FighterState.Idle; }
+                if (_f[0].State == FighterState.Idle) Separate(_cfg.StartDistance * 0.6f);
+                EndRoundIfTime();
+                return;
+            }
+
+            RoundTick++;
+            int first = Tick % 2; // alternate who acts first, so neither side gets a built-in edge
+            for (int k = 0; k < 2 && Phase == PunchPhase.Fighting; k++) Act(_f[(first + k) % 2]);
+            if (Phase != PunchPhase.Fighting || _f[0].Down || _f[1].Down) return;
+
+            KeepApart();
+            float d = CVec.Distance(_f[0].Position, _f[1].Position);
+            foreach (PunchFighter f in _f)
+            {
+                if (f.State != FighterState.WindUp) Regen(f, 1f);
+                f.Stats.DistanceSum += d; f.Stats.DistanceSamples++;
+                if (OnRopes(f)) f.Stats.TicksOnRopes++;
+            }
+            EndRoundIfTime();
+        }
+
+        private void Act(PunchFighter f)
+        {
+            PunchFighter o = _f[1 - f.Index];
+            if (f.Down || o.Down || f.State == FighterState.Clinch) return;
+            if (f.Defense != Defense.None)
+            {
+                if (Tick > f.DefenseUntil) f.Defense = Defense.None;
+                else if (f.Defense == Defense.StepBack && Tick == f.DefenseFrom)
+                {
+                    if (OnRopes(f)) f.Defense = Defense.Block; // backed onto the ropes since deciding: covers up instead
+                    else StepBack(f, o);
+                }
+            }
+
+            switch (f.State)
+            {
+                case FighterState.Idle:
+                    Move(f, o, 1f);
+                    if (TryClinch(f, o)) return;
+                    TryPunch(f, o);
+                    break;
+                case FighterState.WindUp:
+                    // Stepping into the punch.
+                    f.Position = ClampToRing(f.Position + (o.Position - f.Position).Normalized * f.LungePerTick);
+                    if (--f.StateTicks <= 0) Resolve(f, o);
+                    break;
+                case FighterState.Recover:
+                    Move(f, o, 0.5f);
+                    if (--f.StateTicks <= 0) f.State = FighterState.Idle;
+                    break;
+            }
+        }
+
+        // ------------------------------------------------------------ footwork
+
+        public float DesiredDistance(RangePref r) => r == RangePref.Inside ? _cfg.InsideDistance : r == RangePref.Outside ? _cfg.OutsideDistance : _cfg.MidDistance;
+
+        /// <summary>Speed and stamina factor: a tired or hurt fighter moves slower (a physical limit).</summary>
+        public float Fatigue(PunchFighter f) => 0.6f + 0.4f * Clamp01(f.Stamina / _cfg.MaxStamina);
+
+        private void Move(PunchFighter f, PunchFighter o, float factor)
+        {
+            CVec toward = (o.Position - f.Position);
+            float dist = toward.Length;
+            CVec dir = toward.Normalized;
+            float speed = _cfg.WalkSpeed * Fatigue(f) * factor;
+            float err = dist - DesiredDistance(f.Orders.Range);
+            float radial = Math.Clamp(err * 4f, -speed, speed);
+            CVec v = dir * radial;
+
+            float lateral;
+            if (f.Orders.Focus == Focus.CircleLeft) lateral = 0.6f;
+            else if (f.Orders.Focus == Focus.CircleRight) lateral = -0.6f;
+            else
+            {
+                if (Tick >= f.DriftUntil) { f.Drift = _rng.Range(-0.35f, 0.35f); f.DriftUntil = Tick + (int)_rng.Range(40f, 90f); }
+                lateral = f.Drift;
+            }
+            v = v + dir.Left * (speed * lateral);
+            if (f.Orders.Focus == Focus.StayOffRopes && OnRopes(f)) v = v + (Centre - f.Position).Normalized * (speed * 0.8f);
+
+            f.Position = ClampToRing(f.Position + v * _cfg.Dt);
+            f.Moving = v.Length > 15f;
+        }
+
+        private void StepBack(PunchFighter f, PunchFighter o)
+        {
+            if (OnRopes(f)) return; // can't step back with the ropes behind you
+            CVec away = (f.Position - o.Position).Normalized;
+            f.Position = ClampToRing(f.Position + away * _cfg.StepBackDistance);
+        }
+
+        public bool OnRopes(PunchFighter f) => NearRopes(f, 0f);
+
+        /// <summary>Within the ropes margin plus <paramref name="extra"/>.</summary>
+        public bool NearRopes(PunchFighter f, float extra)
+        {
+            float m = _cfg.RopesMargin + extra, s = _cfg.RingSize;
+            return f.Position.X < m || f.Position.Y < m || f.Position.X > s - m || f.Position.Y > s - m;
+        }
+
+        private CVec ClampToRing(CVec p)
+        {
+            float lo = 20f, hi = _cfg.RingSize - 20f;
+            return new CVec(Math.Clamp(p.X, lo, hi), Math.Clamp(p.Y, lo, hi));
+        }
+
+        private void KeepApart()
+        {
+            CVec d = _f[1].Position - _f[0].Position;
+            float len = d.Length;
+            if (len >= _cfg.MinDistance) return;
+            CVec push = d.Normalized * ((_cfg.MinDistance - len) * 0.5f);
+            _f[0].Position = ClampToRing(_f[0].Position - push);
+            _f[1].Position = ClampToRing(_f[1].Position + push);
+        }
+
+        private void Separate(float distance)
+        {
+            CVec mid = (_f[0].Position + _f[1].Position) * 0.5f;
+            CVec dir = (_f[1].Position - _f[0].Position).Normalized;
+            _f[0].Position = ClampToRing(mid - dir * (distance * 0.5f));
+            _f[1].Position = ClampToRing(mid + dir * (distance * 0.5f));
+        }
+
+        // ------------------------------------------------------------ stamina
+
+        /// <summary>How fast stamina comes back, 0-1: cheek and rib damage slow it (ribs heavily).</summary>
+        public float RegenFactor(PunchFighter f) =>
+            MathF.Max(_cfg.MinRegenFraction, 1f - _cfg.CheekRegenPenalty * (f.Cheek[0] + f.Cheek[1]) - _cfg.RibRegenPenalty * (f.Ribs[0] + f.Ribs[1]));
+
+        private void Regen(PunchFighter f, float multiplier)
+        {
+            float gain = _cfg.StaminaRegen * _cfg.Dt * multiplier * (f.Moving ? _cfg.StaminaRegenMoving : 1f) * RegenFactor(f);
+            float before = f.Stamina;
+            f.Stamina = MathF.Min(_cfg.MaxStamina, f.Stamina + gain);
+            f.Stats.StaminaRegained += f.Stamina - before;
+        }
+
+        // ------------------------------------------------------------ hits
+
+        private void Resolve(PunchFighter a, PunchFighter d)
+        {
+            PunchSpec p = a.Punch;
+            bool counterShot = a.PunchIsCounter;
+            a.PunchIsCounter = false;
+            a.State = FighterState.Recover;
+            a.StateTicks = p.RecoverTicks;
+            if (d.Down || d.State == FighterState.Clinch) return;
+
+            float dist = CVec.Distance(a.Position, d.Position);
+            bool active = d.Defense != Defense.None && Tick >= d.DefenseFrom;
+            if (dist > p.Reach + 5f)
+            {
+                a.Stats.Whiffed++;
+                if (active && d.Defense == Defense.StepBack) { d.Stats.SteppedBack++; Add(PunchEventType.SteppedBack, d.Index, p.Type); }
+                else Add(PunchEventType.Whiffed, a.Index, p.Type);
+                return;
+            }
+
+            Side side = a.PunchSide;
+            int s = (int)side;
+            bool head = p.Zone == Zone.Head;
+            if (head) d.Stats.HeadPunchesAt[s]++;
+            float uppercutBonus = 1f;
+
+            if (active)
+            {
+                switch (d.Defense)
+                {
+                    case Defense.Slip when head:
+                        if (_rng.Chance(p.Straight ? _cfg.SlipVsStraight : _cfg.SlipVsHook))
+                        {
+                            d.Stats.Slipped++; d.Stats.HeadPunchesStopped[s]++; a.Stats.Whiffed++;
+                            d.CounterReadyUntil = Tick + _cfg.CounterWindowTicks;
+                            Add(PunchEventType.Slipped, d.Index, p.Type);
+                            return;
+                        }
+                        break;
+                    case Defense.Duck when head:
+                        if (p.Type == PunchType.Uppercut) { uppercutBonus = _cfg.UppercutVsDuck; break; }
+                        if (_rng.Chance(p.Straight ? _cfg.DuckVsStraight : _cfg.DuckVsHook))
+                        {
+                            d.Stats.Ducked++; d.Stats.HeadPunchesStopped[s]++; a.Stats.Whiffed++;
+                            d.CounterReadyUntil = Tick + _cfg.CounterWindowTicks;
+                            Add(PunchEventType.Ducked, d.Index, p.Type);
+                            return;
+                        }
+                        break;
+                    case Defense.Block:
+                        bool wrongHeight = (head && d.Orders.Guard == Guard.Low) || (!head && d.Orders.Guard == Guard.High);
+                        if (_rng.Chance(_cfg.ActiveBlockChance * (wrongHeight ? 0.7f : 1f))) { Block(a, d, p, side); return; }
+                        break;
+                }
+            }
+            else if (_rng.Chance(PassiveBlockChance(d, head, side))) { Block(a, d, p, side); return; }
+
+            // It lands.
+            float dmg = p.Damage * _cfg.DamageScale * a.PunchDamageMultiplier * uppercutBonus;
+            bool counter = d.State == FighterState.WindUp || d.State == FighterState.Recover;
+            if (counter)
+            {
+                dmg *= _cfg.CounterMultiplier;
+                a.Stats.Countered++;
+                Add(PunchEventType.Countered, a.Index, p.Type, dmg);
+                if (d.State == FighterState.WindUp)
+                {
+                    // Caught mid-punch: the punch is lost.
+                    d.State = FighterState.Recover; d.StateTicks = 8; d.PunchIsCounter = false;
+                    Add(PunchEventType.Interrupted, d.Index, d.Punch.Type);
+                }
+            }
+            bool bodyKnockdown = false;
+            if (head)
+            {
+                dmg *= 1f + _cfg.CheekDamageBonus * d.Cheek[s];
+                d.Health -= dmg;
+                d.Cheek[s] = MathF.Min(1f, d.Cheek[s] + dmg * _cfg.CheekDamagePerHit);
+                d.Eye[s] = MathF.Min(1f, d.Eye[s] + dmg * _cfg.EyeDamagePerHit);
+                a.Stats.DamageDealtHead += dmg; d.Stats.HeadTaken += dmg; d.Stats.CheekTaken[s] += dmg;
+            }
+            else
+            {
+                float drain = dmg * _cfg.BodyStaminaDrain;
+                d.Ribs[s] = MathF.Min(1f, d.Ribs[s] + dmg * _cfg.RibDamagePerHit);
+                bodyKnockdown = d.Stamina - drain < _cfg.BodyKnockdownStamina && d.Ribs[s] >= _cfg.BodyKnockdownRibs && _rng.Chance(_cfg.BodyKnockdownChance);
+                d.Stats.StaminaDrainedByBody += MathF.Min(drain, d.Stamina);
+                d.Stamina = MathF.Max(0f, d.Stamina - drain);
+                d.Health -= dmg * _cfg.BodyHealthFraction;
+                a.Stats.DamageDealtBody += dmg; d.Stats.BodyTaken += dmg; d.Stats.RibsTaken[s] += dmg;
+            }
+            a.Stats.Landed++;
+            if (counterShot) a.Stats.CounterShotsLanded++;
+            a.RoundDamageDealt += dmg;
+            Add(PunchEventType.Landed, a.Index, p.Type, dmg, side);
+
+            if (d.Health <= 0f || bodyKnockdown) Knockdown(d, a, bodyKnockdown && d.Health > 0f);
+        }
+
+        /// <summary>The chance a fighter's guard stops a punch it didn't react to.</summary>
+        public float PassiveBlockChance(PunchFighter d, bool head, Side side)
+        {
+            float c;
+            if (head) c = d.Orders.Guard == Guard.High ? 0.5f : d.Orders.Guard == Guard.Normal ? 0.35f : 0.1f;
+            else c = d.Orders.Guard == Guard.Low ? 0.5f : d.Orders.Guard == Guard.Normal ? 0.35f : 0.1f;
+            if (head && d.Orders.Focus == Focus.ProtectLeft) c += side == Side.Left ? 0.3f : -0.1f;
+            if (head && d.Orders.Focus == Focus.ProtectRight) c += side == Side.Right ? 0.3f : -0.1f;
+            if (head) c *= 1f - 0.3f * d.Eye[(int)side]; // a closed eye can't place the glove either
+            return Clamp01(c);
+        }
+
+        private void Block(PunchFighter a, PunchFighter d, PunchSpec p, Side side)
+        {
+            float chip = p.Damage * _cfg.DamageScale * a.PunchDamageMultiplier * _cfg.BlockChip;
+            if (p.Zone == Zone.Head) { d.Health -= chip; d.Stats.HeadPunchesStopped[(int)side]++; }
+            else d.Stamina = MathF.Max(0f, d.Stamina - chip * _cfg.BodyStaminaDrain);
+            d.Stamina = MathF.Max(0f, d.Stamina - _cfg.BlockStaminaCost);
+            a.Stats.BlockedByOpponent++; d.Stats.Blocked++;
+            Add(PunchEventType.Blocked, d.Index, p.Type, chip, side);
+            if (d.Health <= 0f) Knockdown(d, a, false);
+        }
+
+        // ------------------------------------------------------------ knockdowns
+
+        private void Knockdown(PunchFighter d, PunchFighter a, bool body)
+        {
+            d.State = FighterState.Down; d.Defense = Defense.None; d.Count = 0; d.CountTicks = 0;
+            d.KnockdownsThisRound++; d.Stats.Knockdowns++;
+            if (body) d.Stats.BodyKnockdowns++;
+            a.State = FighterState.Idle; a.Defense = Defense.None; a.PunchIsCounter = false;
+            Add(PunchEventType.Knockdown, d.Index, default, body ? 1f : 0f);
+            if (d.KnockdownsThisRound >= _cfg.KnockdownsForTko)
+            {
+                Add(PunchEventType.TechnicalKnockOut, d.Index);
+                End(a.Index, FightEnding.TechnicalKnockOut, $"{a.Name} wins by TKO in round {Round} ({_cfg.KnockdownsForTko} knockdowns)");
+                return;
+            }
+            // How long the body needs, decided now (seeded). The corner's "stay down till N" can only make it longer.
+            float need = 2f + 2.2f * (d.Stats.Knockdowns - 1) + 5f * (1f - Clamp01(d.Stamina / _cfg.MaxStamina)) + _rng.Range(0f, 2.5f) + MathF.Max(0f, -d.Health) / 3f;
+            d.RequiredCount = need >= 10f ? 10 : (int)MathF.Ceiling(need);
+            RefreshGetUp(d);
+        }
+
+        private void RefreshGetUp(PunchFighter d) =>
+            d.UpAtCount = d.RequiredCount >= 10 ? 10 : Math.Max(d.RequiredCount, Math.Min(d.Orders.GetUpAtCount, 9));
+
+        private void CountDown()
+        {
+            PunchFighter d = _f[0].Down ? _f[0] : _f[1];
+            PunchFighter a = _f[1 - d.Index];
+            Regen(d, 2f); // resting on the canvas
+            Regen(a, 1f);
+            if (++d.CountTicks < _cfg.TicksPerCount) return;
+            d.CountTicks = 0;
+            d.Count++;
+            if (d.Count >= 10)
+            {
+                Add(PunchEventType.KnockOut, d.Index, default, 10f);
+                End(a.Index, FightEnding.KnockOut, $"{a.Name} wins by KO in round {Round}");
+                return;
+            }
+            if (d.Count >= d.UpAtCount)
+            {
+                d.State = FighterState.Idle;
+                d.Health = MathF.Max(MathF.Max(d.Health, 45f + 0.2f * d.Stamina - 7f * d.Stats.Knockdowns), 12f);
+                Add(PunchEventType.GetUp, d.Index, default, d.Count);
+                Separate(_cfg.StartDistance);
+            }
+        }
+
+        // ------------------------------------------------------------ rounds
+
+        private void EndRoundIfTime()
+        {
+            if (Phase != PunchPhase.Fighting || RoundTick < _cfg.RoundTicks) return;
+            float d0 = _f[0].RoundDamageDealt, d1 = _f[1].RoundDamageDealt;
+            var card = new[] { 10, 10 };
+            if (MathF.Abs(d0 - d1) >= 3f) card[d0 > d1 ? 1 : 0] = 9;
+            card[0] -= _f[0].KnockdownsThisRound;
+            card[1] -= _f[1].KnockdownsThisRound;
+            _roundScores.Add(card);
+            Add(PunchEventType.RoundEnd, -1, default, Round);
+            if (Round >= RoundsTotal)
+            {
+                int p0 = 0, p1 = 0;
+                foreach (int[] c in _roundScores) { p0 += c[0]; p1 += c[1]; }
+                if (p0 == p1) End(-1, FightEnding.Draw, $"draw on points, {p0}-{p1}");
+                else End(p0 > p1 ? 0 : 1, FightEnding.Decision, $"{_f[p0 > p1 ? 0 : 1].Name} wins on points, {Math.Max(p0, p1)}-{Math.Min(p0, p1)}");
+                return;
+            }
+            Phase = PunchPhase.BetweenRounds;
+        }
+
+        /// <summary>After the break: the fighters recover a little and the next round starts.</summary>
+        public void StartNextRound()
+        {
+            if (Phase != PunchPhase.BetweenRounds) return;
+            Round++;
+            RoundTick = 0;
+            foreach (PunchFighter f in _f)
+            {
+                f.Stamina = MathF.Min(_cfg.MaxStamina, f.Stamina + _cfg.RestStamina);
+                f.Health = MathF.Min(_cfg.MaxHealth, f.Health + _cfg.RestHealth);
+                for (int s = 0; s < 2; s++)
+                {
+                    f.Eye[s] = MathF.Max(0f, f.Eye[s] - _cfg.RestInjury);
+                    f.Cheek[s] = MathF.Max(0f, f.Cheek[s] - _cfg.RestInjury);
+                    f.Ribs[s] = MathF.Max(0f, f.Ribs[s] - _cfg.RestInjury);
+                }
+                f.KnockdownsThisRound = 0; f.RoundDamageDealt = 0f;
+                f.State = FighterState.Idle; f.Defense = Defense.None; f.CounterReadyUntil = -1; f.PunchIsCounter = false;
+                if (f.PendingOrders != null) { f.Orders = f.PendingOrders; f.PendingOrders = null; f.PendingAt = -1; }
+                f.LastOrderTick = int.MinValue / 2;
+            }
+            PlaceForRound();
+            Phase = PunchPhase.Fighting;
+        }
+
+        /// <summary>Runs the fight to its end. <paramref name="betweenRounds"/> is called in each break (to give orders).</summary>
+        public PunchResult RunToEnd(Action<PunchMatch> betweenRounds = null, Action<PunchMatch> everyTick = null)
+        {
+            while (!IsOver)
+            {
+                if (Phase == PunchPhase.Fighting) { Step(); everyTick?.Invoke(this); }
+                else { betweenRounds?.Invoke(this); StartNextRound(); }
+            }
+            return Result;
+        }
+
+        private void End(int winner, FightEnding ending, string reason)
+        {
+            int p0 = 0, p1 = 0;
+            foreach (int[] c in _roundScores) { p0 += c[0]; p1 += c[1]; }
+            Result = new PunchResult { Winner = winner, Ending = ending, Round = Round, Points = new[] { p0, p1 }, Reason = reason };
+            Phase = PunchPhase.Over;
+            Add(PunchEventType.FightEnd, winner);
+        }
+
+        private void Add(PunchEventType type, int fighter, PunchType punch = default, float value = 0f, Side side = Side.Left) =>
+            _events.Add(new PunchEvent { Tick = Tick, Round = Round, Type = type, Fighter = fighter, Punch = punch, Value = value, Side = side });
+
+        private static float Clamp01(float x) => x < 0f ? 0f : x > 1f ? 1f : x;
+
+        /// <summary>A hash of the whole fight state, for replay and determinism checks.</summary>
+        public ulong StateHash()
+        {
+            ulong h = 14695981039346656037UL;
+            void Mix(ulong v) { h ^= v; h *= 1099511628211UL; }
+            void MixF(float v) => Mix((ulong)BitConverter.SingleToInt32Bits(v));
+            Mix((ulong)Tick); Mix((ulong)RoundTick); Mix((ulong)Round); Mix(_rng.State);
+            foreach (PunchFighter f in _f)
+            {
+                MixF(f.Position.X); MixF(f.Position.Y); MixF(f.Health); MixF(f.Stamina);
+                for (int s = 0; s < 2; s++) { MixF(f.Eye[s]); MixF(f.Cheek[s]); MixF(f.Ribs[s]); }
+                Mix((ulong)f.State); Mix((ulong)f.StateTicks);
+            }
+            return h;
+        }
+    }
+}

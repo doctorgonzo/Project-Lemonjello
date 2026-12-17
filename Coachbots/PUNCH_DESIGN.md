@@ -1,6 +1,6 @@
-# Corner: design
+# Punch!: design
 
-*Status: design agreed 2026-12-17, nothing built yet. "Corner" is a working name (the designer will rename it).*
+*Status: design agreed 2026-12-17; phase 1 (the fight sim) built. Named **Punch!** by the designer on 2026-12-17 (working name was "Corner"). In code it's `Punch` (folder, assembly, class prefix), since names can't carry the "!".*
 
 A boxing mode where you are the coach, not the fighter. Your fighter is an AI boxer that does what its corner tells it,
 and the only way to fight is to talk to it: *"Hands up, be patient."* *"Go to the body."* *"He drops his left after the
@@ -13,7 +13,7 @@ taken from any existing boxing game's characters, art or roster.
 ## Decisions (designer, 2026-12-17)
 | Question | Decision |
 |---|---|
-| Name | "Corner" for now; to be renamed later |
+| Name | **Punch!**, exclamation mark included (2026-12-17) |
 | View | Behind the fighter, 2.5D. Fighters are **pseudo-3D wireframes** |
 | Rounds | 3 rounds; **5 for title fights** |
 | Order cooldown during a round | **3 s** |
@@ -48,7 +48,7 @@ A one-on-one sim, deterministic like the arena sim.
 
   So a coach should both *protect* a damaged cheek ("cover up on the left", "turn him so he can't reach the right side") and *target* the opponent's ("keep hooking that left cheek").
 - **Ribs, and what body work does** (designer, 2026-12-17): body punches land on the left or right ribs (a lead-hand body hook on the opponent's right side, a rear-hand one on the left). *Numbers proposed:*
-  - **Body work hurts stamina:** a landed body shot drains stamina straight away (about 1.5x its damage) and takes only a little health (about 25% of its damage).
+  - **Body work hurts stamina:** a landed body shot drains stamina straight away (2.5x its damage) and takes only a little health (25% of its damage).
   - **Ribs heavily slow stamina recovery:** each side's ribs at full damage cut recovery by up to 40% (both sides gone: 80%), stacking with the cheeks' slowdown.
   - **Head work hurts health:** head shots drain health, which is what leads to knockdowns.
   - **The "mostly":** a body shot that lands on a fighter with almost no stamina left and badly hurt ribs on that side drops them: the body-shot knockdown.
@@ -112,6 +112,17 @@ A ladder where each opponent needs *different advice*:
 8. **Online PvP and polish:** rooms, lobby and server for two coaches, spectators hearing both corners, crowd, bell, commentary, the coaching report.
 
 Phases 1-5 make a first playable version.
+
+### Phase 1 status (2026-12-17): done, pending the designer's look
+Code: `Scripts/Punch` (own asmdef, engine-free, deterministic). Checks: SimRunner `punch` section, 35 checks, about 3 s. All numbers live in `PunchConfig` and are first-pass tuning:
+- **Even fights** (both on default orders): about half the punches land, about 2 knockdowns a fight, first knockdown around round 2-3, and roughly 15% stoppages / 85% decisions. Identical orders split the wins evenly (200 fights).
+- **Injuries build over the whole fight:** eyes average about 25% shut at the final bell. A shut eye sees punches from that side late and covers that side worse (26% of punches stopped on that side vs 44% on the good side). Busted ribs on both sides: 20% stamina recovery.
+- **Body work vs head work:** body work holds the opponent's stamina around 32 (vs 81 against head work); body-shot knockdowns happen, but only on an empty tank with wrecked ribs.
+- **Rock-paper-scissors, against an opponent who never adjusts:**
+  - Body work beats a default fighter 37/40, and "hands low" answers it about evenly.
+  - High guard + jab from outside beats a default fighter 36/40, and "work the body inside" beats it 40-0.
+  - "All-out, busy" burns itself out (0/40). It's for the last 30 seconds, not a game plan.
+- **Not in yet:** feints and the "read" orders (they need the opponent styles, phase 7), and fighter attributes (every fighter is identical for now).
 
 ## Risks
 - **Shouted speech** trips up recognition. The keyword fallback and the on-screen "HEARD" line keep it honest.

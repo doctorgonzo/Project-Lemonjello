@@ -34,6 +34,7 @@ namespace Coachbots.Dev
             if (args.Length > 0 && args[0] == "audio") { AudioChecks.Probe = args.Contains("probe"); AudioChecks.Run(Check, args.Length > 1 ? args[1] : null); return Done(); }
             if (args.Length > 0 && args[0] == "cover") { CoverChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "search") { SearchChecks.Run(Check); return Done(); }
+            if (args.Length > 0 && args[0] == "punch") { PunchChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "measure") { CoverChecks.Measure(Check); return Done(); }
             if (args.Length > 0 && args[0] == "abilities") { AbilityChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "tactics") { TacticsChecks.Run(Check); return Done(); }
@@ -63,6 +64,7 @@ namespace Coachbots.Dev
             OrderChecks.Run(Check);
             MultiChecks.Run(Check);
             SearchChecks.Run(Check);
+            PunchChecks.Run(Check);
             CoverChecks.Run(Check);
             AbilityChecks.Run(Check);
             TacticsChecks.Run(Check);

@@ -1,0 +1,115 @@
+using System;
+
+namespace Coachbots.Punch
+{
+    public enum Guard { Low, Normal, High }
+    public enum Aggression { Survive, Patient, Steady, Pressure, AllOut }
+    /// <summary>Where to punch. LeftSide / RightSide mean the opponent's left or right side (cheek or ribs), from the opponent's point of view.</summary>
+    public enum Target { Mixed, Head, Body, LeftSide, RightSide }
+    public enum RangePref { Inside, Mid, Outside }
+    public enum Tempo { Slow, Normal, Busy }
+    /// <summary>One extra instruction at a time.</summary>
+    public enum Focus { None, CounterRight, WorkJab, GoForKO, ClinchWhenHurt, CircleLeft, CircleRight, StayOffRopes, ProtectLeft, ProtectRight }
+
+    public enum Side { Left, Right }
+    public enum Zone { Head, Body }
+
+    public enum PunchType { Jab, Cross, LeadHook, RearHook, Uppercut, LeadBodyHook, RearBodyHook }
+
+    /// <summary>
+    /// A fighter's standing game plan: what the corner last told it. The fighter keeps following it until new orders
+    /// arrive, and always tries; it only falls short where its body can't do it (stamina, damage, the ropes).
+    /// </summary>
+    [Serializable]
+    public sealed class PunchOrders
+    {
+        public Guard Guard = Guard.Normal;
+        public Aggression Aggression = Aggression.Steady;
+        public Target Target = Target.Mixed;
+        public RangePref Range = RangePref.Mid;
+        public Tempo Tempo = Tempo.Normal;
+        public Focus Focus = Focus.None;
+        /// <summary>When knocked down, don't get up before this count (0 = as soon as possible). "Stay down till eight" = 8.</summary>
+        public int GetUpAtCount;
+
+        public PunchOrders Clone() => (PunchOrders)MemberwiseClone();
+
+        public override string ToString() =>
+            $"guard {Guard}, {Aggression}, target {Target}, {Range}, tempo {Tempo}" + (Focus != Focus.None ? $", {Focus}" : "") + (GetUpAtCount > 0 ? $", up at {GetUpAtCount}" : "");
+    }
+
+    /// <summary>One punch's timing and numbers. Times are in ticks.</summary>
+    [Serializable]
+    public sealed class PunchSpec
+    {
+        public PunchType Type;
+        public Side Hand;
+        public Zone Zone;
+        /// <summary>The visible wind-up (the tell): the punch lands at its end.</summary>
+        public int WindUpTicks;
+        public int RecoverTicks;
+        public float Damage;
+        public float Stamina;
+        public float Reach;
+        /// <summary>How far the puncher steps in during the wind-up.</summary>
+        public float Lunge;
+        /// <summary>Straight punches are slipped well and ducked badly; hooks the other way round.</summary>
+        public bool Straight;
+
+        public PunchSpec() { }
+        public PunchSpec(PunchType type, Side hand, Zone zone, int windUp, int recover, float damage, float stamina, float reach, float lunge, bool straight)
+        {
+            Type = type; Hand = hand; Zone = zone; WindUpTicks = windUp; RecoverTicks = recover; Damage = damage; Stamina = stamina; Reach = reach; Lunge = lunge; Straight = straight;
+        }
+    }
+
+    public enum PunchEventType
+    {
+        Thrown, Landed, Blocked, Slipped, Ducked, SteppedBack, Whiffed, Countered, Interrupted,
+        Clinch, Knockdown, GetUp, KnockOut, TechnicalKnockOut, RoundEnd, FightEnd, OrdersHeard, OrdersApplied,
+    }
+
+    public struct PunchEvent
+    {
+        public int Tick;
+        public int Round;
+        public PunchEventType Type;
+        /// <summary>The fighter it happened to or who did it (the puncher for punch events).</summary>
+        public int Fighter;
+        public PunchType Punch;
+        /// <summary>Damage dealt, count reached, or similar.</summary>
+        public float Value;
+        /// <summary>For landed punches: which side of the target was hit (cheek for head punches, ribs for body punches).</summary>
+        public Side Side;
+
+        public override string ToString() => $"r{Round} t{Tick} {Type} f{Fighter} {Punch} {Value:0.#} {Side}";
+    }
+
+    public enum FightEnding { None, KnockOut, TechnicalKnockOut, Decision, Draw }
+
+    public sealed class PunchResult
+    {
+        /// <summary>0 or 1, or -1 for a draw.</summary>
+        public int Winner;
+        public FightEnding Ending;
+        public int Round;
+        /// <summary>Total judges' points per fighter (decisions).</summary>
+        public int[] Points;
+        public string Reason;
+    }
+
+    /// <summary>A small 2D vector (the sim has no engine references).</summary>
+    public struct CVec
+    {
+        public float X, Y;
+        public CVec(float x, float y) { X = x; Y = y; }
+        public static CVec operator +(CVec a, CVec b) => new CVec(a.X + b.X, a.Y + b.Y);
+        public static CVec operator -(CVec a, CVec b) => new CVec(a.X - b.X, a.Y - b.Y);
+        public static CVec operator *(CVec a, float s) => new CVec(a.X * s, a.Y * s);
+        public float Length => MathF.Sqrt(X * X + Y * Y);
+        public CVec Normalized { get { float l = Length; return l > 1e-5f ? new CVec(X / l, Y / l) : new CVec(1f, 0f); } }
+        /// <summary>This vector turned 90 degrees to the left.</summary>
+        public CVec Left => new CVec(-Y, X);
+        public static float Distance(CVec a, CVec b) => (a - b).Length;
+    }
+}
