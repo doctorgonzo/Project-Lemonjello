@@ -34,10 +34,24 @@ namespace Coachbots.Settings
 
         private static void WriteObject(StringBuilder sb, object obj, object def, int indent, ICollection<string> skip)
         {
-            List<FieldInfo> fields = Fields(obj.GetType(), skip);
+            // Grouped and alphabetical, as in the Inspector (SettingGroups); each group starts with a comment line.
+            List<SettingGroups.Group> groups = SettingGroups.Ordered(obj.GetType(), skip);
+            var fields = new List<FieldInfo>();
+            var heading = new Dictionary<int, string>();
+            foreach (SettingGroups.Group g in groups)
+            {
+                if (g.Name != null) heading[fields.Count] = g.Name;
+                fields.AddRange(g.Fields);
+            }
             sb.Append("{\n");
             for (int i = 0; i < fields.Count; i++)
             {
+                if (heading.TryGetValue(i, out string groupName))
+                {
+                    if (i > 0) sb.Append('\n');
+                    Indent(sb, indent + 1);
+                    sb.Append("// ---- ").Append(groupName).Append(" ----\n");
+                }
                 FieldInfo f = fields[i];
                 object v = f.GetValue(obj);
                 object d = def != null ? f.GetValue(def) : null;

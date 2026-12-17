@@ -13,7 +13,8 @@ namespace Coachbots.Sim
     /// </summary>
     public static class MatchSummary
     {
-        private const int WeaponCount = 4;
+        /// <summary>Every WeaponType, up to the last one (it was a fixed 4, so any match with a mine hit crashed its summary).</summary>
+        private const int WeaponCount = (int)WeaponType.Mine + 1;
 
         public static string Build(Match m, int me, string arenaName)
         {
@@ -102,8 +103,9 @@ namespace Coachbots.Sim
                         if (valid)
                         {
                             stats[who].DamageTaken[(int)e.Part] += e.Value;
-                            if (e.OtherRobot >= 0 && e.Weapon != WeaponType.Ram) stats[e.OtherRobot].Hits[(int)e.Weapon]++;
-                            if (e.OtherRobot >= 0)
+                            bool byRobot = e.OtherRobot >= 0 && e.OtherRobot < n;
+                            if (byRobot && e.Weapon != WeaponType.Ram) stats[e.OtherRobot].Hits[(int)e.Weapon]++;
+                            if (byRobot)
                             {
                                 stats[e.OtherRobot].DamageDealt += e.Value;
                                 if (who == me) stats[e.OtherRobot].DamageToYou += e.Value;
@@ -113,7 +115,7 @@ namespace Coachbots.Sim
                         }
                         break;
                     case SimEventType.Ricochet:
-                        if (e.OtherRobot >= 0) stats[e.OtherRobot].Ricochets++;
+                        if (e.OtherRobot >= 0 && e.OtherRobot < n) stats[e.OtherRobot].Ricochets++;
                         break;
                     case SimEventType.PartDestroyed:
                         timeline.Add($"{t} {Who(who)} lost the {e.Part}{(e.OtherRobot < 0 && who == me ? " (to a drone)" : "")}");

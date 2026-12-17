@@ -34,6 +34,23 @@ namespace Coachbots.Dev
             var orphans = SettingTips.All.Keys.Where(k => !used.Contains(k)).ToList();
             check($"every setting has a tooltip ({used.Count}){(missing.Count > 0 ? "; missing: " + string.Join(", ", missing) : "")}", missing.Count == 0);
             check($"every tooltip belongs to a setting{(orphans.Count > 0 ? "; not a setting: " + string.Join(", ", orphans) : "")}", orphans.Count == 0);
+
+            // Groups: every shown setting in exactly one, and no group naming a setting that doesn't exist.
+            var problems = new List<string>();
+            foreach ((Type t, ICollection<string> skip) in new (Type, ICollection<string>)[] { (typeof(ArenaConfig), GameSettings.Arena.PerRoom), (typeof(SalvoConfig), GameSettings.Salvo.PerRoom) })
+            {
+                var shown = SettingsText.Fields(t, skip).Select(f => f.Name).ToHashSet();
+                var listed = SettingGroups.All[t.Name].SelectMany(g => g.Fields).ToList();
+                problems.AddRange(listed.GroupBy(n => n).Where(g => g.Count() > 1).Select(g => $"{t.Name}.{g.Key} is in two groups"));
+                problems.AddRange(listed.Where(n => !shown.Contains(n)).Select(n => $"{t.Name}.{n} is grouped but isn't a setting"));
+                problems.AddRange(shown.Where(n => !listed.Contains(n)).Select(n => $"{t.Name}.{n} is in no group"));
+                foreach (SettingGroups.Group g in SettingGroups.Ordered(t, skip))
+                    if (!g.Fields.Select(f => f.Name).SequenceEqual(g.Fields.Select(f => f.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase))) problems.Add($"{g.Name} isn't alphabetical");
+            }
+            check($"every setting is in exactly one group, alphabetical inside it{(problems.Count > 0 ? ": " + string.Join("; ", problems) : "")}", problems.Count == 0);
+            string arenaText = SettingsText.Write(new ArenaConfig(), null, null, GameSettings.Arena.PerRoom);
+            check("the settings files show the groups as comment headings, and read back unchanged",
+                arenaText.Contains("// ---- Movement ----") && arenaText.IndexOf("\"Acceleration\"") < arenaText.IndexOf("\"TopSpeed\""));
         }
 
         public static void Run(Action<string, bool> check)

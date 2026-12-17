@@ -266,6 +266,12 @@ namespace Coachbots.Dev
             m3.Step();
             check($"an unarmed mine, its own robot and a drone over it don't set it off; then the enemy does (armed {armed}, gone {m3.Mines.Count == 0})",
                 unarmedSafe && ownSafe && droneSafe && armed && m3.Mines.Count == 0 && m3.Events.Any(e => e.Type == SimEventType.MineTriggered && e.Robot == 1));
+            // The after-match summary used to crash on a mine hit (it counted 4 weapons, mines are the 5th).
+            string why = null;
+            try { foreach (int who in new[] { 0, 1 }) if (string.IsNullOrEmpty(MatchSummary.Build(m3, who, "Test"))) why = "empty summary"; }
+            catch (Exception e) { why = e.GetType().Name; }
+            check($"the after-match summary builds for both robots after a mine hit{(why != null ? " (" + why + ")" : "")}",
+                why == null && m3.Events.Any(e => e.Type == SimEventType.Hit && e.Weapon == WeaponType.Mine));
         }
 
         // ------------------------------------------------------------ the called drone

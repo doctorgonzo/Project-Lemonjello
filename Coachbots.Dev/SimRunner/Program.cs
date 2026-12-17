@@ -23,6 +23,7 @@ namespace Coachbots.Dev
             if (args.Length > 0 && args[0] == "salvo-net") { NetChecks.RunSalvo(Check); NetChecks.RunSettings(Check); return Done(); }
             if (args.Length > 0 && args[0] == "updates") { NetChecks.RunUpdates(Check); return Done(); }
             if (args.Length > 0 && args[0] == "settings") { SettingsChecks.Run(Check); NetChecks.RunSettings(Check); return Done(); }
+            if (args.Length > 0 && args[0] == "zone-log") { ZoneLogChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "cover") { CoverChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "measure") { CoverChecks.Measure(Check); return Done(); }
             if (args.Length > 0 && args[0] == "abilities") { AbilityChecks.Run(Check); return Done(); }
@@ -63,6 +64,7 @@ namespace Coachbots.Dev
             NetChecks.Run(Check);
             NetChecks.RunSettings(Check);
             NetChecks.RunUpdates(Check);
+            ZoneLogChecks.Run(Check);
             if (args.Length > 0 && args[0] == "sandbox") return Done();
 
             int seed = args.Length > 0 && int.TryParse(args[0], out int s) ? s : 1;

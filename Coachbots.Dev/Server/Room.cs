@@ -520,6 +520,7 @@ namespace Coachbots.Server
             double dt = m.Config.Dt;
             var clock = Stopwatch.StartNew();
             double lastReal = 0, simTime = 0, nextStatus = 0;
+            var zoneLog = new ZoneLog(_log, Id, t => string.Join(" + ", m.Robots.Where(r => r.Team == t).Select(r => r.Name)));
             string error = null;
             try
             {
@@ -535,6 +536,7 @@ namespace Coachbots.Server
                     while (m.Tick < due && !m.IsOver)
                     {
                         m.Step();
+                        zoneLog.Step(m);
                         if (m.Tick % TicksPerFrame == 0 || m.IsOver)
                         {
                             Frame f = Frame.Capture(m, sentEvents);

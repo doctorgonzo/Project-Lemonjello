@@ -32,13 +32,7 @@ namespace Coachbots.EditorTools
                 p.isExpanded = EditorGUILayout.Foldout(p.isExpanded, label, true);
                 if (!p.isExpanded) return;
                 EditorGUI.indentLevel++;
-                SerializedProperty child = p.Copy(), end = p.GetEndProperty();
-                bool enter = true;
-                while (child.NextVisible(enter) && !SerializedProperty.EqualContents(child, end))
-                {
-                    enter = false;
-                    DrawWithTips(child, type);
-                }
+                foreach (SerializedProperty child in ChildrenByName(p)) DrawWithTips(child, type);
                 EditorGUI.indentLevel--;
             }
             else if (p.isArray && p.propertyType == SerializedPropertyType.Generic)
@@ -59,18 +53,27 @@ namespace Coachbots.EditorTools
             else EditorGUILayout.PropertyField(p, label, true);
         }
 
+        /// <summary>The settings inside a group setting (a gun, a part, a chassis), alphabetical.</summary>
+        private static List<SerializedProperty> ChildrenByName(SerializedProperty parent)
+        {
+            var list = new List<SerializedProperty>();
+            SerializedProperty child = parent.Copy(), end = parent.GetEndProperty();
+            bool enter = true;
+            while (child.NextVisible(enter) && !SerializedProperty.EqualContents(child, end))
+            {
+                enter = false;
+                list.Add(child.Copy());
+            }
+            list.Sort((a, b) => string.Compare(a.name, b.name, StringComparison.OrdinalIgnoreCase));
+            return list;
+        }
+
         private static void DrawElement(SerializedProperty e, Type type, string tip)
         {
             e.isExpanded = EditorGUILayout.Foldout(e.isExpanded, new GUIContent(e.displayName, tip), true);
             if (!e.isExpanded) return;
             EditorGUI.indentLevel++;
-            SerializedProperty child = e.Copy(), end = e.GetEndProperty();
-            bool enter = true;
-            while (child.NextVisible(enter) && !SerializedProperty.EqualContents(child, end))
-            {
-                enter = false;
-                DrawWithTips(child, type);
-            }
+            foreach (SerializedProperty child in ChildrenByName(e)) DrawWithTips(child, type);
             EditorGUI.indentLevel--;
         }
 
@@ -89,13 +92,24 @@ namespace Coachbots.EditorTools
             serializedObject.Update();
             SerializedProperty values = serializedObject.FindProperty("Settings");
             EditorGUI.BeginChangeCheck();
-            SerializedProperty p = values.Copy(), end = values.GetEndProperty();
-            bool enter = true;
-            while (p.NextVisible(enter) && !SerializedProperty.EqualContents(p, end))
+            // Grouped by category, alphabetical inside each group (Settings/SettingGroups.cs).
+            foreach (SettingGroups.Group g in SettingGroups.Ordered(asset.ValuesType, asset.Slot.PerRoom))
             {
-                enter = false;
-                if (p.depth == values.depth + 1 && asset.Slot.PerRoom.Contains(p.name)) continue;
-                DrawWithTips(p, asset.ValuesType);
+                if (g.Name != null)
+                {
+                    string key = "Coachbots.Settings.Group." + asset.Slot.Game + "." + g.Name;
+                    EditorGUILayout.Space(4f);
+                    bool open = EditorGUILayout.Foldout(SessionState.GetBool(key, true), g.Name, true, EditorStyles.foldoutHeader);
+                    SessionState.SetBool(key, open);
+                    if (!open) continue;
+                }
+                EditorGUI.indentLevel++;
+                foreach (FieldInfo f in g.Fields)
+                {
+                    SerializedProperty sp = values.FindPropertyRelative(f.Name);
+                    if (sp != null) DrawWithTips(sp, asset.ValuesType);
+                }
+                EditorGUI.indentLevel--;
             }
             if (EditorGUI.EndChangeCheck())
             {
