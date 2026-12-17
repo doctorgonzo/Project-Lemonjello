@@ -1,3 +1,6 @@
+using System;
+using System.Reflection;
+using Object = UnityEngine.Object;
 using System.Collections.Generic;
 using System.IO;
 using Coachbots.GameSettings;
@@ -14,6 +17,63 @@ namespace Coachbots.EditorTools
     [CustomEditor(typeof(GameSettingsAsset), true)]
     public sealed class GameSettingsEditor : Editor
     {
+        /// <summary>
+        /// One setting with its tooltip (Settings/SettingTips.cs), and the settings inside it (a gun, a part, a chassis)
+        /// each with theirs. Lists show their own tooltip on every element.
+        /// </summary>
+        private static void DrawWithTips(SerializedProperty p, Type owner, string inheritedTip = null)
+        {
+            FieldInfo field = owner?.GetField(p.name, BindingFlags.Public | BindingFlags.Instance);
+            string tip = (field != null ? SettingTips.For(owner.Name, field.Name) : null) ?? inheritedTip ?? "";
+            var label = new GUIContent(p.displayName, tip);
+            Type type = field?.FieldType;
+            if (p.propertyType == SerializedPropertyType.Generic && !p.isArray)
+            {
+                p.isExpanded = EditorGUILayout.Foldout(p.isExpanded, label, true);
+                if (!p.isExpanded) return;
+                EditorGUI.indentLevel++;
+                SerializedProperty child = p.Copy(), end = p.GetEndProperty();
+                bool enter = true;
+                while (child.NextVisible(enter) && !SerializedProperty.EqualContents(child, end))
+                {
+                    enter = false;
+                    DrawWithTips(child, type);
+                }
+                EditorGUI.indentLevel--;
+            }
+            else if (p.isArray && p.propertyType == SerializedPropertyType.Generic)
+            {
+                p.isExpanded = EditorGUILayout.Foldout(p.isExpanded, label, true);
+                if (!p.isExpanded) return;
+                EditorGUI.indentLevel++;
+                p.arraySize = EditorGUILayout.DelayedIntField(new GUIContent("Size", tip), p.arraySize);
+                Type element = type == null ? null : type.IsArray ? type.GetElementType() : type.IsGenericType ? type.GetGenericArguments()[0] : null;
+                for (int i = 0; i < p.arraySize; i++)
+                {
+                    SerializedProperty e = p.GetArrayElementAtIndex(i);
+                    if (e.propertyType == SerializedPropertyType.Generic) DrawElement(e, element, tip);
+                    else EditorGUILayout.PropertyField(e, new GUIContent(e.displayName, tip), true);
+                }
+                EditorGUI.indentLevel--;
+            }
+            else EditorGUILayout.PropertyField(p, label, true);
+        }
+
+        private static void DrawElement(SerializedProperty e, Type type, string tip)
+        {
+            e.isExpanded = EditorGUILayout.Foldout(e.isExpanded, new GUIContent(e.displayName, tip), true);
+            if (!e.isExpanded) return;
+            EditorGUI.indentLevel++;
+            SerializedProperty child = e.Copy(), end = e.GetEndProperty();
+            bool enter = true;
+            while (child.NextVisible(enter) && !SerializedProperty.EqualContents(child, end))
+            {
+                enter = false;
+                DrawWithTips(child, type);
+            }
+            EditorGUI.indentLevel--;
+        }
+
         public override void OnInspectorGUI()
         {
             var asset = (GameSettingsAsset)target;
@@ -35,7 +95,7 @@ namespace Coachbots.EditorTools
             {
                 enter = false;
                 if (p.depth == values.depth + 1 && asset.Slot.PerRoom.Contains(p.name)) continue;
-                EditorGUILayout.PropertyField(p, true);
+                DrawWithTips(p, asset.ValuesType);
             }
             if (EditorGUI.EndChangeCheck())
             {

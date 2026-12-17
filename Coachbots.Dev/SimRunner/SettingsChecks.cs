@@ -13,10 +13,33 @@ namespace Coachbots.Dev
     /// <summary>Game settings as text (settings assets, server files): the format, the slots, and a server using its files.</summary>
     public static class SettingsChecks
     {
+        /// <summary>Every setting the Inspector shows has a tooltip, and every tooltip belongs to a setting.</summary>
+        private static void Tips(Action<string, bool> check)
+        {
+            var missing = new List<string>();
+            var used = new HashSet<string>();
+            void Walk(Type t, ICollection<string> skip)
+            {
+                foreach (System.Reflection.FieldInfo f in t.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+                {
+                    if (f.IsInitOnly || (skip != null && skip.Contains(f.Name))) continue;
+                    string key = t.Name + "." + f.Name;
+                    if (SettingTips.For(t.Name, f.Name) == null) missing.Add(key); else used.Add(key);
+                    Type ft = f.FieldType;
+                    if (ft.IsClass && ft != typeof(string) && !ft.IsGenericType && !ft.IsArray && ft.Namespace != null && ft.Namespace.StartsWith("Coachbots")) Walk(ft, null);
+                }
+            }
+            Walk(typeof(ArenaConfig), GameSettings.Arena.PerRoom);
+            Walk(typeof(SalvoConfig), GameSettings.Salvo.PerRoom);
+            var orphans = SettingTips.All.Keys.Where(k => !used.Contains(k)).ToList();
+            check($"every setting has a tooltip ({used.Count}){(missing.Count > 0 ? "; missing: " + string.Join(", ", missing) : "")}", missing.Count == 0);
+            check($"every tooltip belongs to a setting{(orphans.Count > 0 ? "; not a setting: " + string.Join(", ", orphans) : "")}", orphans.Count == 0);
+        }
+
         public static void Run(Action<string, bool> check)
         {
             Console.WriteLine("== Game settings (text files and the settings in force)");
-            try { Offline(check); }
+            try { Offline(check); Tips(check); }
             finally { GameSettings.Arena.UseLocal(null, typeof(ArenaConfig)); GameSettings.Salvo.UseLocal(null, typeof(SalvoConfig)); GameSettings.Arena.ClearRemote(); GameSettings.Salvo.ClearRemote(); }
         }
 
