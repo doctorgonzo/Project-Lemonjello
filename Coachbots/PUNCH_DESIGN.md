@@ -1,6 +1,6 @@
 # Punch!: design
 
-*Status: design agreed 2026-12-17; phases 1-6 built. Named **Punch!** by the designer on 2026-12-17 (working name was "Corner"). In code it's `Punch` (folder, assembly, class prefix), since names can't carry the "!".*
+*Status: design agreed 2026-12-17; phases 1-7 built. Named **Punch!** by the designer on 2026-12-17 (working name was "Corner"). In code it's `Punch` (folder, assembly, class prefix), since names can't carry the "!".*
 
 A boxing mode where you are the coach, not the fighter. Your fighter is an AI boxer that does what its corner tells it,
 and the only way to fight is to talk to it: *"Hands up, be patient."* *"Go to the body."* *"He drops his left after the
@@ -137,6 +137,24 @@ Code: `Scripts/Punch` (own asmdef, engine-free, deterministic). Checks: SimRunne
 Code: `Scripts/PunchWire` (engine-free: camera, skeleton with two-bone IK, 26 poses, rig animation from sim events, scene with hidden-line removal) and `Scripts/PunchViewer` (the Unity screen). Scene `Assets/Scenes/Punch.unity`, built by Coachbots > Build Punch Scene; PLAY PUNCH! (or P) on the title screen. Checks: SimRunner `punch-view` section (12 checks: bone lengths hold in every pose, punches read right, watching never changes the fight, faces sorted back to front, the opponent stays on screen and big, the ghost stays off the opponent's head).
 - Number keys 1-9 pick game plans for your fighter (stand-ins for spoken orders); the rival's corner picks a random plan each round. Space pauses, F speeds up, C switches camera (behind / side / overhead), T toggles a title fight, N starts a new one.
 - Rough edges left for later phases: the HUD is a bare readout (phase 3), the crowd is static apart from a bob with the noise level (reactive crowd in phase 8), and every fighter shares one body.
+
+### Phase 7 status (2026-12-17): done, pending the designer's look
+Code: `Scripts/Punch/PunchStyle.cs` (a fighter's body and habits, and the six opponents), `Scripts/Punch/PunchCpuCorner.cs` (the computer's corner: round plans, mid-round calls and the barks), traits wired into `PunchBrain`/`PunchMatch`, `Scripts/PunchViewer/PunchViewer.Menu.cs` (menu, career, exhibition, the audible rival corner), the pre-fight corner in `PunchViewer.Corner.cs`. Checks: SimRunner `punch-opponents` (each opponent beats the ordinary plan and loses to its own advice over 80 fights; no one plan answers the ladder; barks speakable and true to the plan; the mirror copies your last round, not your next; the switch-hitter changes every round; styles measurably change the body). `SimRunner punch-scout [fights] [ids]` prints every opponent against 18 plans plus each answer, for tuning.
+- **The ladder (all original; names and numbers are placeholders for the designer):**
+
+  | # | Opponent | Traits | What beats him (sim, 80 fights) |
+  |---|---|---|---|
+  | 1 | Silas Marrow "The Wait" | counterpuncher: reacts more, counters almost every slip, never adjusts | body pressure inside (you can't slip a body shot): 100%, ordinary plan 1% |
+  | 2 | Mo Kettle "Gut Check" | body-snatcher, pressure inside, busy | guard low (elbows in) and stay long: 56%, ordinary 2% |
+  | 3 | Oren Tull "Big" | slow giant: 1.5x power, tough chin, 1.6x tell, slow hands, extra reach, poor engine | hands high, counter the right: 51%, ordinary 14% |
+  | 4 | Lefty Duarte | southpaw: punches swap hands; an orthodox fighter reacts late unless it circles left, which also takes power off his left | circle left: 74%, ordinary 11% |
+  | 5 | Kit Sato "Chameleon" | a different style each round (body, counter, jab, all-out, patient) | read him each round; his corner's bark tells you: 68%, ordinary 3% |
+  | 6 | The Echo "Champion" (title, 5 rounds) | copies the plan you used last round | keep changing so this round beats last round's plan: 53%, ordinary 0% |
+
+- **The computer's corner:** a plan per round from the style, and mid-round calls (tie him up when hurt, go for the KO when you're gassed, elbows in when the ribs go, hands up when an eye goes; the counterpuncher and the giant are too stubborn to adjust). Every change comes with a bark, shown over their side and heard in a thinner voice across the ring.
+- **Before each fight:** after the intro, the corner scene (25 s; Enter rings the bell): your fighter says what it's heard about this one, a scouting card shows, and you talk the round 1 plan through with the AI (it gets the scouting report, and so does every in-round message).
+- **Menu:** CAREER (the ladder, progress kept on this machine, later fighters hidden until reached, the last one a title fight) or EXHIBITION (any opponent, T for 5 rounds). Esc in a fight goes back to the menu; in the career, Enter after a fight goes to the next one (or a rematch).
+- **Balance note for the designer:** with the ordinary rival, a body plan wins about 70% while the ordinary plan wins about 30%, so body work is strong across the board. The opponents are built around that (several adjust to it), but it's worth a look in the balance pass.
 
 ### Phase 6 status (2026-12-17): done, pending the designer's look
 Code: `Scripts/Punch/PunchCorner.cs` (engine-free: the fighter's report, the stool talk's message, the agreed plan carried into the round), `Scripts/PunchViewer/PunchViewer.Corner.cs` (the scene and the talk), `WireRig` seats and the walk, `WirePoses.Sit`, the corner camera and stools in `WireScene`, `Coachbots.Dev/Coach/Prompts/punch-between.md`, op `punch-break` (coach helper and server, billed as "corner"), `Speech.Clean` and an optional `speed` on `Speech.Say` (default unchanged, so the arena voice is untouched). Checks: SimRunner `punch-break` (every report line speakable; a report says only what the numbers back up, over 40 fights; 28 different lines over 60 fights; the message carries round, report and talk and fits the server's limit; phonemes tidied; the stool pose), `local-ai` (the stool op), `settings` (Punch! settings round-trip and reach the fight), and the manual `SimRunner punch-corner stool` (the real AI: 6/6, about 2.8 s each, phonemes speakable).

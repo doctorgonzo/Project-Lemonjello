@@ -39,8 +39,9 @@ namespace Coachbots.PunchViewer
         private readonly WireScene _scene = new WireScene();
         private readonly DrawList _list = new DrawList();
         private readonly System.Random _rng = new System.Random();
-        private int _seed = 1, _plan, _opponentPlan, _eventsSeen;
-        private bool _title, _paused;
+        private int _seed = 1, _plan, _eventsSeen;
+        private bool _title, _paused, _endHandled;
+        private CornerLine _firstBark;
         private float _accumulator, _speed = 1f, _breakLeft, _excitement, _introLeft, _cardFlash, _roundBanner;
         private string _note = "";
         private float _noteUntil;
@@ -134,13 +135,16 @@ namespace Coachbots.PunchViewer
         {
             NewFight();
             SetUpVoice();
+            SetUpRivalVoice();
         }
 
         private void NewFight()
         {
             _seed = _rng.Next(1, int.MaxValue);
-            _opponentPlan = _rng.Next(Plans.Length);
-            _match = new PunchMatch(new PunchConfig(), _seed, Plans[_plan].orders, Plans[_opponentPlan].orders, _title, "YOU", "RIVAL");
+            _match = new PunchMatch(new PunchConfig(), _seed, new PunchOrders(), new PunchOrders(), _title, "YOU", _opponent.Name, null, _opponent);
+            _cpu = new PunchCpuCorner(1, _opponent, _seed);
+            _match.GiveOrders(1, _cpu.PlanFor(_match, 1, out _firstBark), out _);
+            _plan = 0; _heard = null; _rivalBark = ""; _endHandled = false; _preFightLeft = 0f; _breakSkipped = false;
             _rigs = new[] { new WireRig(0), new WireRig(1) };
             _inCorner = false; _scene.Corner = false; _cornerNote = null; _talk.Clear(); _shown.Clear(); _sayQueue.Clear();
             _accumulator = 0f; _eventsSeen = 0; _excitement = 0.2f; _breakLeft = _match.Config.BreakSeconds; _introLeft = IntroSeconds; _cardFlash = 0f; _roundBanner = 0f;
@@ -150,11 +154,13 @@ namespace Coachbots.PunchViewer
 
         private void Update()
         {
-            UpdateVoice();
-            HandleKeys();
-            float dt = _paused ? 0f : Time.deltaTime * _speed;
+            bool menu = _screen == Screen.Menu;
+            if (menu) { if (Keyboard.current != null) MenuKeys(Keyboard.current); }
+            else { UpdateVoice(); HandleKeys(); }
+            float dt = _paused || menu ? 0f : Time.deltaTime * _speed;
             Advance(dt);
             UpdateCorner();
+            if (_match.IsOver && !_endHandled) { _endHandled = true; FightEnded(); }
             foreach (WireRig r in _rigs) r.Update(_match, dt, Mathf.Clamp01(_accumulator * _match.Config.TickRate));
             CrowdNoise(dt);
 
@@ -165,7 +171,7 @@ namespace Coachbots.PunchViewer
             _scene.Excitement = _excitement;
             _scene.Build(_match, _rigs, dt, _list);
             DrawList();
-            DrawHud();
+            if (_screen == Screen.Menu) DrawMenu(); else DrawHud();
             _canvas.End();
         }
 
@@ -175,7 +181,18 @@ namespace Coachbots.PunchViewer
             if (_introLeft > 0f)
             {
                 _introLeft -= dt;
-                if (_introLeft <= 0f) _roundBanner = 1.6f;
+                if (_introLeft <= 0f) _preFightLeft = PreFightSeconds; // into the corner before the first bell
+                return;
+            }
+            if (_preFightLeft > 0f)
+            {
+                _preFightLeft -= dt;
+                if (_preFightLeft <= 0f)
+                {
+                    _preFightLeft = 0f;
+                    _roundBanner = 1.6f;
+                    RivalBark(_firstBark);
+                }
                 return;
             }
             _roundBanner = Mathf.Max(0f, _roundBanner - dt);
@@ -184,9 +201,7 @@ namespace Coachbots.PunchViewer
                 _breakLeft -= dt;
                 if (_breakLeft <= 0f)
                 {
-                    // The rival's corner changes the plan between rounds.
-                    _opponentPlan = _rng.Next(Plans.Length);
-                    _match.GiveOrders(1, Plans[_opponentPlan].orders, out _);
+                    RivalNextRound(); // the other corner's plan, shouted across the ring
                     _match.StartNextRound();
                     _breakLeft = _match.Config.BreakSeconds;
                     _roundBanner = 1.6f;
@@ -198,6 +213,7 @@ namespace Coachbots.PunchViewer
             int steps = 0;
             while (_accumulator >= tick && steps < 32 && _match.Phase == PunchPhase.Fighting)
             {
+                RivalCornerTick();
                 _match.Step();
                 _accumulator -= tick;
                 steps++;
@@ -238,13 +254,13 @@ namespace Coachbots.PunchViewer
             {
                 // Skip the intro, or cut the break short.
                 if (_introLeft > 0f) _introLeft = 0.01f;
-                else if (_match.Phase == PunchPhase.BetweenRounds) SkipBreak();
+                else if (InBreak) SkipBreak();
+                else if (_match.IsOver && _career) StartCareerFight(); // next fight, or try again
             }
             if (k.fKey.wasPressedThisFrame) { _speed = _speed >= 4f ? 1f : _speed * 2f; Note($"SPEED x{_speed:0}"); }
             if (k.cKey.wasPressedThisFrame) { _scene.Mode = (CameraMode)(((int)_scene.Mode + 1) % 3); Note("CAMERA: " + _scene.Mode.ToString().ToUpperInvariant()); }
-            if (k.tKey.wasPressedThisFrame) { _title = !_title; NewFight(); Note(_title ? "TITLE FIGHT: 5 ROUNDS" : "3 ROUNDS"); }
-            if (k.nKey.wasPressedThisFrame) { NewFight(); Note("NEW FIGHT"); }
-            if (k.escapeKey.wasPressedThisFrame) PunchLaunch.BackToArena();
+            if (k.nKey.wasPressedThisFrame && !_career) { NewFight(); Note("REMATCH"); }
+            if (k.escapeKey.wasPressedThisFrame) ToMenu();
         }
 
         private void Note(string s) { _note = s; _noteUntil = Time.unscaledTime + 2.2f; }

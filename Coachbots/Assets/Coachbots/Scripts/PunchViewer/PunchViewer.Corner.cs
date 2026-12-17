@@ -31,7 +31,8 @@ namespace Coachbots.PunchViewer
         private bool _breakKeywords;
         private PunchReply _breakKeywordReply;
 
-        private bool InBreak => !_match.IsOver && _match.Phase == PunchPhase.BetweenRounds && _introLeft <= 0f;
+        private bool InBreak => _screen == Screen.Fight && !_match.IsOver && _introLeft <= 0f && (_match.Phase == PunchPhase.BetweenRounds || _preFightLeft > 0f);
+        private bool PreFight => _preFightLeft > 0f;
 
         private void UpdateCorner()
         {
@@ -58,7 +59,7 @@ namespace Coachbots.PunchViewer
 
             // The bell waits while the coach is talking or the fighter is answering (unless Enter cut the break short).
             bool busy = _voiceHeld || _voiceFinishing || _aiThinking || _sayQueue.Count > 0 || (_voiceOut != null && _voiceOut.isPlaying);
-            if (busy && !_breakSkipped) _breakLeft = Mathf.Max(_breakLeft, 1.5f);
+            if (busy && !_breakSkipped) { if (PreFight) _preFightLeft = Mathf.Max(_preFightLeft, 1.5f); else _breakLeft = Mathf.Max(_breakLeft, 1.5f); }
         }
 
         private void StartCorner()
@@ -75,7 +76,7 @@ namespace Coachbots.PunchViewer
                 _rigs[i].SeatFacing = facing;
             }
             _scene.Corner = true;
-            _report = PunchCorner.Report(_match, 0, _match.Round);
+            _report = PreFight ? new List<CornerLine> { PreFightLine() } : PunchCorner.Report(_match, 0, _match.Round);
             foreach (CornerLine l in _report) _sayQueue.Enqueue((l.Text, Render(l.Phonemes, l.Text.GetHashCode())));
             _sayNextAt = Time.unscaledTime + WalkToStool;
         }
@@ -99,7 +100,13 @@ namespace Coachbots.PunchViewer
         {
             _breakSkipped = true;
             _breakLeft = Mathf.Min(_breakLeft, 0.01f);
+            if (PreFight) _preFightLeft = 0.01f;
         }
+
+        /// <summary>What your fighter says before the first bell: what it's heard about this one.</summary>
+        private CornerLine PreFightLine() =>
+            !string.IsNullOrEmpty(_opponent.PreFight.Text) ? _opponent.PreFight
+                : new CornerLine { Text = "Never seen this guy. Let's find out what he's got.", Phonemes = "N EH1 V ER _ S IY1 N _ DH IH S _ G AY1 _ _ L EH T S _ F AY1 N D _ AW1 T _ W AH T _ HH IY Z _ G AA1 T" };
 
         /// <summary>A line of phonemes in the fighter's 8-bit voice (null if nothing in it can be said).</summary>
         private AudioClip Render(string phonemes, int seed)
@@ -188,6 +195,14 @@ namespace Coachbots.PunchViewer
 
             // Under the clock: how the round went, and the bell.
             string judged = "";
+            if (PreFight)
+            {
+                _canvas.Text($"BEFORE THE BELL  ·  {_opponent.Name}" + (_opponent.Nickname.Length > 0 ? $" \"{_opponent.Nickname}\"" : ""), new Vector2(0f, 404f), 13f, NeonPalette.Bright, TextAlign.Center, 0.4f);
+                _canvas.Text($"ROUND 1 IN {Mathf.CeilToInt(_preFightLeft)}", new Vector2(0f, 374f), 16f, _preFightLeft <= 5f ? NeonPalette.Red : NeonPalette.Amber, TextAlign.Center, 0.5f);
+                DrawTalk(new Vector2(-halfW + 40f, -280f), new Vector2(-halfW + 600f, 330f));
+                DrawScouting(new Vector2(halfW - 520f, 140f), new Vector2(halfW - 40f, 330f));
+                return;
+            }
             if (_match.RoundScores.Count >= round)
             {
                 int[] card = _match.RoundScores[round - 1];

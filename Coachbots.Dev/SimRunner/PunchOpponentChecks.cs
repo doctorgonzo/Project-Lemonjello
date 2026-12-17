@@ -1,0 +1,208 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Coachbots.Audio;
+using Coachbots.Punch;
+
+namespace Coachbots.Dev
+{
+    /// <summary>
+    /// Punch!'s opponents (phase 7), engine-free. The design's promise: each opponent on the ladder needs *different*
+    /// advice. Checked by playing many fights per opponent with the ordinary plan and with that opponent's answer, and
+    /// by checking no single plan answers them all. Also: the barks are speakable and follow the plan, the mirror copies
+    /// your last round, the switch-hitter changes every round. `SimRunner punch-scout [fights]` prints the whole matrix
+    /// (every opponent against a spread of plans) for tuning.
+    /// </summary>
+    internal static class PunchOpponentChecks
+    {
+        public const int Fights = 80;
+
+        private static PunchOrders O(Guard g = Guard.Normal, Aggression a = Aggression.Steady, Target t = Target.Mixed, RangePref r = RangePref.Mid, Tempo te = Tempo.Normal, Focus f = Focus.None) =>
+            new PunchOrders { Guard = g, Aggression = a, Target = t, Range = r, Tempo = te, Focus = f };
+
+        /// <summary>Candidate plans for the scout's matrix.</summary>
+        public static readonly (string name, Func<int, PunchOrders> plan)[] Plans =
+        {
+            ("default", _ => O()),
+            ("guard high", _ => O(Guard.High)),
+            ("guard low", _ => O(Guard.Low)),
+            ("low + outside", _ => O(Guard.Low, r: RangePref.Outside)),
+            ("body", _ => O(t: Target.Body)),
+            ("body pressure inside", _ => O(a: Aggression.Pressure, t: Target.Body, r: RangePref.Inside)),
+            ("head", _ => O(t: Target.Head)),
+            ("pressure", _ => O(a: Aggression.Pressure)),
+            ("pressure busy", _ => O(a: Aggression.Pressure, te: Tempo.Busy)),
+            ("patient", _ => O(a: Aggression.Patient)),
+            ("outside jab", _ => O(r: RangePref.Outside, f: Focus.WorkJab)),
+            ("inside", _ => O(r: RangePref.Inside)),
+            ("counter right", _ => O(f: Focus.CounterRight)),
+            ("high + counter", _ => O(Guard.High, f: Focus.CounterRight)),
+            ("circle left", _ => O(f: Focus.CircleLeft)),
+            ("circle right", _ => O(f: Focus.CircleRight)),
+            ("slow", _ => O(te: Tempo.Slow)),
+            ("busy", _ => O(te: Tempo.Busy)),
+        };
+
+        /// <summary>One fight: your fighter (ordinary) on <paramref name="yours"/> (by round) against a ladder opponent and its corner. 1 win, 0.5 draw, 0 loss.</summary>
+        public static float Fight(PunchStyle opp, Func<int, PunchOrders> yours, int seed, bool title = false, Action<PunchMatch> watch = null)
+        {
+            var corner = new PunchCpuCorner(1, opp, seed);
+            var m = new PunchMatch(new PunchConfig(), seed, yours(1), new PunchOrders(), title, "YOU", opp.Name, null, opp);
+            m.GiveOrders(1, corner.PlanFor(m, 1, out _), out _);
+            while (!m.IsOver)
+            {
+                if (m.Phase == PunchPhase.Fighting) { corner.During(m, out _); m.Step(); watch?.Invoke(m); continue; }
+                m.GiveOrders(0, yours(m.Round + 1), out _);
+                m.GiveOrders(1, corner.PlanFor(m, m.Round + 1, out _), out _);
+                m.StartNextRound();
+            }
+            return m.Result.Winner == 0 ? 1f : m.Result.Winner < 0 ? 0.5f : 0f;
+        }
+
+        public static float Score(PunchStyle opp, Func<int, PunchOrders> yours, int fights, bool title = false)
+        {
+            float s = 0f;
+            for (int seed = 1; seed <= fights; seed++) s += Fight(opp, yours, seed * 7919 + 13, title);
+            return s / fights;
+        }
+
+        /// <summary>`SimRunner punch-scout [fights]`: every opponent against every candidate plan.</summary>
+        public static int Scout(string[] args)
+        {
+            int n = args.Length > 1 && int.TryParse(args[1], out int k) ? k : 60;
+            var opps = new List<PunchStyle> { PunchStyle.Standard };
+            opps.AddRange(PunchOpponents.Ladder());
+            if (args.Length > 2) opps = opps.Where(o => args[2].Split(',').Contains(o.Id)).ToList();
+            Console.Write("plan".PadRight(24));
+            foreach (PunchStyle o in opps) Console.Write(o.Id.PadLeft(10));
+            Console.WriteLine();
+            foreach ((string name, Func<int, PunchOrders> plan) in Plans.Concat(Answers().Select(a => ("ANSWER " + a.id, a.plan))))
+            {
+                Console.Write(name.PadRight(24));
+                foreach (PunchStyle o in opps) Console.Write($"{Score(o, plan, n, o.Mirror) * 100f,9:0}%");
+                Console.WriteLine();
+            }
+            return 0;
+        }
+
+        /// <summary>The advice each opponent needs (what a good coach would say), by round.</summary>
+        public static List<(string id, Func<int, PunchOrders> plan)> Answers() => new List<(string, Func<int, PunchOrders>)>
+        {
+            // The counterpuncher can't slip a body shot, so he never gets his counter.
+            ("marrow", _ => O(a: Aggression.Pressure, t: Target.Body, r: RangePref.Inside)),
+            // The body-snatcher: elbows in, and keep him at the end of the jab.
+            ("kettle", _ => O(Guard.Low, r: RangePref.Outside)),
+            // The giant: read the tell, make the right hand miss and pay for it.
+            ("tull", _ => O(Guard.High, f: Focus.CounterRight)),
+            // The southpaw: circle left, away from his power hand.
+            ("duarte", _ => O(f: Focus.CircleLeft)),
+            // The switch-hitter: read him again each round (his plan for round r is known after you've seen it).
+            ("sato", r => SatoAnswer(r)),
+            // The mirror: keep changing, each round's plan beating the one he's about to copy.
+            ("echo", r => EchoAnswer(r)),
+        };
+
+        private static PunchOrders SatoAnswer(int round) => ((round - 1) % 5) switch
+        {
+            0 => O(Guard.Low, r: RangePref.Outside),                              // vs body pressure inside
+            1 => O(a: Aggression.Pressure, t: Target.Body, r: RangePref.Inside),  // vs the counterpuncher
+            2 => O(Guard.High, a: Aggression.Pressure, r: RangePref.Inside),      // vs the outside jabber: get inside
+            3 => O(Guard.High, f: Focus.CounterRight),                            // vs all-out head hunting
+            _ => O(a: Aggression.Pressure, t: Target.Head, r: RangePref.Inside),
+        };
+
+        private static PunchOrders EchoAnswer(int round) => ((round - 1) % 3) switch
+        {
+            0 => O(Guard.High, f: Focus.CounterRight),
+            1 => O(a: Aggression.Pressure, t: Target.Body, r: RangePref.Inside),  // his copy counters: go to the body
+            _ => O(Guard.Low, r: RangePref.Outside),                              // his copy works the body: elbows in, stay long
+        };
+
+        public static void Run(Action<string, bool> check)
+        {
+            Console.WriteLine();
+            Console.WriteLine("=== Punch!: opponents and their corners ===");
+            List<PunchStyle> ladder = PunchOpponents.Ladder();
+            var answers = Answers().ToDictionary(a => a.id, a => a.plan);
+            float standard = Score(PunchStyle.Standard, _ => O(), Fights);
+            var scores = new Dictionary<string, (float plain, float answer)>();
+            foreach (PunchStyle o in ladder)
+            {
+                float plain = Score(o, _ => O(), Fights, o.Mirror), answer = Score(o, answers[o.Id], Fights, o.Mirror);
+                scores[o.Id] = (plain, answer);
+                check($"{o.Name}: the ordinary plan struggles ({plain:P0}, vs an ordinary rival {standard:P0}) and the right advice turns it ({answer:P0})",
+                    plain <= standard - 0.1f && answer >= plain + 0.2f && answer >= 0.5f);
+            }
+            // No one answer for everyone: each opponent's answer does worse against at least half the others than their own.
+            int general = 0;
+            string worst = "";
+            foreach ((string id, Func<int, PunchOrders> plan) in Answers())
+            {
+                int beaten = 0;
+                foreach (PunchStyle o in ladder)
+                    if (o.Id != id && Score(o, plan, Fights / 2, o.Mirror) < scores[o.Id].answer - 0.1f) beaten++;
+                if (beaten < (ladder.Count - 1) / 2) { general++; worst = id; }
+            }
+            check($"no one plan answers the whole ladder{(general > 0 ? " (" + worst + "'s answer works too widely)" : "")}", general == 0);
+
+            // The barks: speakable, and they follow the plan.
+            var bad = new List<string>();
+            foreach ((string _, Func<int, PunchOrders> plan) in Plans)
+            {
+                CornerLine b = PunchCpuCorner.Bark(plan(1));
+                try { Speech.Check(b.Phonemes); } catch (FormatException e) { bad.Add(e.Message); }
+            }
+            check($"every bark can be spoken{(bad.Count > 0 ? ": " + bad[0] : "")}", bad.Count == 0);
+            check("the barks tell the plan (body, counters, tie him up)",
+                PunchCpuCorner.Bark(O(t: Target.Body)).Text == "Go to the body!" && PunchCpuCorner.Bark(O(f: Focus.CounterRight)).Text.Contains("right")
+                && PunchCpuCorner.Bark(O(f: Focus.ClinchWhenHurt)).Text == "Tie him up!");
+
+            // The mirror fights your last round's plan back at you.
+            PunchStyle echo = ladder.First(s => s.Mirror);
+            var ec = new PunchCpuCorner(1, echo, 5);
+            var em = new PunchMatch(new PunchConfig(), 5, O(t: Target.Body, f: Focus.WorkJab), new PunchOrders(), true, "YOU", echo.Name, null, echo);
+            while (em.Phase == PunchPhase.Fighting) { ec.During(em, out _); em.Step(); }
+            em.GiveOrders(0, O(Guard.High), out _); // what you'll do next round doesn't leak to him
+            PunchOrders copied = ec.PlanFor(em, 2, out _);
+            check($"the mirror copies your last round's plan, not your next ({copied})", copied.Target == Target.Body && copied.Focus == Focus.WorkJab && copied.Guard == Guard.Normal);
+
+            // The switch-hitter changes every round; the ordinary opponents keep their game.
+            PunchStyle sato = ladder.First(s => s.Id == "sato");
+            var sc = new PunchCpuCorner(1, sato, 3);
+            var sm = new PunchMatch(new PunchConfig(), 3, O(), O(), false, "YOU", sato.Name, null, sato);
+            var seen = new HashSet<string>();
+            for (int r = 1; r <= 3; r++) seen.Add(sc.PlanFor(sm, r, out _).ToString());
+            check($"the switch-hitter has a new plan every round ({seen.Count} of 3)", seen.Count == 3);
+
+            // Styles change the body, measurably.
+            check("the giant hits harder and telegraphs it; the southpaw's punches come from the other hand",
+                Thrown(ladder.First(s => s.Id == "tull"), out float tullWind, out _) > 0 && Thrown(PunchStyle.Standard, out float stdWind, out _) > 0 && tullWind > stdWind * 1.3f
+                && SidesHit(ladder.First(s => s.Id == "duarte")) != SidesHit(PunchStyle.Standard));
+        }
+
+        /// <summary>Average wind-up of fighter 1's punches in a few fights.</summary>
+        private static int Thrown(PunchStyle s, out float avgWindUp, out int n)
+        {
+            long ticks = 0; n = 0;
+            for (int seed = 1; seed <= 5; seed++)
+            {
+                var m = new PunchMatch(new PunchConfig(), seed, O(), O(), false, "A", "B", null, s);
+                m.RunToEnd();
+                ticks += m.Fighters[1].Stats.WindUpTicks; n += m.Fighters[1].Stats.WindUps;
+            }
+            avgWindUp = n > 0 ? (float)ticks / n : 0f;
+            return n;
+        }
+
+        /// <summary>Which side fighter 1's lead hooks land on (the side of fighter 0 they hit).</summary>
+        private static Side SidesHit(PunchStyle s)
+        {
+            var m = new PunchMatch(new PunchConfig(), 9, O(), O(), false, "A", "B", null, s);
+            m.RunToEnd();
+            int left = 0, right = 0;
+            foreach (PunchEvent e in m.Events)
+                if (e.Type == PunchEventType.Landed && e.Fighter == 1 && e.Punch == PunchType.LeadHook) { if (e.Side == Side.Left) left++; else right++; }
+            return left > right ? Side.Left : Side.Right;
+        }
+    }
+}

@@ -35,13 +35,16 @@ namespace Coachbots.Punch
         public int RoundsTotal { get; }
         public bool Title { get; }
 
-        public PunchMatch(PunchConfig cfg, int seed, PunchOrders orders0, PunchOrders orders1, bool title = false, string name0 = "Red", string name1 = "Blue")
+        public PunchMatch(PunchConfig cfg, int seed, PunchOrders orders0, PunchOrders orders1, bool title = false, string name0 = "Red", string name1 = "Blue",
+            PunchStyle style0 = null, PunchStyle style1 = null)
         {
             _cfg = cfg ?? throw new ArgumentNullException(nameof(cfg));
             _rng = new PunchRandom(seed);
             Title = title;
             RoundsTotal = title ? cfg.TitleRounds : cfg.Rounds;
             _f = new[] { new PunchFighter(0, name0, cfg, orders0), new PunchFighter(1, name1, cfg, orders1) };
+            if (style0 != null) _f[0].Style = style0;
+            if (style1 != null) _f[1].Style = style1;
             PlaceForRound();
         }
 
@@ -64,7 +67,8 @@ namespace Coachbots.Punch
             why = null;
             if (Phase == PunchPhase.Over) { why = "the fight is over"; return false; }
             PunchFighter f = _f[fighter];
-            if (Phase == PunchPhase.BetweenRounds)
+            // Before the first bell (the pre-fight corner) counts as between rounds: orders apply at once, no cooldown.
+            if (Phase == PunchPhase.BetweenRounds || (Tick == 0 && Phase == PunchPhase.Fighting))
             {
                 f.Orders = orders.Clone(); f.PendingOrders = null; f.PendingAt = -1;
                 if (f.Down) RefreshGetUp(f);
@@ -260,7 +264,7 @@ namespace Coachbots.Punch
 
         private void Regen(PunchFighter f, float multiplier)
         {
-            float gain = _cfg.StaminaRegen * _cfg.Dt * multiplier * (f.Moving ? _cfg.StaminaRegenMoving : 1f) * RegenFactor(f);
+            float gain = _cfg.StaminaRegen * _cfg.Dt * multiplier * (f.Moving ? _cfg.StaminaRegenMoving : 1f) * RegenFactor(f) * f.Style.Engine;
             float before = f.Stamina;
             f.Stamina = MathF.Min(_cfg.MaxStamina, f.Stamina + gain);
             f.Stats.StaminaRegained += f.Stamina - before;
@@ -279,7 +283,7 @@ namespace Coachbots.Punch
 
             float dist = CVec.Distance(a.Position, d.Position);
             bool active = d.Defense != Defense.None && Tick >= d.DefenseFrom;
-            if (dist > p.Reach + 5f)
+            if (dist > p.Reach + a.Style.Reach + 5f)
             {
                 a.Stats.Whiffed++;
                 if (active && d.Defense == Defense.StepBack) { d.Stats.SteppedBack++; Add(PunchEventType.SteppedBack, d.Index, p.Type); }
@@ -325,7 +329,7 @@ namespace Coachbots.Punch
             else if (_rng.Chance(PassiveBlockChance(d, head, side))) { Block(a, d, p, side); return; }
 
             // It lands.
-            float dmg = p.Damage * _cfg.DamageScale * a.PunchDamageMultiplier * uppercutBonus;
+            float dmg = p.Damage * _cfg.DamageScale * a.PunchDamageMultiplier * uppercutBonus / d.Style.Chin;
             bool counter = d.State == FighterState.WindUp || d.State == FighterState.Recover;
             if (counter)
             {
@@ -380,7 +384,7 @@ namespace Coachbots.Punch
 
         private void Block(PunchFighter a, PunchFighter d, PunchSpec p, Side side)
         {
-            float chip = p.Damage * _cfg.DamageScale * a.PunchDamageMultiplier * _cfg.BlockChip;
+            float chip = p.Damage * _cfg.DamageScale * a.PunchDamageMultiplier * _cfg.BlockChip / d.Style.Chin;
             if (p.Zone == Zone.Head) { d.Health -= chip; d.Stats.HeadPunchesStopped[(int)side]++; }
             else d.Stamina = MathF.Max(0f, d.Stamina - chip * _cfg.BodyStaminaDrain);
             d.Stamina = MathF.Max(0f, d.Stamina - _cfg.BlockStaminaCost);

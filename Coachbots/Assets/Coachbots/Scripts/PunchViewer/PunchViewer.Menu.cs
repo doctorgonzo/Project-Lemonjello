@@ -1,0 +1,238 @@
+using System.Collections.Generic;
+using Coachbots.Audio;
+using Coachbots.Punch;
+using Coachbots.Viewer;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace Coachbots.PunchViewer
+{
+    /// <summary>
+    /// Punch!'s modes and the computer's corner (phase 7). The menu: CAREER (the ladder of six original opponents, each
+    /// needing different advice, the last a 5-round title fight; progress kept on this machine) or EXHIBITION (pick any
+    /// opponent). Before each fight a short corner scene: your fighter has heard about the opponent and you talk the plan.
+    /// The other corner is audible: every change of plan comes with a bark you hear and see, a fair tell.
+    /// </summary>
+    public sealed partial class PunchViewer
+    {
+        private const string CareerKey = "punch.career.beaten";
+        private const float PreFightSeconds = 25f;
+
+        private enum Screen { Menu, Fight }
+        private enum MenuItem { Career, Exhibition, Back }
+
+        private Screen _screen = Screen.Menu;
+        private MenuItem _menuItem;
+        private int _exhibitionPick;
+        private bool _career;
+        private PunchStyle _opponent = PunchStyle.Standard;
+        private PunchCpuCorner _cpu;
+        private float _preFightLeft;
+        private string _rivalBark = "";
+        private float _rivalBarkUntil;
+        private AudioSource _rivalOut;
+
+        private static int CareerBeaten
+        {
+            get => Mathf.Clamp(PlayerPrefs.GetInt(CareerKey, 0), 0, PunchOpponents.Ladder().Count);
+            set { PlayerPrefs.SetInt(CareerKey, value); PlayerPrefs.Save(); }
+        }
+
+        /// <summary>Exhibition choices: the ordinary rival, then the ladder.</summary>
+        private static List<PunchStyle> ExhibitionChoices()
+        {
+            var list = new List<PunchStyle> { PunchStyle.Standard };
+            list.AddRange(PunchOpponents.Ladder());
+            return list;
+        }
+
+        // ------------------------------------------------------------ menu
+
+        private void MenuKeys(Keyboard k)
+        {
+            if (k.upArrowKey.wasPressedThisFrame || k.wKey.wasPressedThisFrame) _menuItem = (MenuItem)(((int)_menuItem + 2) % 3);
+            if (k.downArrowKey.wasPressedThisFrame || k.sKey.wasPressedThisFrame) _menuItem = (MenuItem)(((int)_menuItem + 1) % 3);
+            int n = ExhibitionChoices().Count;
+            if (_menuItem == MenuItem.Exhibition)
+            {
+                if (k.leftArrowKey.wasPressedThisFrame || k.aKey.wasPressedThisFrame) _exhibitionPick = (_exhibitionPick + n - 1) % n;
+                if (k.rightArrowKey.wasPressedThisFrame || k.dKey.wasPressedThisFrame) _exhibitionPick = (_exhibitionPick + 1) % n;
+                if (k.tKey.wasPressedThisFrame) _title = !_title;
+            }
+            if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame || k.spaceKey.wasPressedThisFrame)
+            {
+                switch (_menuItem)
+                {
+                    case MenuItem.Career: StartCareerFight(); break;
+                    case MenuItem.Exhibition: StartFight(ExhibitionChoices()[_exhibitionPick], _title, false); break;
+                    default: PunchLaunch.BackToArena(); break;
+                }
+            }
+            if (k.escapeKey.wasPressedThisFrame) PunchLaunch.BackToArena();
+#if UNITY_EDITOR
+            // Developer shortcut: Alt+R clears the career.
+            if (k.altKey.isPressed && k.rKey.wasPressedThisFrame) { CareerBeaten = 0; Note("CAREER RESET"); }
+#endif
+        }
+
+        private void StartCareerFight()
+        {
+            List<PunchStyle> ladder = PunchOpponents.Ladder();
+            int next = Mathf.Min(CareerBeaten, ladder.Count - 1);
+            StartFight(ladder[next], next == ladder.Count - 1, true);
+        }
+
+        private void StartFight(PunchStyle opponent, bool title, bool career)
+        {
+            _opponent = opponent;
+            _title = title;
+            _career = career;
+            _screen = Screen.Fight;
+            NewFight();
+        }
+
+        private void ToMenu()
+        {
+            _screen = Screen.Menu;
+            if (_inCorner) EndCorner();
+            _preFightLeft = 0f;
+            _sayQueue.Clear();
+        }
+
+        private void DrawMenu()
+        {
+            float halfW = HalfW;
+            _canvas.FillRect(new Vector2(-halfW, -540f), new Vector2(halfW, 540f), NeonPalette.WithAlpha(NeonPalette.Background.linear, 0.6f));
+            _canvas.Text("PUNCH!", new Vector2(0f, 360f), 84f, NeonPalette.Amber, TextAlign.Center, 1.5f);
+            _canvas.Text("YOU'RE THE CORNER. SHOUT, AND YOUR FIGHTER LISTENS.", new Vector2(0f, 312f), 13f, NeonPalette.Text, TextAlign.Center, 0.3f);
+
+            List<PunchStyle> ladder = PunchOpponents.Ladder();
+            int beaten = CareerBeaten;
+            // The ladder, left: who's beaten, who's next, who's locked.
+            Vector2 lmin = new Vector2(-760f, -300f), lmax = new Vector2(-40f, 250f);
+            Panel(lmin, lmax);
+            bool careerOn = _menuItem == MenuItem.Career;
+            _canvas.Text(beaten >= ladder.Count ? "CAREER  ·  CHAMPION" : "CAREER", new Vector2(lmin.x + 28f, lmax.y - 40f), 20f, careerOn ? NeonPalette.Amber : NeonPalette.Bright, TextAlign.Left, careerOn ? 0.8f : 0.3f);
+            float y = lmax.y - 90f;
+            for (int i = 0; i < ladder.Count; i++)
+            {
+                PunchStyle s = ladder[i];
+                bool done = i < beaten, next = i == Mathf.Min(beaten, ladder.Count - 1) && beaten < ladder.Count, locked = i > beaten;
+                Color c = done ? NeonPalette.Teams[0] : next ? NeonPalette.Bright : NeonPalette.TextDim;
+                string mark = done ? "WON" : next ? "NEXT" : "";
+                _canvas.Text($"{i + 1}", new Vector2(lmin.x + 34f, y), 14f, c, TextAlign.Center, 0.2f);
+                _canvas.Text(locked ? "???" : s.Name + (s.Nickname.Length > 0 ? $"  \"{s.Nickname}\"" : "") + (i == ladder.Count - 1 ? "  ·  TITLE" : ""),
+                    new Vector2(lmin.x + 64f, y), 14f, c, TextAlign.Left, next ? 0.4f : 0.1f);
+                if (mark.Length > 0) _canvas.Text(mark, new Vector2(lmax.x - 28f, y), 10f, done ? NeonPalette.Teams[0] : NeonPalette.Amber, TextAlign.Right, 0.2f);
+                if (!locked) _canvas.Text(s.Scouting.ToUpperInvariant(), new Vector2(lmin.x + 64f, y - 20f), 9f, NeonPalette.TextDim, TextAlign.Left, 0f);
+                y -= 72f;
+            }
+
+            // Exhibition and back, right.
+            Vector2 rmin = new Vector2(40f, -10f), rmax = new Vector2(760f, 250f);
+            Panel(rmin, rmax);
+            bool exOn = _menuItem == MenuItem.Exhibition;
+            PunchStyle pick = ExhibitionChoices()[_exhibitionPick];
+            _canvas.Text("EXHIBITION", new Vector2(rmin.x + 28f, rmax.y - 40f), 20f, exOn ? NeonPalette.Amber : NeonPalette.Bright, TextAlign.Left, exOn ? 0.8f : 0.3f);
+            _canvas.Text("<  " + pick.Name + "  >", new Vector2((rmin.x + rmax.x) * 0.5f, rmax.y - 110f), 22f, NeonPalette.Teams[1], TextAlign.Center, 0.6f);
+            _canvas.Text(pick.Scouting.ToUpperInvariant(), new Vector2((rmin.x + rmax.x) * 0.5f, rmax.y - 145f), 10f, NeonPalette.TextDim, TextAlign.Center, 0f);
+            _canvas.Text(_title ? "TITLE FIGHT · 5 ROUNDS  (T)" : "3 ROUNDS  (T FOR A TITLE FIGHT)", new Vector2((rmin.x + rmax.x) * 0.5f, rmax.y - 200f), 11f, NeonPalette.Text, TextAlign.Center, 0.2f);
+            Vector2 bmin = new Vector2(40f, -300f), bmax = new Vector2(760f, -60f);
+            Panel(bmin, bmax);
+            bool backOn = _menuItem == MenuItem.Back;
+            _canvas.Text("BACK TO THE ARENA", new Vector2(bmin.x + 28f, bmax.y - 40f), 20f, backOn ? NeonPalette.Amber : NeonPalette.Bright, TextAlign.Left, backOn ? 0.8f : 0.3f);
+            _canvas.Text("HOW TO PLAY: HOLD V AND SHOUT ORDERS IN THE ROUND.", new Vector2(bmin.x + 28f, bmax.y - 90f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
+            _canvas.Text("BETWEEN ROUNDS, HOLD V AND TALK IT THROUGH WITH YOUR FIGHTER.", new Vector2(bmin.x + 28f, bmax.y - 114f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
+            _canvas.Text("LISTEN TO THE OTHER CORNER: THEY SHOUT THEIR PLAN.", new Vector2(bmin.x + 28f, bmax.y - 138f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
+
+            _canvas.Text("UP / DOWN CHOOSE  ·  LEFT / RIGHT OPPONENT  ·  ENTER FIGHT  ·  ESC BACK", new Vector2(0f, -470f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+        }
+
+        // ------------------------------------------------------------ the other corner
+
+        private void SetUpRivalVoice()
+        {
+            _rivalOut = gameObject.AddComponent<AudioSource>();
+            _rivalOut.playOnAwake = false;
+            _rivalOut.volume = 0.55f;
+            _rivalOut.panStereo = 0.45f; // across the ring
+        }
+
+        /// <summary>The other corner shouts: shown under their fighter and heard, in a thinner voice than yours.</summary>
+        private void RivalBark(CornerLine bark)
+        {
+            if (string.IsNullOrEmpty(bark.Text)) return;
+            _rivalBark = bark.Text.ToUpperInvariant();
+            _rivalBarkUntil = Time.unscaledTime + 3.5f;
+            string ph = Speech.Clean(bark.Phonemes);
+            if (ph == null || _rivalOut == null) return;
+            int seed = bark.Text.GetHashCode();
+            float[] crunched = Grunge(Speech.Say(ph, false, seed, 128f, 1.35f), seed);
+            AudioClip clip = AudioClip.Create("punch-rival", crunched.Length, 1, Speech.Rate, false);
+            clip.SetData(crunched, 0);
+            if (_rivalOut.clip != null && _rivalOut.clip.name == "punch-rival") Destroy(_rivalOut.clip);
+            _rivalOut.clip = clip;
+            _rivalOut.Play();
+        }
+
+        /// <summary>Each fight tick: the other corner may change the plan mid-round (and says so).</summary>
+        private void RivalCornerTick()
+        {
+            if (_cpu == null) return;
+            if (_cpu.During(_match, out CornerLine bark) != null) RivalBark(bark);
+        }
+
+        /// <summary>The other corner's plan for the next round, at the end of the break.</summary>
+        private void RivalNextRound()
+        {
+            if (_cpu == null) return;
+            PunchOrders plan = _cpu.PlanFor(_match, _match.Round + 1, out CornerLine bark);
+            _match.GiveOrders(1, plan, out _);
+            RivalBark(bark);
+        }
+
+        /// <summary>The other corner's last shout, over their fighter's side of the screen for a few seconds.</summary>
+        private void DrawRivalBark()
+        {
+            if (string.IsNullOrEmpty(_rivalBark) || _match.IsOver) return;
+            float left = _rivalBarkUntil - Time.unscaledTime;
+            if (left <= 0f) return;
+            float a = Mathf.Clamp01(left / 0.5f);
+            Vector2 at = new Vector2(HalfW - 330f, 250f);
+            _canvas.Text("THEIR CORNER", at + new Vector2(0f, 24f), 9f, NeonPalette.WithAlpha(NeonPalette.TextDim, a), TextAlign.Center, 0f);
+            _canvas.Text("\"" + _rivalBark + "\"", at, 15f, NeonPalette.WithAlpha(NeonPalette.Teams[1], a), TextAlign.Center, 0.6f * a);
+        }
+
+        /// <summary>The scouting card in the pre-fight corner.</summary>
+        private void DrawScouting(Vector2 min, Vector2 max)
+        {
+            Panel(min, max);
+            float x = min.x + 24f, y = max.y - 34f;
+            _canvas.Text("SCOUTING", new Vector2(x, y), 13f, NeonPalette.Teams[1], TextAlign.Left, 0.4f);
+            _canvas.Text(_opponent.Name, new Vector2(x, y - 36f), 18f, NeonPalette.Bright, TextAlign.Left, 0.4f);
+            y -= 70f;
+            foreach (string w in Wrap(_opponent.Scouting.ToUpperInvariant(), 11f, max.x - min.x - 48f)) { _canvas.Text(w, new Vector2(x, y), 11f, NeonPalette.Text, TextAlign.Left, 0.1f); y -= 18f; }
+            _canvas.Text(_title ? "TITLE FIGHT  ·  5 ROUNDS" : $"{_match.RoundsTotal} ROUNDS", new Vector2(x, min.y + 20f), 10f, NeonPalette.Amber, TextAlign.Left, 0.2f);
+        }
+
+        // ------------------------------------------------------------ career result
+
+        /// <summary>Called once when a fight ends: a career win moves you up the ladder.</summary>
+        private void FightEnded()
+        {
+            if (!_career || _match.Result == null || _match.Result.Winner != 0) return;
+            List<PunchStyle> ladder = PunchOpponents.Ladder();
+            int idx = ladder.FindIndex(s => s.Id == _opponent.Id);
+            if (idx >= 0 && idx == CareerBeaten) CareerBeaten = idx + 1;
+        }
+
+        private string CareerLine()
+        {
+            if (!_career) return "N  REMATCH   ·   ESC  MENU";
+            List<PunchStyle> ladder = PunchOpponents.Ladder();
+            if (_match.Result.Winner == 0)
+                return CareerBeaten >= ladder.Count ? "CHAMPION OF THE WORLD!   ·   ESC  MENU" : $"NEXT: {ladder[CareerBeaten].Name}   ·   ENTER  NEXT FIGHT   ·   ESC  MENU";
+            return $"SCOUT: {_opponent.Scouting.ToUpperInvariant()}   ·   ENTER  TRY AGAIN   ·   ESC  MENU";
+        }
+    }
+}

@@ -131,6 +131,7 @@ namespace Coachbots.Punch
             var sb = new StringBuilder();
             sb.Append($"Round {m.Round} of {m.RoundsTotal}, {left / 60}:{left % 60:00} left");
             sb.Append(m.Phase == PunchPhase.BetweenRounds ? " (between rounds, in the corner)\n" : "\n");
+            sb.Append(PunchCorner.Scouting(o));
             sb.Append($"You: health {Pct(f.Health / c.MaxHealth)}, gas {Pct(f.Stamina / c.MaxStamina)}");
             sb.Append($", left eye {Pct(f.Eye[0])} shut, right eye {Pct(f.Eye[1])} shut, ribs left {Pct(f.Ribs[0])} right {Pct(f.Ribs[1])} hurt");
             if (f.Down) sb.Append($", KNOCKED DOWN (count {f.Count})");

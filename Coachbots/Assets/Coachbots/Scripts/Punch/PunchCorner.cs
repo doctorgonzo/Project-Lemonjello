@@ -177,7 +177,9 @@ namespace Coachbots.Punch
             PunchConfig c = m.Config;
             int round = m.Round;
             var sb = new StringBuilder();
+            if (m.Tick == 0 && m.Phase == PunchPhase.Fighting) return DescribePreFight(m, fighter, talk, words);
             sb.Append($"Between rounds {round} and {round + 1} of {m.RoundsTotal}. You're on your stool in the corner.\n");
+            sb.Append(Scouting(o));
             int us = 0, them = 0;
             foreach (int[] card in m.RoundScores) { us += card[fighter]; them += card[1 - fighter]; }
             if (m.RoundScores.Count > 0)
@@ -207,6 +209,48 @@ namespace Coachbots.Punch
                 for (int i = from; i < talk.Count; i++) sb.Append(talk[i].Coach ? "Coach: " : "You: ").Append(Clean(talk[i].Text)).Append('\n');
             }
             sb.Append($"\nThe coach says: \"{Clean(words)}\"");
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Before the first bell (phase 7): in the corner with the coach, the fight ahead. Nothing has happened yet, so
+        /// it's the scouting report, the plan so far and the talk.
+        /// </summary>
+        public static string DescribePreFight(PunchMatch m, int fighter, IReadOnlyList<CornerTurn> talk, string words)
+        {
+            PunchFighter f = m.Fighters[fighter], o = m.Fighters[1 - fighter];
+            var sb = new StringBuilder();
+            sb.Append($"Before the first bell of a {m.RoundsTotal}-round {(m.Title ? "title fight" : "fight")}. You're in your corner with the coach, fresh. Nothing has happened yet.\n");
+            sb.Append(Scouting(o));
+            sb.Append($"Plan for round 1 so far: {PlanJson(f.PendingOrders ?? f.Orders)}\n");
+            if (talk != null && talk.Count > 0)
+            {
+                sb.Append("\nThe talk so far:\n");
+                int from = Math.Max(0, talk.Count - MaxTurns);
+                for (int i = from; i < talk.Count; i++) sb.Append(talk[i].Coach ? "Coach: " : "You: ").Append(Clean(talk[i].Text)).Append('\n');
+            }
+            sb.Append($"\nThe coach says: \"{Clean(words)}\"");
+            return sb.ToString();
+        }
+
+        /// <summary>What you know about the opponent (a ladder fighter's scouting report; nothing for an ordinary rival).</summary>
+        public static string Scouting(PunchFighter o)
+        {
+            PunchStyle s = o.Style;
+            if (s == null || s.Id == "standard") return "";
+            var sb = new StringBuilder($"The opponent is {TitleCase(s.Name)}. Scouting: {s.Scouting}");
+            if (s.Southpaw) sb.Append(" He's a southpaw (left hand is his power).");
+            if (s.Power > 1.2f) sb.Append(" He hits very hard.");
+            if (s.Tell > 1.2f) sb.Append(" His big shots are slow and easy to see coming.");
+            if (s.Mirror) sb.Append(" He copies whatever plan you used the round before.");
+            return sb.Append('\n').ToString();
+        }
+
+        private static string TitleCase(string upper)
+        {
+            var sb = new StringBuilder(upper.Length);
+            bool start = true;
+            foreach (char ch in upper) { sb.Append(start ? ch : char.ToLowerInvariant(ch)); start = ch == ' '; }
             return sb.ToString();
         }
 

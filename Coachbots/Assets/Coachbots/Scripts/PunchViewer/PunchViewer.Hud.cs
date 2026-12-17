@@ -27,7 +27,8 @@ namespace Coachbots.PunchViewer
             DrawCentreMessages();
             DrawVoice();
             if (_match.IsOver) DrawResult();
-            else if (_match.Phase == PunchPhase.BetweenRounds) DrawCorner();
+            else if (InBreak) DrawCorner();
+            DrawRivalBark();
             DrawHelp();
         }
 
@@ -75,8 +76,7 @@ namespace Coachbots.PunchViewer
             Bar(at + new Vector2(0f, -54f), dir, 9f, gas, gas < 0.25f ? NeonPalette.Amber : NeonPalette.Energy, "GAS");
 
             Diagram(f, at + new Vector2(dir * (BarW + 80f), -26f), team);
-            if (f.PendingOrders == null && f.Index == 1 && !_match.IsOver)
-                _canvas.Text("THEIR PLAN: " + Plans[_opponentPlan].name, at + new Vector2(0f, -82f), 9f, NeonPalette.Scale(team, 0.8f), align, 0.15f);
+
         }
 
         private void Bar(Vector2 from, float dir, float h, float frac, Color c, string label)
@@ -196,10 +196,10 @@ namespace Coachbots.PunchViewer
 
         private void DrawHelp()
         {
-            _canvas.Text(_voiceUnavailable ? "VOICE IS OFF IN WINDOWS SETTINGS  ·  THE CORNER CAN'T BE HEARD" : (_match.Phase == PunchPhase.BetweenRounds ? "HOLD V AND TALK TO YOUR FIGHTER" : "HOLD V AND SHOUT TO YOUR FIGHTER") + (_aiReady ? "" : "  ·  OFFLINE: SIMPLE ORDERS ONLY"),
+            _canvas.Text(_voiceUnavailable ? "VOICE IS OFF IN WINDOWS SETTINGS  ·  THE CORNER CAN'T BE HEARD" : (InBreak ? "HOLD V AND TALK TO YOUR FIGHTER" : "HOLD V AND SHOUT TO YOUR FIGHTER") + (_aiReady ? "" : "  ·  OFFLINE: SIMPLE ORDERS ONLY"),
                 new Vector2(0f, -478f), 10f, _voiceUnavailable ? NeonPalette.Red : NeonPalette.Text, TextAlign.Center, 0.2f);
-            string phase = _match.Phase == PunchPhase.BetweenRounds && !_match.IsOver ? "  ·  ENTER NEXT ROUND" : "";
-            _canvas.Text($"SPACE PAUSE  ·  F SPEED x{_speed:0}  ·  C CAMERA  ·  T TITLE FIGHT  ·  N NEW FIGHT  ·  ESC BACK{phase}", new Vector2(0f, -503f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            string phase = InBreak ? (PreFight ? "  ·  ENTER RING THE BELL" : "  ·  ENTER NEXT ROUND") : "";
+            _canvas.Text($"SPACE PAUSE  ·  F SPEED x{_speed:0}  ·  C CAMERA  ·  {(_career ? "" : "N REMATCH  ·  ")}ESC MENU{phase}", new Vector2(0f, -503f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
         }
 
         // ============================================================ screens
@@ -218,7 +218,8 @@ namespace Coachbots.PunchViewer
             _canvas.Text("VS", new Vector2(0f, 64f), 18f, NeonPalette.TextDim, TextAlign.Center, 0.3f);
             _canvas.Text(_match.Fighters[1].Name, new Vector2(Mathf.Lerp(900f, 60f, slide), 60f), 44f, NeonPalette.Teams[1], TextAlign.Left, 1f);
             _canvas.Text("YOUR CORNER", new Vector2(-60f, 30f), 9f, NeonPalette.TextDim, TextAlign.Right, 0f);
-            _canvas.Text("THEIR CORNER: " + Plans[_opponentPlan].name, new Vector2(60f, 30f), 9f, NeonPalette.TextDim, TextAlign.Left, 0f);
+            _canvas.Text(_opponent.Nickname.Length > 0 ? $"\"{_opponent.Nickname}\"" : "THEIR CORNER", new Vector2(60f, 30f), 9f, NeonPalette.TextDim, TextAlign.Left, 0f);
+            if (_career) _canvas.Text($"CAREER  ·  FIGHT {PunchOpponents.Ladder().FindIndex(s => s.Id == _opponent.Id) + 1} OF {PunchOpponents.Ladder().Count}", new Vector2(0f, 160f), 11f, NeonPalette.Amber, TextAlign.Center, 0.3f);
             if (_introLeft < 1.4f)
             {
                 float a = Mathf.Clamp01((1.4f - _introLeft) / 0.3f);
@@ -256,7 +257,7 @@ namespace Coachbots.PunchViewer
             }
             FighterLine[] all = PunchReport.Lines(_match.Events);
             Columns(all, n > 0 ? 100f : 180f);
-            _canvas.Text("N  NEW FIGHT   ·   T  TITLE FIGHT   ·   ESC  BACK", new Vector2(0f, -170f), 11f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+            _canvas.Text(CareerLine(), new Vector2(0f, -170f), 11f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
         }
 
         private void Panel(Vector2 min, Vector2 max)

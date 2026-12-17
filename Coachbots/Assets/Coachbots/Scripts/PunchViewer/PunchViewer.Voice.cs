@@ -147,7 +147,7 @@ namespace Coachbots.PunchViewer
 
         // ------------------------------------------------------------ hold V
 
-        private bool CanTalk => _introLeft <= 0f && !_match.IsOver;
+        private bool CanTalk => _screen == Screen.Fight && _introLeft <= 0f && !_match.IsOver;
 
         private void UpdateVoice()
         {
@@ -234,7 +234,7 @@ namespace Coachbots.PunchViewer
             _heard = words.Trim().ToUpperInvariant();
             if (_heard.Length > 80) _heard = _heard.Substring(0, 80) + "...";
             // On the stool it's a conversation, not a shout: no cooldown, and the fighter answers in its own words.
-            if (_match.Phase == PunchPhase.BetweenRounds) { CornerTalk(words); return; }
+            if (InBreak) { CornerTalk(words); return; }
             float cd = PunchReport.CooldownLeft(_match, 0);
             if (cd > 0f) { Note($"HE CAN'T TAKE MORE YET · {cd:0.0} S"); return; }
 

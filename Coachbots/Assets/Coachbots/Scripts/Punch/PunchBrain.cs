@@ -25,9 +25,11 @@ namespace Coachbots.Punch
         };
 
         /// <summary>The chance a fighter reacts at all to a punch coming (before reaction time and eyes decide if it's in time).</summary>
-        private static float ReactChance(PunchFighter d, Side side, bool head)
+        private static float ReactChance(PunchFighter d, PunchFighter a, Side side, bool head)
         {
-            float c = 0.65f;
+            float c = 0.65f + d.Style.React;
+            // A southpaw's punches come from where an orthodox fighter doesn't look, unless it circles to its left (away from his power hand).
+            if (a.Style.Southpaw && !d.Style.Southpaw) c += d.Orders.Focus == Focus.CircleLeft ? 0.08f : -0.22f;
             if (d.Orders.Guard == Guard.High && head) c += 0.12f;
             if (d.Orders.Guard == Guard.Low && !head) c += 0.12f;
             c += d.Orders.Aggression switch
@@ -49,7 +51,7 @@ namespace Coachbots.Punch
 
             PunchSpec p;
             bool counter = false;
-            if (counterReady && _rng.Chance(f.Orders.Focus == Focus.CounterRight ? 0.95f : 0.55f))
+            if (counterReady && _rng.Chance((f.Orders.Focus == Focus.CounterRight ? 0.95f : 0.55f) + f.Style.CounterInstinct))
             {
                 // Make them pay for missing: the rear hand, fast, off the slip.
                 p = _cfg.Punch(f.Orders.Target == Target.Body ? PunchType.RearBodyHook : dist > _cfg.Punch(PunchType.RearHook).Reach + 10f ? PunchType.Cross : (_rng.Chance(0.5f) ? PunchType.Cross : PunchType.RearHook));
@@ -68,7 +70,7 @@ namespace Coachbots.Punch
                 float reserve = Reserve(f.Orders.Aggression) * (f.Orders.Tempo == Tempo.Busy ? 0.5f : f.Orders.Tempo == Tempo.Slow ? 1.3f : 1f);
                 if (f.Orders.Aggression != Aggression.AllOut && f.Stamina - p.Stamina < reserve) return;
             }
-            if (dist > p.Reach + p.Lunge * 0.8f) return;
+            if (dist > p.Reach + f.Style.Reach + p.Lunge * 0.8f) return;
             Throw(f, o, p, counter);
         }
 
@@ -92,14 +94,15 @@ namespace Coachbots.Punch
                     case Target.LeftSide:
                     case Target.RightSide:
                         // Hooks land on the side opposite the hand; straights can be aimed (see PunchSideFor).
-                        if (!p.Straight) w[i] *= LandsOn(p) == (ord.Target == Target.LeftSide ? Side.Left : Side.Right) ? 3f : 0.25f;
+                        if (!p.Straight) w[i] *= LandsOn(f, p) == (ord.Target == Target.LeftSide ? Side.Left : Side.Right) ? 3f : 0.25f;
                         break;
                 }
                 if (ord.Range == RangePref.Inside && !p.Straight) w[i] *= 1.6f;
                 if (ord.Range == RangePref.Outside && p.Straight) w[i] *= 1.6f;
                 if (ord.Focus == Focus.WorkJab && p.Type == PunchType.Jab) w[i] *= 4f;
                 if (ord.Focus == Focus.GoForKO && o.Health < 0.45f * _cfg.MaxHealth) w[i] *= p.Type == PunchType.Jab ? 0.4f : p.Damage >= 10f ? 2.2f : 1f;
-                if (dist > p.Reach + p.Lunge * 0.8f) w[i] = 0f; // out of range: not an option this time
+                w[i] *= f.Style.PunchBias[i];
+                if (dist > p.Reach + f.Style.Reach + p.Lunge * 0.8f) w[i] = 0f; // out of range: not an option this time
             }
             float total = 0f;
             foreach (float x in w) total += x;
@@ -110,11 +113,14 @@ namespace Coachbots.Punch
         }
 
         /// <summary>The side of the opponent a hook or body punch lands on: a left hand lands on their right side.</summary>
-        private static Side LandsOn(PunchSpec p) => p.Hand == Side.Left ? Side.Right : Side.Left;
+        private static Side LandsOn(PunchFighter f, PunchSpec p) => Hand(f, p) == Side.Left ? Side.Right : Side.Left;
+
+        /// <summary>The hand that throws it: a southpaw leads with the right, so every punch swaps hands.</summary>
+        private static Side Hand(PunchFighter f, PunchSpec p) => f.Style.Southpaw ? (p.Hand == Side.Left ? Side.Right : Side.Left) : p.Hand;
 
         private Side PunchSideFor(PunchFighter f, PunchSpec p)
         {
-            if (!p.Straight) return LandsOn(p);
+            if (!p.Straight) return LandsOn(f, p);
             if (f.Orders.Target == Target.LeftSide) return _rng.Chance(0.8f) ? Side.Left : Side.Right;
             if (f.Orders.Target == Target.RightSide) return _rng.Chance(0.8f) ? Side.Right : Side.Left;
             return _rng.Chance(0.5f) ? Side.Left : Side.Right;
@@ -123,10 +129,12 @@ namespace Coachbots.Punch
         private void Throw(PunchFighter f, PunchFighter o, PunchSpec p, bool counter)
         {
             float staminaFrac = Clamp01(f.Stamina / _cfg.MaxStamina);
-            float windUp = p.WindUpTicks * (1f + (_cfg.TiredWindUpMultiplier - 1f) * (1f - staminaFrac));
-            float damage = 1f;
-            if (f.Stamina < p.Stamina) { windUp *= _cfg.EmptyWindUpMultiplier; damage = _cfg.EmptyDamageMultiplier; } // nothing left: arm punches
+            float windUp = p.WindUpTicks * (1f + (_cfg.TiredWindUpMultiplier - 1f) * (1f - staminaFrac)) * f.Style.Tell / f.Style.HandSpeed;
+            float damage = f.Style.Power;
+            if (f.Stamina < p.Stamina) { windUp *= _cfg.EmptyWindUpMultiplier; damage *= _cfg.EmptyDamageMultiplier; } // nothing left: arm punches
             if (counter) windUp *= _cfg.CounterWindUpMultiplier;
+            // A southpaw's power is the left hand: circling to his left takes you off its line.
+            if (f.Style.Southpaw && !o.Style.Southpaw && Hand(f, p) == Side.Left && o.Orders.Focus == Focus.CircleLeft) damage *= 0.7f;
             int ticks = Math.Max(3, (int)MathF.Round(windUp));
 
             f.Stats.StaminaSpent += MathF.Min(f.Stamina, p.Stamina);
@@ -152,7 +160,7 @@ namespace Coachbots.Punch
             if (d.Busy || d.Down || d.State == FighterState.Clinch) return; // mid-punch: can't defend
             bool head = p.Zone == Zone.Head;
             Side side = a.PunchSide;
-            if (!_rng.Chance(ReactChance(d, side, head) * (1f - _cfg.EyeReactChancePenalty * d.Eye[(int)side]))) return;
+            if (!_rng.Chance(ReactChance(d, a, side, head) * (1f - _cfg.EyeReactChancePenalty * d.Eye[(int)side]))) return;
 
             // Seeing it coming: base reaction, slower through a damaged eye on that side, and when tired.
             float reaction = _cfg.BaseReactionTicks + _cfg.EyeReactionPenaltyTicks * d.Eye[(int)side]

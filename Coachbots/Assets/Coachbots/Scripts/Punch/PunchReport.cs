@@ -134,11 +134,12 @@ namespace Coachbots.Punch
             if (r == null) return "";
             if (r.Winner < 0) return "DRAW";
             string w = m.Fighters[r.Winner].Name.ToUpperInvariant();
+            string wins = w == "YOU" ? "WIN" : "WINS";
             return r.Ending switch
             {
-                FightEnding.KnockOut => $"{w} WINS BY KNOCKOUT",
-                FightEnding.TechnicalKnockOut => $"{w} WINS BY TKO",
-                _ => $"{w} WINS ON POINTS",
+                FightEnding.KnockOut => $"{w} {wins} BY KNOCKOUT",
+                FightEnding.TechnicalKnockOut => $"{w} {wins} BY TKO",
+                _ => $"{w} {wins} ON POINTS",
             };
         }
 

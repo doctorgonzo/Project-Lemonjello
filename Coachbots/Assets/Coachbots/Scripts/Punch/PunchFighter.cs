@@ -88,6 +88,8 @@ namespace Coachbots.Punch
         public float RoundDamageDealt;
 
         public readonly FighterStats Stats = new FighterStats();
+        /// <summary>Its body and habits (phase 7): an ordinary fighter unless it's one of the opponents.</summary>
+        public PunchStyle Style = PunchStyle.Standard;
 
         public PunchFighter(int index, string name, PunchConfig c, PunchOrders orders)
         {
