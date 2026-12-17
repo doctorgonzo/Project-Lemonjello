@@ -26,6 +26,7 @@ namespace Coachbots.Bots.Samples
         public void OnTick(ISensors s, IControls c)
         {
             Track(s, c);
+            NoteLooked(s);
             RememberPickups(s);
             _orders = s.Orders;
             Think(s, c);
@@ -730,36 +731,110 @@ namespace Coachbots.Bots.Samples
             return best < float.MaxValue;
         }
 
-        private int _searchLeg;
-        private float _searchPhaseStart = -1f;
-        private bool _searchDriving;
+        // ------------------------------------------------------------ hunting an enemy that isn't on radar
+
+        private const int LookCols = 8, LookRows = 5;
+        /// <summary>When the radar last swept each cell of a coarse grid over the arena (-999 = never).</summary>
+        private float[] _lookedAt;
+        private Vec2 _huntGoal;
+        private bool _hasHuntGoal, _checkedLastSeen;
+        private float _huntGoalSince, _sweepUntil = -1f, _progressAt, _progressDist;
+        private float _lastSeenChecked = -999f;
+
+        /// <summary>Marks the grid cells the radar cone covers this tick (behind cover doesn't count when cover blocks radar).</summary>
+        private void NoteLooked(ISensors s)
+        {
+            if (_lookedAt == null) { _lookedAt = new float[LookCols * LookRows]; for (int i = 0; i < _lookedAt.Length; i++) _lookedAt[i] = -999f; }
+            float half = Info.RadarArc * 0.5f;
+            for (int i = 0; i < _lookedAt.Length; i++)
+            {
+                Vec2 cell = LookCell(i);
+                float d = Vec2.Distance(s.Position, cell);
+                if (d > s.RadarRange) continue;
+                if (d > 90f && System.MathF.Abs(ArenaMath.AngleDelta(s.RadarHeading, ArenaMath.AngleTo(s.Position, cell))) > half) continue;
+                if (!Info.RadarSeesThroughCover && !ClearLine(s.Position, cell, 0f)) continue;
+                _lookedAt[i] = s.Time;
+            }
+        }
+
+        private Vec2 LookCell(int i) =>
+            new Vec2(Info.ArenaWidth * ((i % LookCols) + 0.5f) / LookCols, Info.ArenaHeight * ((i / LookCols) + 0.5f) / LookRows);
 
         /// <summary>
-        /// Hunts for an enemy that isn't on radar: drive a leg (short radar while moving),
-        /// then stop for a full sweep (long radar), then the next leg.
+        /// Hunts for an enemy that isn't on radar, always on the move with the radar spinning (moving radar is nearly
+        /// full range, and parking behind cover sees nothing): first to where it was last seen, then to whichever part
+        /// of the arena the radar has swept least recently, weighed against how far it is. A short stop to sweep on
+        /// arrival, and a new goal when the old one is reached or the robot stops making progress.
         /// </summary>
         protected void Search(ISensors s, IControls c)
         {
-            float sweepSeconds = 360f / Info.RadarSweepRate;
-            if (_searchPhaseStart < 0f) { _searchPhaseStart = s.Time; _searchDriving = true; }
-            float phaseLength = _searchDriving ? 1.6f : sweepSeconds + 0.2f;
-            if (s.Time - _searchPhaseStart > phaseLength)
+            c.RadarTurn = 1f;
+            if (s.Time < _sweepUntil) { c.Throttle = 0f; c.Turn = 0f; return; }
+
+            // A new sighting since the last hunt: its last-known spot is worth checking again.
+            if (HasTarget && LastSeenTime > _lastSeenChecked + 0.01f) { _checkedLastSeen = false; _hasHuntGoal = false; }
+
+            bool reached = _hasHuntGoal && Vec2.Distance(s.Position, _huntGoal) < 70f;
+            if (_hasHuntGoal && s.Time >= _progressAt)
             {
-                _searchDriving = !_searchDriving;
-                _searchPhaseStart = s.Time;
-                if (_searchDriving) _searchLeg++;
+                // Every 1.5 s the robot must have got 40 units closer, or the goal is given up as blocked.
+                float d = Vec2.Distance(s.Position, _huntGoal);
+                bool stuck = d > _progressDist - 40f;
+                _progressDist = d; _progressAt = s.Time + 1.5f;
+                if (stuck && s.Time - _huntGoalSince > 1.5f) { MarkLooked(_huntGoal, s.Time); _hasHuntGoal = false; }
+            }
+            if (reached)
+            {
+                MarkLooked(_huntGoal, s.Time);
+                _hasHuntGoal = false;
+                _sweepUntil = s.Time + 360f / Info.RadarSweepRate * 0.75f; // most of a sweep with long still-radar
+                c.Throttle = 0f; c.Turn = 0f;
+                return;
+            }
+            if (!_hasHuntGoal) PickHuntGoal(s);
+
+            Steer(s, c, GoTo(s, _huntGoal));
+            c.Throttle = 1f;
+        }
+
+        private void PickHuntGoal(ISensors s)
+        {
+            _hasHuntGoal = true; _huntGoalSince = s.Time; _progressAt = s.Time + 1.5f;
+            if (HasTarget && !_checkedLastSeen && SecondsSinceSeen(s) < 20f)
+            {
+                // Where it was, plus a little of where it was heading.
+                _checkedLastSeen = true; _lastSeenChecked = LastSeenTime;
+                Vec2 guess = TargetPos + TargetVel * System.MathF.Min(SecondsSinceSeen(s), 2f);
+                _huntGoal = new Vec2(ArenaMath.Clamp(guess.X, 60f, Info.ArenaWidth - 60f), ArenaMath.Clamp(guess.Y, 60f, Info.ArenaHeight - 60f));
+                _progressDist = Vec2.Distance(s.Position, _huntGoal);
+                if (_progressDist > 90f) return;
             }
 
-            c.RadarTurn = 1f;
-            if (!_searchDriving) { c.Throttle = 0f; c.Turn = 0f; return; }
+            if (_lookedAt == null) NoteLooked(s);
+            int best = -1; float bestScore = float.MinValue;
+            for (int i = 0; i < _lookedAt.Length; i++)
+            {
+                Vec2 cell = LookCell(i);
+                float d = Vec2.Distance(s.Position, cell);
+                if (d < 150f || InCover(cell, 40f)) continue;
+                // Seconds since swept (capped: everything unseen for 30 s is as stale as never seen), less travel time,
+                // plus a nudge toward cells behind cover from here, where an enemy the radar can't see would be.
+                float stale = System.MathF.Min(s.Time - _lookedAt[i], 30f);
+                float score = stale - d / 120f;
+                if (!Info.RadarSeesThroughCover && !ClearLine(s.Position, cell, 0f)) score += 4f;
+                score += ((i * 7 + Info.RobotIndex * 3) % 5) * 0.01f; // fixed tie-break, so robots spread out
+                if (score > bestScore) { bestScore = score; best = i; }
+            }
+            _huntGoal = best >= 0 ? LookCell(best) : new Vec2(Info.ArenaWidth * 0.5f, Info.ArenaHeight * 0.5f);
+            _progressDist = Vec2.Distance(s.Position, _huntGoal);
+        }
 
-            // Legs zig-zag across the arena toward the far side, then come back.
-            float w = Info.ArenaWidth, h = Info.ArenaHeight;
-            float fx = (_searchLeg % 6) / 5f;
-            if (Info.RobotIndex == 1) fx = 1f - fx;
-            Vec2 goal = new Vec2(w * (0.2f + 0.6f * fx), (_searchLeg % 2 == 0) ? h * 0.3f : h * 0.7f);
-            Steer(s, c, GoTo(s, goal));
-            c.Throttle = 1f;
+        private void MarkLooked(Vec2 p, float time)
+        {
+            if (_lookedAt == null) return;
+            int col = (int)ArenaMath.Clamp(p.X / Info.ArenaWidth * LookCols, 0f, LookCols - 1);
+            int row = (int)ArenaMath.Clamp(p.Y / Info.ArenaHeight * LookRows, 0f, LookRows - 1);
+            _lookedAt[row * LookCols + col] = time;
         }
 
         /// <summary>Bends a desired heading away from nearby walls.</summary>

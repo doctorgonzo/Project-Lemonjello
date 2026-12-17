@@ -172,6 +172,7 @@ Getting around cover is a built-in game service, so AI-written code spends its e
 - **The enemy:** routes swing around the enemy where radar last saw it (within the last second), unless the bot passes `avoidEnemy: false` because it has decided to ram.
 - **Cost:** a small fixed charge against the bot's 200,000-operation tick budget: 2,000 per route, 6,000 per cover / firing-spot / flank search, 50 per IsFree / ClearShot. Built-in sample bots aren't charged when run natively.
 - **Sample bots** use it through a shared `GoTo` helper (re-plans when the goal moves 40+ units or every 0.5 s); the old look-ahead steering is now only a fallback for heading-based moves (orbits, dodges).
+- **Hunting (2026-12-17):** with no enemy in sight, sample bots first drive to where it was last seen (plus a little of its drift), then to whichever part of the arena their radar has swept least recently, weighed against distance and favouring spots hidden behind cover. They keep moving with the radar spinning, stop for most of a sweep on arriving, and give up on a goal they make no progress toward. Measured (SimRunner `search`, radar blocked by cover): time standing still while out of sight fell from 39% to 20%.
 - **Measured:** on random goals across all arenas, planned routes reach 147 goals vs 106 with the old steering, and stuck time falls from 2.0% to 0.6% (The Wall: 28 vs 4).
 
 ## Arenas
