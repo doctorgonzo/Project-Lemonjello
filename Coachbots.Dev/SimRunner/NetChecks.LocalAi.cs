@@ -118,6 +118,17 @@ namespace Coachbots.Dev
                 status = await AdminStatus(http, server);
                 check($"and are on the bill as gunner calls ({Kind(status, "gunner").calls})", Kind(status, "gunner").calls == 2);
 
+                // ---- Punch!'s corner
+                var bout = new Coachbots.Punch.PunchMatch(new Coachbots.Punch.PunchConfig(), 4, new Coachbots.Punch.PunchOrders(), new Coachbots.Punch.PunchOrders());
+                string shout = Coachbots.Punch.PunchVoice.Describe(bout, 0, "hands up and go to the body");
+                JsonElement p1 = AiParse(await ai.Send(ann, AiJson(new { op = "punch", note = shout }), null));
+                Coachbots.Punch.PunchOrders read = Coachbots.Punch.PunchVoice.FromWire(new Coachbots.Punch.PunchOrders(), AiText(p1, "guard"), AiText(p1, "aggression"),
+                    AiText(p1, "punchTarget"), AiText(p1, "range"), AiText(p1, "tempo"), AiText(p1, "focus"), AiOk(p1) ? p1.GetProperty("getUpAt").GetInt32() : -1);
+                check($"a corner shout comes back as a game plan and a reply ({read}; reply {AiText(p1, "replyId")})",
+                    AiOk(p1) && read.Guard == Coachbots.Punch.Guard.High && read.Target == Coachbots.Punch.Target.Body && AiText(p1, "replyId").Length > 0);
+                status = await AdminStatus(http, server);
+                check($"and is on the bill as a corner call ({Kind(status, "corner").calls})", Kind(status, "corner").calls == 1);
+
                 // ---- a rewrite: a job the game asks about until it is done
                 object Coach(string note, string code = null) => new
                 {

@@ -164,8 +164,9 @@ namespace Coachbots.Viewer
         /// <summary>Punch! (its own scene). Local only for now.</summary>
         private void PlayPunch()
         {
+            (string token, string name) = LoadSession();
             StopOnline();
-            if (!PunchLaunch.Open()) { ShowNetNote("PUNCH! isn't in this build yet"); Connect(null); }
+            if (!PunchLaunch.Open(ServerBase, token, name)) { ShowNetNote("PUNCH! isn't in this build yet"); Connect(null); }
         }
 
         private void QuitGame()

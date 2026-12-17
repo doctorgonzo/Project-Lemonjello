@@ -31,6 +31,7 @@ namespace Coachbots.CoachHost
         private static BotAuthor _author;
         private static OrderTranslator _orders;
         private static SalvoGunnerTranslator _gunner;
+        private static PunchCornerTranslator _corner;
 
         public static async Task<int> Main()
         {
@@ -161,6 +162,23 @@ namespace Coachbots.CoachHost
                         break;
                     }
 
+                    case "punch":
+                    {
+                        // Punch!'s corner: note = the message the game wrote (PunchVoice.Describe).
+                        _corner ??= new PunchCornerTranslator();
+                        PunchCornerResult pc = await _corner.TranslateAsync(req.Note ?? "",
+                            string.IsNullOrEmpty(req.Model) ? "claude-sonnet-5-5" : req.Model, string.IsNullOrEmpty(req.Effort) ? "low" : req.Effort);
+                        Send(new Reply
+                        {
+                            Id = req.Id, Type = "result", Ok = pc.Success, Error = pc.Error,
+                            Guard = pc.Guard, Aggression = pc.Aggression, PunchTarget = pc.Target, Range = pc.Range, Tempo = pc.Tempo, Focus = pc.Focus,
+                            GetUpAt = pc.GetUpAt, ReplyId = pc.Reply,
+                            Milliseconds = pc.Milliseconds, InputTokens = pc.InputTokens, OutputTokens = pc.OutputTokens,
+                            CacheReadTokens = pc.CacheReadTokens, CacheWriteTokens = pc.CacheWriteTokens,
+                        });
+                        break;
+                    }
+
                     default:
                         Send(new Reply { Id = req.Id, Type = "result", Ok = false, Error = "Unknown op: " + req.Op });
                         break;
@@ -210,6 +228,15 @@ namespace Coachbots.CoachHost
         {
             public float Angle { get; set; }
             public float Power { get; set; }
+            // Punch! (op "punch"): the boxer's new plan as wire names, and the reply it picked.
+            public string Guard { get; set; }
+            public string Aggression { get; set; }
+            public string PunchTarget { get; set; }
+            public string Range { get; set; }
+            public string Tempo { get; set; }
+            public string Focus { get; set; }
+            public int GetUpAt { get; set; } = -1;
+            public string ReplyId { get; set; }
             public string Id { get; set; }
             public string Type { get; set; }
             public bool Ok { get; set; }

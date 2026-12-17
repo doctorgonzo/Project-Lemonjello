@@ -21,6 +21,10 @@ taken from any existing boxing game's characters, art or roster.
 | Coaching | A player coaches **exactly one fighter**, always |
 | Cheek damage | Each cheek takes its own damage. A hurt cheek slows stamina recovery, and punches to an already-hurt cheek do extra damage |
 | Rib damage | Left and right ribs take their own damage, and it **heavily** slows stamina recovery. Body work hurts stamina; head work hurts health (mostly) |
+| Orders | **Voice only.** No typed orders (phases 4 and 5 merged). Number-key plans survive only as an editor-only developer shortcut (Alt + 1-9) |
+| Fighter's voice | Heavy **8-bit grunge**: overdriven, sample-and-held to a cheap DAC's rate, crushed to 4 bits, with buzz, hiss and the odd cartridge skip |
+| Rough language | Coaches swear. The corner AI ignores profanity and insults, never takes offense, and reads the order inside |
+| Corner AI's role | It **is** the boxer. It thinks from inside the fight and turns vague shouts ("do something!", "he's figured you out") into a concrete plan, using the fight state |
 
 ## What already exists and gets reused
 - **Hold-V voice orders:** Windows speech-to-text, with "LISTENING..." and "HEARD:" on screen (`ArenaViewer.Orders.cs`).
@@ -111,6 +115,8 @@ A ladder where each opponent needs *different advice*:
 7. **Opponents and career:** six original fighters with patterns and tells, the opposing corner's barks, the career ladder, 5-round title fights.
 8. **Online PvP and polish:** rooms, lobby and server for two coaches, spectators hearing both corners, crowd, bell, commentary, the coaching report.
    - **A crowd that reacts to the fight** (designer, 2026-12-17; slot in phase 8 or earlier): each spectator picks a side when the fight is set up, a random split between fans of fighter 1, fans of fighter 2, and neutrals. Fans react in (near) real time to how their fighter is doing: up on their feet for a big shot landed or a knockdown scored, groaning and sagging when their fighter gets hurt or dropped. Neutrals react only to big moments: haymakers, shots that cause an injury, knockdowns. The view already draws every spectator separately and has a crowd-noise level, so this is per-spectator allegiance plus a reaction per event type.
+   - **Crowd colours, energy and signs** (designer, 2026-12-17): each spectator is tinted the colour of the fighter it's rooting for right now (neutrals stay grey), and the colours can change as sentiment shifts: a fighter who's dominating wins neutrals over, and a beaten fighter's fans can go quiet or drift neutral. The more a spectator's fighter is winning (or losing), the more animated it gets (jumping, waving, slumping). Some spectators hold up signs reacting to what's happening: "HANDS UP", "LEFT HOOK", "BODY!", "TIMBER", and so on, driven by the same fight events.
+   - **3D meeple crowd** (designer, 2026-12-17): spectators become little low-poly 3D meeples drawn like the fighters (hidden lines removed), not flat dots, so the colours, energy and signs read on real figures.
 
 Phases 1-5 make a first playable version.
 
@@ -129,6 +135,13 @@ Code: `Scripts/Punch` (own asmdef, engine-free, deterministic). Checks: SimRunne
 Code: `Scripts/PunchWire` (engine-free: camera, skeleton with two-bone IK, 26 poses, rig animation from sim events, scene with hidden-line removal) and `Scripts/PunchViewer` (the Unity screen). Scene `Assets/Scenes/Punch.unity`, built by Coachbots > Build Punch Scene; PLAY PUNCH! (or P) on the title screen. Checks: SimRunner `punch-view` section (12 checks: bone lengths hold in every pose, punches read right, watching never changes the fight, faces sorted back to front, the opponent stays on screen and big, the ghost stays off the opponent's head).
 - Number keys 1-9 pick game plans for your fighter (stand-ins for spoken orders); the rival's corner picks a random plan each round. Space pauses, F speeds up, C switches camera (behind / side / overhead), T toggles a title fight, N starts a new one.
 - Rough edges left for later phases: the HUD is a bare readout (phase 3), the crowd is static apart from a bob with the noise level (reactive crowd in phase 8), and every fighter shares one body.
+
+### Phases 4+5 status (2026-12-17): done, pending the designer's look (voice only, so text orders were folded into voice)
+Code: `Scripts/Punch/PunchVoice.cs` (engine-free: the wire names, the keyword reading, the message to the AI, physical-limit replies), `PunchMatch.RefineOrders`, `Scripts/PunchViewer/PunchViewer.Voice.cs` (hold V, the reply bubble, the fighter's voice), `Coachbots.Dev/Coach/PunchCornerTranslator.cs` and `Prompts/punch-corner.md`, op `punch` in the coach helper and the game server (`/ai`, billed as "corner", its own hourly limit). Checks: SimRunner `punch-voice` (29 shouted phrases, swearing included, read right; heard orders reach the fighter; refine timing; wire round-trip), `local-ai` (the server's corner op), and the manual `SimRunner punch-corner` (the real AI against 15 vague, emotional, sweary and misheard shouts in real fight situations; 15/15, about 1.7 s each; re-run after any prompt edit, it costs pennies).
+- **How a shout lands:** hold V and shout (Windows dictation). On release the keyword reading goes in at once, so the fighter answers within the half-second. The AI's reading follows (about 1.5-2 s) and quietly corrects the plan within the same 3 s window without a new cooldown; if it's later than that, it goes in as soon as the corner can be heard again. Words the keywords miss ("lean on him, make it ugly") wait for the AI. Offline, keywords only, and "Say again?" for anything else.
+- **The AI is the fighter:** it gets the fight state (round, clock, both fighters' health and gas, its own injuries, the current plan) and writes a one-line "read" of what the coach means before the plan, so vague orders get boxing sense, not literal parsing.
+- **Replies:** 28 fixed lines, shown in a bubble over your fighter and spoken through `Speech`, then crushed to 8-bit. Physical limits override the line ("Gassed, coach!", "Can't see it!", "My ribs, coach!").
+- **The live server** needs a restart to serve op `punch`; until then the game uses the local coach helper.
 
 ### Phase 3 status (2026-12-17): done, pending the designer's look
 Code: `Scripts/Punch/PunchReport.cs` (engine-free: per-round and whole-fight lines read from the event log, orders-card chips, cooldown, result headline, injuries in words) and `Scripts/PunchViewer/PunchViewer.Hud.cs` (layout only). Checks: SimRunner `punch-hud` section (the screens' numbers match the sim's own counters over 30 fights; rounds add up to the fight; every order shows on the card; the cooldown ring matches what the fighter accepts; the headline names the winner and how).

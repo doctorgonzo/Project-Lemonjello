@@ -25,6 +25,7 @@ namespace Coachbots.Dev
             if (args.Length > 0 && args[0] == "audio") { AudioChecks.Probe = args.Contains("probe"); AudioChecks.Run(Check, args.Length > 1 ? args[1] : null); return Done(); }
             if (args.Length > 0 && args[0] == "measure") { CoverChecks.Measure(Check); return Done(); }
             if (args.Length > 0 && args[0] == "salvo-radio") return SalvoRadio.Run(args);
+            if (args.Length > 0 && args[0] == "punch-corner") return PunchCornerEval.Run(args);
             if (args.Length > 0 && args[0] == "salvo-play") { SalvoSeriesChecks.Play(args.Length > 1 && int.TryParse(args[1], out int ps) ? ps : 1, args.Length > 2 && int.TryParse(args[2], out int pb) ? pb : 3); return 0; }
             if (args.Length > 0 && args[0] == "robin-cpu")
             {

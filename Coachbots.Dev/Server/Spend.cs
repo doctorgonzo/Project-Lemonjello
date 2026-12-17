@@ -19,7 +19,7 @@ namespace Coachbots.Server
     /// </summary>
     public sealed class SpendTracker
     {
-        public const string Order = "order", Rewrite = "rewrite", Gunner = "gunner";
+        public const string Order = "order", Rewrite = "rewrite", Gunner = "gunner", Corner = "corner";
         /// <summary>What players are told when the cap is reached.</summary>
         public const string UsedUp = "the server's AI budget for today is used up, back tomorrow";
         /// <summary>Held against the cap while a call is running (its real cost is only known afterwards).</summary>

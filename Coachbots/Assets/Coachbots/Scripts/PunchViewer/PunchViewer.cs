@@ -130,7 +130,11 @@ namespace Coachbots.PunchViewer
         private static Rgba C(Color c) => new Rgba(c.r, c.g, c.b, c.a);
         private static Color U(Rgba c) => new Color(c.R, c.G, c.B, c.A);
 
-        private void Start() => NewFight();
+        private void Start()
+        {
+            SetUpVoice();
+            NewFight();
+        }
 
         private void NewFight()
         {
@@ -145,6 +149,7 @@ namespace Coachbots.PunchViewer
 
         private void Update()
         {
+            UpdateVoice();
             HandleKeys();
             float dt = _paused ? 0f : Time.deltaTime * _speed;
             Advance(dt);
@@ -215,6 +220,9 @@ namespace Coachbots.PunchViewer
         {
             Keyboard k = Keyboard.current;
             if (k == null) return;
+#if UNITY_EDITOR
+            // Developer shortcut only (the game is voice only): Alt + a number key gives that game plan.
+            if (k.altKey.isPressed && CanTalk)
             for (int i = 0; i < Plans.Length; i++)
             {
                 KeyControl key = k[(Key)((int)Key.Digit1 + i)];
@@ -222,6 +230,7 @@ namespace Coachbots.PunchViewer
                 if (_match.GiveOrders(0, Plans[i].orders, out string why)) { _plan = i; _heard = Plans[i].name; if (_match.Phase != PunchPhase.Fighting) _cardFlash = 1f; }
                 else Note("CAN'T YET: " + why.ToUpperInvariant());
             }
+#endif
             if (k.spaceKey.wasPressedThisFrame) _paused = !_paused;
             if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)
             {

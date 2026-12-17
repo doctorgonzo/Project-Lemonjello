@@ -84,6 +84,23 @@ namespace Coachbots.Punch
             return true;
         }
 
+        /// <summary>
+        /// The AI's better reading of the order just given (the keyword reading went in first, instantly): replaces it
+        /// without restarting the cooldown, so the slow translation never costs the coach another 3 s. Only within the
+        /// cooldown of that order, and only while fighting; between rounds GiveOrders takes anything at once anyway.
+        /// </summary>
+        public bool RefineOrders(int fighter, PunchOrders orders)
+        {
+            if (Phase != PunchPhase.Fighting) return GiveOrders(fighter, orders, out _);
+            PunchFighter f = _f[fighter];
+            int cooldown = (int)MathF.Round(_cfg.OrderCooldownSeconds * _cfg.TickRate);
+            if (Tick - f.LastOrderTick >= cooldown) return false;
+            f.PendingOrders = orders.Clone();
+            // Still on its way: arrives when the first reading would have. Already in effect: takes over next tick.
+            if (f.PendingAt < Tick) f.PendingAt = Tick;
+            return true;
+        }
+
         private void ApplyPendingOrders()
         {
             foreach (PunchFighter f in _f)

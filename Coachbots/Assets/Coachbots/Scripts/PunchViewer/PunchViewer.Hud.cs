@@ -25,6 +25,7 @@ namespace Coachbots.PunchViewer
             DrawTop();
             DrawOrdersCard();
             DrawCentreMessages();
+            DrawVoice();
             if (_match.IsOver) DrawResult();
             else if (_match.Phase == PunchPhase.BetweenRounds) DrawBreak();
             DrawHelp();
@@ -195,9 +196,8 @@ namespace Coachbots.PunchViewer
 
         private void DrawHelp()
         {
-            string keys = "";
-            for (int i = 0; i < Plans.Length; i++) keys += (i > 0 ? "   " : "") + (i + 1) + " " + Plans[i].name;
-            _canvas.Text(keys, new Vector2(0f, -478f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            _canvas.Text(_voiceUnavailable ? "VOICE IS OFF IN WINDOWS SETTINGS  ·  THE CORNER CAN'T BE HEARD" : "HOLD V AND SHOUT TO YOUR FIGHTER" + (_aiReady ? "" : "  ·  OFFLINE: SIMPLE ORDERS ONLY"),
+                new Vector2(0f, -478f), 10f, _voiceUnavailable ? NeonPalette.Red : NeonPalette.Text, TextAlign.Center, 0.2f);
             string phase = _match.Phase == PunchPhase.BetweenRounds && !_match.IsOver ? "  ·  ENTER NEXT ROUND" : "";
             _canvas.Text($"SPACE PAUSE  ·  F SPEED x{_speed:0}  ·  C CAMERA  ·  T TITLE FIGHT  ·  N NEW FIGHT  ·  ESC BACK{phase}", new Vector2(0f, -503f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
         }
@@ -245,7 +245,7 @@ namespace Coachbots.PunchViewer
             if (PunchReport.BiggestShot(_match.Events, round, out PunchEvent big))
                 _canvas.Text($"BIGGEST SHOT: {_match.Fighters[big.Fighter].Name}'S {PunchReport.PunchName(big.Punch)}", new Vector2(0f, -20f), 12f, NeonPalette.Amber, TextAlign.Center, 0.4f);
             _canvas.Text($"ROUND {round + 1} IN {Mathf.CeilToInt(_breakLeft)}", new Vector2(0f, -80f), 20f, NeonPalette.Bright, TextAlign.Center, 0.6f);
-            _canvas.Text("NUMBER KEYS: NEW ORDERS FOR NEXT ROUND (NO WAIT IN THE CORNER)  ·  ENTER TO START", new Vector2(0f, -118f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            _canvas.Text("HOLD V: NEW ORDERS FOR NEXT ROUND (NO WAIT IN THE CORNER)  ·  ENTER TO START", new Vector2(0f, -118f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
         }
 
         private void DrawResult()

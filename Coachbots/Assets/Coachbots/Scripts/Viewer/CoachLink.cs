@@ -36,6 +36,9 @@ namespace Coachbots.Viewer
         public string stance, flank, cover, targetPart, pickups, repairFirst, zone, energy;
         public float preferredRange, retreatBelow;
         public float angle, power;
+        // Punch! (op "punch"): the boxer's new plan as wire names (PunchVoice.FromWire checks them) and the reply it picked.
+        public string guard, aggression, punchTarget, range, tempo, focus, replyId;
+        public int getUpAt = -1;
         public long milliseconds;
     }
 

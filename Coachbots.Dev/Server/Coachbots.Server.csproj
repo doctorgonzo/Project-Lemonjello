@@ -21,6 +21,7 @@
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Net\**\*.cs" />
     <!-- SALVO rooms: the engine-free SALVO game and its sample computer gunners. -->
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Salvo\**\*.cs" />
+    <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Punch\**\*.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Coachbots.Api\Coachbots.Api.csproj" />

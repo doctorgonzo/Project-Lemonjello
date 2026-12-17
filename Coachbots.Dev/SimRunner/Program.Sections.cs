@@ -88,6 +88,9 @@ namespace Coachbots.Dev
             new Section { Name = "punch-hud", Mode = "punch", What = "Punch!: HUD and screens (fight numbers from the event log, orders card, result headline)",
                 Run = () => PunchHudChecks.Run(Check),
                 Watches = new[] { S + "Punch/", S + "PunchViewer/", R + "PunchHudChecks.cs" } },
+            new Section { Name = "punch-voice", Mode = "punch", What = "Punch!: voice orders (keyword fallback, the AI's wire format)",
+                Run = () => PunchVoiceChecks.Run(Check),
+                Watches = new[] { S + "Punch/", R + "PunchVoiceChecks.cs" } },
 
             // --- Tutorial (scripted against the arena sim, so sim and sample-bot changes can break it) ---
             new Section { Name = "tutorial", Mode = "tutorial", What = "every tutorial lesson plays through",

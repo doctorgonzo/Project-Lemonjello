@@ -5,6 +5,7 @@
         "Coachbots.Punch",
         "Coachbots.PunchWire",
         "Coachbots.Viewer",
+        "Coachbots.Audio",
         "Unity.RenderPipelines.Universal.Runtime",
         "Unity.RenderPipelines.Core.Runtime",
         "Unity.InputSystem"
