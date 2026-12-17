@@ -26,7 +26,7 @@ MonoBehaviour:
       MinY: 150
       MaxX: 900
       MaxY: 340
-    CoverChunkSize: 60
+    CoverChunkSize: 20
     CoverChunkHealth: 90
     SpawnInsetX: 200
     CustomSpawns: 0
