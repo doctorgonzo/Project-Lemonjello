@@ -140,6 +140,7 @@ namespace Coachbots.Viewer
             int robot = BarRobot;
             if (robot < 0 || _match == null || _match.IsOver) return;
             OrderButton b = _barButtons[index].Order;
+            if (_tutOn) { TutorPress(b, () => _barPressedAt[index] = Time.unscaledTime); return; }
             float wait = BarCooldownLeft(robot);
             if (wait > 0f) { Flash($"NEXT ORDER IN {wait:0.0} S"); return; }
             if (Online)
@@ -164,6 +165,7 @@ namespace Coachbots.Viewer
         {
             int robot = BarRobot;
             if (robot < 0 || _match == null || _match.IsOver) return;
+            if (_tutOn) { TutorAbility(); return; }
             AbilityType a = BarAbility(robot);
             if (a == AbilityType.None) { Flash("NO ABILITY THIS MATCH"); return; }
             if (BarAbilityUsed(robot)) { Flash($"{AbilityName(a)} ALREADY USED"); return; }
@@ -263,6 +265,7 @@ namespace Coachbots.Viewer
                     groupStart = x;
                 }
                 Rect rc = new Rect(x, BarButtonBottom, bw, BarButtonTop - BarButtonBottom);
+                NoteTutorRect(b.Order, rc);
                 bool active = OrderButtons.IsActive(orders, b.Order);
                 DrawBarButton(rc, b.Label, b.Key, team, active, ordersOn, Time.unscaledTime - _barPressedAt[i]);
                 if (live)
@@ -277,6 +280,7 @@ namespace Coachbots.Viewer
 
             // Ability: one use, no cooldown.
             Rect ar = new Rect(x, BarButtonBottom, w - pad - x, BarButtonTop - BarButtonBottom);
+            _tutAbilityRect = ar;
             DrawGroupLabel(4, ar.xMin, ar.xMax);
             DrawAbilityButton(ar, robot, live);
             if (live) _barHits.Add((ar, PressAbility));

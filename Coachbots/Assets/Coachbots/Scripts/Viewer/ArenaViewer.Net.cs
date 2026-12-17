@@ -38,7 +38,7 @@ namespace Coachbots.Viewer
         private int _titleFocus;
         /// <summary>A build has a QUIT entry on the title menu (it runs full screen); the editor has its own stop button.</summary>
         private static bool TitleHasQuit => !Application.isEditor;
-        private static int TitleEntries => TitleHasQuit ? 5 : 4;
+        private static int TitleEntries => TitleHasQuit ? 6 : 5;
         private string _titleLiveRoom;      // room being watched behind the title, if any
         private string _titleLiveLabel = "";
         private float _titleNextList, _titleRetryAt, _titleWatchSince, _titleOverSince = -1f;
@@ -123,20 +123,22 @@ namespace Coachbots.Viewer
             }
 
             Keyboard k = Keyboard.current;
+            if (UpdateTutorialOffer(k)) return;
             if (k != null)
             {
                 if (k.downArrowKey.wasPressedThisFrame || k.tabKey.wasPressedThisFrame) _titleFocus = (_titleFocus + 1) % TitleEntries;
                 if (k.upArrowKey.wasPressedThisFrame) _titleFocus = (_titleFocus + TitleEntries - 1) % TitleEntries;
                 if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)
                 {
-                    if (_titleFocus == 0) PlayLocal(); else if (_titleFocus == 1) PlayOnline(); else if (_titleFocus == 2) PlaySalvo(); else if (_titleFocus == 3) OpenOptions(); else QuitGame();
+                    if (_titleFocus == 0) PlayLocal(); else if (_titleFocus == 1) PlayOnline(); else if (_titleFocus == 2) PlaySalvo(); else if (_titleFocus == 3) StartTutorial(); else if (_titleFocus == 4) OpenOptions(); else QuitGame();
                     return;
                 }
                 // Esc on the title only moves to QUIT: leaving takes Enter (or a click) as well.
-                if (TitleHasQuit && k.escapeKey.wasPressedThisFrame) _titleFocus = 4;
+                if (TitleHasQuit && k.escapeKey.wasPressedThisFrame) _titleFocus = 5;
                 if (k.lKey.wasPressedThisFrame) { PlayLocal(); return; }
                 if (k.oKey.wasPressedThisFrame) { PlayOnline(); return; }
                 if (k.sKey.wasPressedThisFrame) { PlaySalvo(); return; }
+                if (k.hKey.wasPressedThisFrame) { StartTutorial(); return; }
             }
             ClickNetHits();
         }
@@ -204,22 +206,24 @@ namespace Coachbots.Viewer
             }
             _netHits.Clear();
             Vector2 c = new Vector2(w * 0.5f, h * 0.5f);
-            float bottom = TitleHasQuit ? -390f : -310f;
+            float bottom = TitleHasQuit ? -420f : -350f;
             _canvas.FillRect(c + new Vector2(-300f, bottom), c + new Vector2(300f, 190f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.75f));
             _canvas.Rect(c + new Vector2(-300f, bottom), c + new Vector2(300f, 190f), 2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.9f), 1f);
             _canvas.Text("COACHBOTS", c + new Vector2(0f, 110f), 52f, NeonPalette.Bright, TextAlign.Center, 1.6f, 0.15f);
             _canvas.Text("COACH THE AI THAT CODES YOUR ROBOT", c + new Vector2(0f, 76f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
             NetButton(new Rect(c.x - 160f, c.y - 10f, 320f, 58f), "PLAY LOCAL", NeonPalette.Teams[0], true, PlayLocal, _titleFocus == 0);
-            NetButton(new Rect(c.x - 160f, c.y - 90f, 320f, 58f), "PLAY ONLINE", NeonPalette.Teams[1], true, PlayOnline, _titleFocus == 1);
-            NetButton(new Rect(c.x - 160f, c.y - 170f, 320f, 58f), "PLAY SALVO", NeonPalette.Amber, true, PlaySalvo, _titleFocus == 2);
-            NetButton(new Rect(c.x - 160f, c.y - 250f, 320f, 58f), "OPTIONS", NeonPalette.Energy, true, OpenOptions, _titleFocus == 3);
-            if (TitleHasQuit) NetButton(new Rect(c.x - 160f, c.y - 330f, 320f, 58f), "QUIT", NeonPalette.TextDim, true, QuitGame, _titleFocus == 4);
-            _canvas.Text("UP/DOWN CHOOSE  ·  ENTER  ·  L LOCAL  ·  O ONLINE  ·  S SALVO" + (TitleHasQuit ? "  ·  ESC + ENTER QUIT" : ""), c + new Vector2(0f, bottom + 20f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            NetButton(new Rect(c.x - 160f, c.y - 80f, 320f, 58f), "PLAY ONLINE", NeonPalette.Teams[1], true, PlayOnline, _titleFocus == 1);
+            NetButton(new Rect(c.x - 160f, c.y - 150f, 320f, 58f), "PLAY SALVO", NeonPalette.Amber, true, PlaySalvo, _titleFocus == 2);
+            NetButton(new Rect(c.x - 160f, c.y - 220f, 320f, 58f), "HOW TO PLAY", NeonPalette.Text, true, StartTutorial, _titleFocus == 3);
+            NetButton(new Rect(c.x - 160f, c.y - 290f, 320f, 58f), "OPTIONS", NeonPalette.Energy, true, OpenOptions, _titleFocus == 4);
+            if (TitleHasQuit) NetButton(new Rect(c.x - 160f, c.y - 360f, 320f, 58f), "QUIT", NeonPalette.TextDim, true, QuitGame, _titleFocus == 5);
+            _canvas.Text("UP/DOWN CHOOSE  ·  ENTER  ·  L LOCAL  ·  O ONLINE  ·  S SALVO  ·  H HOW TO PLAY" + (TitleHasQuit ? "  ·  ESC + ENTER QUIT" : ""), c + new Vector2(0f, bottom + 20f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
 
             string live = _titleLiveLabel.Length > 0 ? "LIVE  ·  " + _titleLiveLabel : "DEMO  ·  SAMPLE BOTS";
             _canvas.Text(live, new Vector2(w - 16f, 18f), 9f, _titleLiveLabel.Length > 0 ? NeonPalette.Energy : NeonPalette.TextDim, TextAlign.Right, 0.3f);
             DrawUpdateOffer(c);
             DrawNetNote(w);
+            if (_tutOfferOpen) DrawTutorialOffer(c);
         }
 
         // ============================================================ connection

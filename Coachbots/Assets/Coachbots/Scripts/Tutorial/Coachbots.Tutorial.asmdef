@@ -1,0 +1,14 @@
+{
+    "name": "Coachbots.Tutorial",
+    "rootNamespace": "Coachbots.Tutorial",
+    "references": ["Coachbots.Api", "Coachbots.Sim", "Coachbots.Bots.Samples", "Coachbots.Settings"],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": true
+}

@@ -108,6 +108,8 @@ namespace Coachbots.Server
             app.MapGet("/", (HttpContext ctx) => ctx.Response.WriteAsync($"Coachbots server · protocol {Net.Codec.ProtocolVersion} · {lobby.RoomCount} rooms"));
             auth.Map(app);
             GameUpdates.Map(app, Path.GetFullPath(builder.Configuration["updates"] ?? Path.Combine(data, "updates")), logs.CreateLogger("Updates"));
+            // The AI for local play: a build with no coach helper asks here, signed in, under the same limits as online.
+            new LocalAi(auth, lobby, fakeOrders ? new FakeGunnerText() : new ClaudeGunnerText(), logs.CreateLogger("LocalAi")).Map(app);
 
             // For whoever runs the server, on this machine only: a request that came through the tunnel (or any proxy) gets
             // the same 404 as a page that doesn't exist. No names, tokens or keys in it. ?gc=1 runs the garbage collector

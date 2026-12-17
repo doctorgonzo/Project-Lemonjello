@@ -23,6 +23,11 @@ namespace Coachbots.Dev
             if (args.Length > 0 && args[0] == "net") { NetChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "salvo-net") { NetChecks.RunSalvo(Check); NetChecks.RunSettings(Check); return Done(); }
             if (args.Length > 0 && args[0] == "updates") { NetChecks.RunUpdates(Check); return Done(); }
+            if (args.Length > 0 && args[0] == "tutorial") { TutorialChecks.Run(Check); return Done(); }
+            if (args.Length > 0 && args[0] == "tutorial-scout") { TutorialChecks.Scout(args); return 0; }
+            if (args.Length > 0 && args[0] == "tutorial-trace") { TutorialChecks.Trace(args); return 0; }
+            if (args.Length > 1 && args[0] == "tutorial-seeds") { TutorialChecks.SeedScout(args); return 0; }
+            if (args.Length > 0 && args[0] == "local-ai") { NetChecks.RunLocalAi(Check); return Done(); }
             if (args.Length > 0 && args[0] == "settings") { SettingsChecks.Run(Check); NetChecks.RunSettings(Check); return Done(); }
             if (args.Length > 0 && args[0] == "zone-log") { ZoneLogChecks.Run(Check); return Done(); }
             if (args.Length > 3 && args[0] == "say") { AudioChecks.SayToWav(args[1], args[2], args[3]); return 0; }
@@ -67,7 +72,9 @@ namespace Coachbots.Dev
             NetChecks.Run(Check);
             NetChecks.RunSettings(Check);
             NetChecks.RunUpdates(Check);
+            NetChecks.RunLocalAi(Check);
             ZoneLogChecks.Run(Check);
+            TutorialChecks.Run(Check);
             AudioChecks.Run(Check, null);
             if (args.Length > 0 && args[0] == "sandbox") return Done();
 

@@ -5,6 +5,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
+using Coachbots.Net;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
 
@@ -41,6 +43,8 @@ namespace Coachbots.Viewer
     /// Talks to the coach helper process (Coachbots.Dev/CoachHost), which calls Claude and compiles
     /// bots in the sandbox. One JSON object per line each way. The API key is passed through from
     /// the environment to the helper and never read or stored by the game itself.
+    /// On a machine with no helper (a friend's build) the same requests go to the game server instead, with the player's
+    /// sign-in (designer 2026-12-17: "playing in offline mode still uses the real ai"): see <see cref="Server"/>.
     /// </summary>
     public sealed class CoachLink : IDisposable
     {
@@ -51,6 +55,30 @@ namespace Coachbots.Viewer
         private readonly Dictionary<string, Action<CoachHostReply>> _onProgress = new Dictionary<string, Action<CoachHostReply>>();
         private readonly Dictionary<string, Action<CoachHostReply>> _onResult = new Dictionary<string, Action<CoachHostReply>>();
         private int _nextId;
+
+        // No helper on this machine: the game server answers instead (LocalAiClient). Replies wait here for Poll().
+        private LocalAiClient _remote;
+        private string _remoteBase, _remoteToken;
+        private CancellationTokenSource _remoteStop;
+        private readonly ConcurrentQueue<(string id, string json, bool final)> _remoteIn = new ConcurrentQueue<(string, string, bool)>();
+
+        /// <summary>
+        /// Where to ask when this machine has no helper: the game server's address and the signed-in session (token null
+        /// when not signed in). Set by whoever owns the link; called on the main thread only. Null: no server to ask.
+        /// </summary>
+        public Func<(string serverBase, string token)> Server;
+
+        /// <summary>
+        /// Ask the server even when this machine has a helper: how the developer tries, in the editor, what a friend's
+        /// build does.
+        /// </summary>
+        public bool ServerOnly;
+
+        /// <summary>True when requests go to the game server instead of a helper on this machine.</summary>
+        public bool UsingServer { get; private set; }
+
+        /// <summary>What a build says where the AI would be when nobody is signed in (my call on the wording).</summary>
+        public const string SignInMessage = "THE AI NEEDS A SIGN-IN  \u00b7  SIGN IN UNDER PLAY ONLINE, THEN COME BACK";
 
         /// <summary>
         /// What a build without the developer's tools says where offline coaching would be (designer 2026-12-16): the helper,
@@ -63,11 +91,17 @@ namespace Coachbots.Viewer
         public bool Running => _process != null && !_process.HasExited;
         public string HostPath { get; private set; }
 
-        /// <summary>Starts the helper if it isn't running. Returns false (with Problem set) if it can't.</summary>
+        /// <summary>
+        /// Starts the helper if it isn't running; with no helper on this machine, checks the server can be asked instead.
+        /// Returns false (with Problem set) if neither works.
+        /// </summary>
         public bool EnsureRunning()
         {
+            if (Server != null && ServerOnly) return EnsureServer();
             if (Running) return true;
             HostPath = FindHost();
+            if (HostPath == null && Server != null) return EnsureServer();
+            UsingServer = false;
             if (HostPath == null)
             {
                 Problem = Application.isEditor ? "The coach helper isn't built. In a terminal run:  dotnet build -c Release Coachbots.Dev/CoachHost" : NoHelperMessage;
@@ -105,6 +139,28 @@ namespace Coachbots.Viewer
                 _process = null;
                 return false;
             }
+        }
+
+        private bool EnsureServer()
+        {
+            (string serverBase, string token) = Server();
+            if (string.IsNullOrEmpty(serverBase) || string.IsNullOrEmpty(token))
+            {
+                UsingServer = false;
+                Problem = SignInMessage;
+                return false;
+            }
+            if (_remote == null || serverBase != _remoteBase)
+            {
+                _remote?.Dispose();
+                _remote = new LocalAiClient(serverBase);
+                _remoteBase = serverBase;
+            }
+            _remoteStop ??= new CancellationTokenSource();
+            _remoteToken = token;
+            UsingServer = true;
+            Problem = null;
+            return true;
         }
 
         private static void PassThroughFromUserEnvironment(ProcessStartInfo psi, string name)
@@ -148,6 +204,19 @@ namespace Coachbots.Viewer
             }
             if (onResult != null) _onResult[req.id] = onResult;
             if (onProgress != null) _onProgress[req.id] = onProgress;
+            if (UsingServer)
+            {
+                // The server answers on a background thread; Poll() hands the replies over on the main thread.
+                string id = req.id, json = JsonUtility.ToJson(req), token = _remoteToken;
+                LocalAiClient client = _remote;
+                CancellationToken stop = _remoteStop.Token;
+                Task.Run(async () =>
+                {
+                    string result = await client.Send(token, json, p => _remoteIn.Enqueue((id, p, false)), stop).ConfigureAwait(false);
+                    _remoteIn.Enqueue((id, result, true));
+                });
+                return req.id;
+            }
             try
             {
                 _process.StandardInput.WriteLine(JsonUtility.ToJson(req));
@@ -170,6 +239,22 @@ namespace Coachbots.Viewer
         public void Poll()
         {
             while (_stderr.TryDequeue(out string err)) Debug.LogWarning("[CoachHost] " + err);
+            while (_remoteIn.TryDequeue(out (string id, string json, bool final) m))
+            {
+                CoachHostReply r;
+                try { r = JsonUtility.FromJson<CoachHostReply>(m.json); }
+                catch (Exception) { r = null; }
+                if (r == null)
+                {
+                    if (!m.final) continue;
+                    r = new CoachHostReply { ok = false, error = "The server's answer couldn't be read." };
+                }
+                r.id = m.id;
+                r.type = m.final ? "result" : "progress";
+                if (!m.final) { if (_onProgress.TryGetValue(r.id, out var p)) p(r); continue; }
+                _onProgress.Remove(r.id);
+                if (_onResult.TryGetValue(r.id, out var done)) { _onResult.Remove(r.id); done(r); }
+            }
             while (_incoming.TryDequeue(out string line))
             {
                 CoachHostReply r;
@@ -192,6 +277,9 @@ namespace Coachbots.Viewer
 
         public void Dispose()
         {
+            if (_remoteStop != null) { _remoteStop.Cancel(); _remoteStop.Dispose(); _remoteStop = null; }
+            if (_remote != null) { _remote.Dispose(); _remote = null; }
+            UsingServer = false;
             if (_process == null) return;
             try
             {

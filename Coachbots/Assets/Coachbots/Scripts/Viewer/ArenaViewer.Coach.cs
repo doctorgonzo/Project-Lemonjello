@@ -47,7 +47,16 @@ namespace Coachbots.Viewer
         private readonly List<(Rect rect, Action action)> _coachHits = new List<(Rect, Action)>();
 
         private BotLibrary Library => _library ??= new BotLibrary();
-        private CoachLink Link => _link ??= new CoachLink();
+        [Tooltip("Local play asks the game server for its AI even on this machine, the way a friend's build does (it has no coach helper). Needs a sign-in under PLAY ONLINE. For trying that path in the editor.")]
+        [SerializeField] private bool localAiThroughServer;
+
+        private CoachLink Link => _link ??= new CoachLink { Server = AiServer, ServerOnly = localAiThroughServer };
+
+        /// <summary>
+        /// Where local play's AI asks on a machine with no coach helper (a friend's build): the server the game points at,
+        /// with this server's saved sign-in (designer 2026-12-17: local play uses the real AI too).
+        /// </summary>
+        private (string serverBase, string token) AiServer() => (ServerBase, _sessionToken ?? LoadSession().token);
 
         private void OnEnable()
         {
@@ -319,7 +328,10 @@ namespace Coachbots.Viewer
                     {
                         Rect send = new Rect(r.xMin + 20f, y - 26f, 260f, 38f);
                         Button(send, "SEND TO AI  ·  ENTER", team, () => { if (_slots[side].State == CoachState.Editing) SendNote(side); });
-                        _canvas.Text($"MODEL {coachModel.ToUpperInvariant()}  ·  EFFORT {coachEffort.ToUpperInvariant()}", new Vector2(r.xMin + 300f, y - 12f), 8f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
+                        // Through the server the model is the server's (as online), whatever this machine would have picked.
+                        bool viaServer = _link != null && _link.UsingServer;
+                        string model = viaServer ? Coachbots.Net.OnlineCoaching.Model : coachModel, effort = viaServer ? Coachbots.Net.OnlineCoaching.Effort : coachEffort;
+                        _canvas.Text($"MODEL {model.ToUpperInvariant()}  ·  EFFORT {effort.ToUpperInvariant()}", new Vector2(r.xMin + 300f, y - 12f), 8f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
                     }
                     if (bot.Changes != null) DrawChanges("WHAT THE AI CHANGED LAST TIME", bot.Changes, r, y - 60f, NeonPalette.TextDim, Library.ParentOf(bot) != null);
                     break;

@@ -90,6 +90,7 @@ namespace Coachbots.Viewer
             int robot = BarRobot;
             if (robot < 0 || _match == null || _match.IsOver) return;
             DecisionButton d = _decisionButtons[index];
+            if (_tutOn) { TutorPress(d.Order, () => _decisionPressedAt[index] = Time.unscaledTime); return; }
             float wait = DecisionCooldownLeft(robot, d.Kind);
             if (wait > 0f) { Flash($"{CooldownName(d.Kind)} IN {wait:0.0} S"); return; }
             if (d.Kind == DecisionKind.Mine && MinesLeftOf(robot) <= 0) { Flash("NO MINES LEFT THIS ROUND"); return; }
@@ -201,6 +202,7 @@ namespace Coachbots.Viewer
                 {
                     DecisionButton b = _decisionButtons[i];
                     Rect rc = new Rect(x, bottom, bw, top - bottom);
+                    NoteTutorRect(b.Order, rc);
                     DrawBarButton(rc, b.Label, b.Key, team, IsDecisionActive(robot, b.Order), on, Time.unscaledTime - _decisionPressedAt[i]);
                     if (live)
                     {
@@ -221,6 +223,7 @@ namespace Coachbots.Viewer
 
             // Mine: no cooldown, 3 per round.
             Rect mr = new Rect(x, bottom, bw * 1.5f, top - bottom);
+            NoteTutorRect(OrderButton.DropMine, mr);
             DrawGroupHeader(DecisionGroups[3], mr.xMin, mr.xMax, top + 9f, null);
             DrawMineButton(mr, robot, team, live);
             if (live) _barHits.Add((mr, () => PressDecision(10)));
@@ -228,6 +231,7 @@ namespace Coachbots.Viewer
 
             // Drone: once per round, costs energy.
             Rect dr = new Rect(x, bottom, w - pad - x, top - bottom);
+            NoteTutorRect(OrderButton.CallDrone, dr);
             DrawGroupHeader(DecisionGroups[4], dr.xMin, dr.xMax, top + 9f, null);
             DrawDroneButton(dr, robot, r, team, live);
             if (live) _barHits.Add((dr, () => PressDecision(11)));

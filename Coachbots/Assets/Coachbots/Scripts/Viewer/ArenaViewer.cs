@@ -146,6 +146,7 @@ namespace Coachbots.Viewer
         {
             _cfg = new ArenaConfig();
             InitMusic();
+            InitTutorial();
             EnterTitle();
         }
 
@@ -204,6 +205,7 @@ namespace Coachbots.Viewer
             _link?.Poll();
             UpdateMusic();
             UpdateUiSounds();
+            if (_tutOn) { UpdateTutorial(); return; }
             if (_coachOpen) { if (_diffOpen) UpdateDiff(); else UpdateCoach(); return; }
             if (_screen != NetScreen.None) { UpdateNetScreen(); return; }
             if (_inSetup) { UpdateSetup(); return; }
@@ -616,6 +618,14 @@ namespace Coachbots.Viewer
 
         private void LateUpdate()
         {
+            if (_tutOn)
+            {
+                _canvas.Begin();
+                if (TutorialFullScreen) DrawTutorialScreen();
+                else { DrawMatchScene(); DrawHud(); DrawOrders(); DrawBar(); DrawTutorialOverlay(); }
+                _canvas.End();
+                return;
+            }
             if (_inSetup || _coachOpen)
             {
                 _canvas.Begin();
@@ -1056,7 +1066,7 @@ namespace Coachbots.Viewer
             _canvas.Line(new Vector2(0f, top), new Vector2(w, top), 1f, NeonPalette.GridMajor, 0f);
             string status = _paused ? "PAUSED" : $"X{playbackSpeed:0.###}";
             int arenaShown = Online ? _mirror.Start.Settings.Arena : _arenaPicked;
-            string arenaTag = Online ? "" : _arenaSel == 0 ? " (RANDOM)" : "";
+            string arenaTag = Online || _tutOn ? "" : _arenaSel == 0 ? " (RANDOM)" : "";
             int seedShown = Online ? _mirror.Start.Settings.Seed : seed;
             if (Online) status = _slowMo.On ? "SLOW-MO" : "LIVE";
             _canvas.Text($"{_arenas[arenaShown].Name.ToUpperInvariant()}{arenaTag}  ·  {FormatTime(_match.Time)}{(InSeries ? "" : $"  ·  TICK {_match.Tick}")}  ·  SEED {seedShown}{SeriesTag}{(_cfg.RadarSeesThroughCover ? "" : "  ·  RADAR BLOCKED BY COVER")}  ·  {status}", new Vector2(w * 0.5f, top + 14f), 12f, NeonPalette.Text, TextAlign.Center, 0.4f);
@@ -1119,9 +1129,9 @@ namespace Coachbots.Viewer
             DrawOnlineStatus(w);
             DrawOnlineOrdersHud(w);
             if (Online) _canvas.Text(_match.IsOver ? "ENTER BACK TO THE ROOM  ·  ESC LEAVE THE ROOM" : _myRobot >= 0 ? "T ORDERS  ·  HOLD V TALK  ·  ESC LEAVE THE ROOM (YOUR ROBOT FIGHTS ON)" : "WATCHING  ·  ESC LEAVE THE ROOM", new Vector2(w - 12f, 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
-            else _canvas.Text((_ghosts[0] != null || _ghosts[1] != null ? "G GHOST  ·  " : "") + "T ORDERS  ·  HOLD V TALK  ·  C COACH  ·  SPACE PAUSE  ·  ←/→ SPEED  ·  . STEP  ·  R RESTART  ·  N NEXT SEED  ·  ESC SETUP", new Vector2(w - 12f, 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            else if (!_tutOn) _canvas.Text((_ghosts[0] != null || _ghosts[1] != null ? "G GHOST  ·  " : "") + "T ORDERS  ·  HOLD V TALK  ·  C COACH  ·  SPACE PAUSE  ·  ←/→ SPEED  ·  . STEP  ·  R RESTART  ·  N NEXT SEED  ·  ESC SETUP", new Vector2(w - 12f, 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
 
-            if (_match.IsOver)
+            if (_match.IsOver && !_tutOn)
             {
                 MatchResult res = _match.Result;
                 string headline = res.Winner < 0 ? "DRAW" : $"{WinnerName(res.Winner)} {(_match.Teams ? "WIN" : "WINS")}";

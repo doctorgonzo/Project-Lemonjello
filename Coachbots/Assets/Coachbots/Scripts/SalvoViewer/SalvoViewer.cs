@@ -263,13 +263,14 @@ namespace Coachbots.SalvoViewer
             EndGame();
             ISalvoTranslator gunner;
             string note = "";
-            _link ??= new CoachLink();
+            // No AI helper on this machine (a friend's build): the game server's gunner answers, with the arena's sign-in.
+            _link ??= new CoachLink { Server = () => (SalvoLaunch.ServerBase, SalvoLaunch.Token) };
             if (_link.EnsureRunning()) gunner = new SalvoCoachGunner(_link);
             else
             {
-                // No AI helper (a build without the developer's tools): a keyword stand-in takes the orders.
+                // Not signed in either: a keyword stand-in takes the orders.
                 gunner = new FakeSalvoTranslator();
-                note = "NO AI GUNNER ON THIS MACHINE  ·  A KEYWORD STAND-IN TAKES YOUR ORDERS  ·  PLAY ONLINE FOR THE REAL ONE";
+                note = "NOT SIGNED IN  ·  A KEYWORD STAND-IN TAKES YOUR ORDERS  ·  SIGN IN UNDER PLAY ONLINE FOR THE AI GUNNER";
             }
             string name = string.IsNullOrEmpty(SalvoLaunch.PlayerName) ? "YOU" : SalvoLaunch.PlayerName.ToUpperInvariant();
             _game = new SalvoLocalGame(name, SalvoGunners.All[_setupGunner], _setupCannons, _setupBestOf, _setupTeams && _setupCannons % 2 == 0 && _setupCannons >= 4,
