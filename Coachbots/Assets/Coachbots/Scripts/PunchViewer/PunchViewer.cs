@@ -40,6 +40,8 @@ namespace Coachbots.PunchViewer
         private readonly DrawList _list = new DrawList();
         private readonly System.Random _rng = new System.Random();
         private int _seed = 1, _plan, _eventsSeen;
+        /// <summary>Our fighter: 0 in single-player; online, our corner (red when watching).</summary>
+        private int _me;
         private bool _title, _paused, _endHandled;
         private CornerLine _firstBark;
         private float _accumulator, _speed = 1f, _breakLeft, _excitement, _introLeft, _cardFlash, _roundBanner;
@@ -142,6 +144,7 @@ namespace Coachbots.PunchViewer
         private void NewFight()
         {
             _seed = _rng.Next(1, int.MaxValue);
+            _me = 0; _scene.Player = 0;
             _match = new PunchMatch(new PunchConfig(), _seed, new PunchOrders(), new PunchOrders(), _title, "YOU", _opponent.Name, null, _opponent);
             _cpu = new PunchCpuCorner(1, _opponent, _seed);
             _match.GiveOrders(1, _cpu.PlanFor(_match, 1, out _firstBark), out _);
@@ -158,11 +161,14 @@ namespace Coachbots.PunchViewer
 
         private void Update()
         {
-            bool menu = _screen == Screen.Menu;
-            if (menu) { if (Keyboard.current != null) MenuKeys(Keyboard.current); }
+            UpdateOnline();
+            bool menu = _screen != Screen.Fight;
+            if (_screen == Screen.Menu) { if (Keyboard.current != null) MenuKeys(Keyboard.current); }
+            else if (_screen == Screen.Lobby) { if (Keyboard.current != null) LobbyKeys(Keyboard.current); }
             else { UpdateVoice(); HandleKeys(); }
             float dt = _paused || menu ? 0f : Time.deltaTime * _speed;
-            Advance(dt);
+            if (Online) AdvanceOnline(Time.deltaTime);
+            else if (_screen != Screen.Lobby || _online?.Mirror?.Match != _match) Advance(dt);
             UpdateCorner();
             if (_match.IsOver && !_endHandled) { _endHandled = true; FightEnded(); }
             foreach (WireRig r in _rigs) r.Update(_match, dt, Mathf.Clamp01(_accumulator * _match.Config.TickRate));
@@ -178,7 +184,7 @@ namespace Coachbots.PunchViewer
             _scene.Build(_match, _rigs, dt, _list);
             DrawList();
             DrawSigns();
-            if (_screen == Screen.Menu) DrawMenu(); else DrawHud();
+            if (_screen == Screen.Menu) DrawMenu(); else if (_screen == Screen.Lobby) DrawLobby(); else DrawHud();
             _canvas.End();
         }
 
@@ -234,7 +240,7 @@ namespace Coachbots.PunchViewer
             for (; _eventsSeen < _match.Events.Count; _eventsSeen++)
             {
                 PunchEvent e = _match.Events[_eventsSeen];
-                if (e.Type == PunchEventType.OrdersApplied && e.Fighter == 0) _cardFlash = 1f;
+                if (e.Type == PunchEventType.OrdersApplied && e.Fighter == _me) _cardFlash = 1f;
                 SoundFor(e);
                 if (e.Type == PunchEventType.Landed) _excitement += 0.05f + e.Value * 0.04f;
                 else if (e.Type == PunchEventType.Knockdown) _excitement = 1.2f;
@@ -250,15 +256,28 @@ namespace Coachbots.PunchViewer
             if (k == null) return;
 #if UNITY_EDITOR
             // Developer shortcut only (the game is voice only): Alt + a number key gives that game plan.
-            if (k.altKey.isPressed && CanTalk)
+            if (k.altKey.isPressed && CanTalk && !Online)
             for (int i = 0; i < Plans.Length; i++)
             {
                 KeyControl key = k[(Key)((int)Key.Digit1 + i)];
                 if (!key.wasPressedThisFrame) continue;
-                if (_match.GiveOrders(0, Plans[i].orders, out string why)) { _plan = i; _heard = Plans[i].name; if (_match.Phase != PunchPhase.Fighting) _cardFlash = 1f; }
+                if (_match.GiveOrders(_me, Plans[i].orders, out string why)) { _plan = i; _heard = Plans[i].name; if (_match.Phase != PunchPhase.Fighting) _cardFlash = 1f; }
                 else Note("CAN'T YET: " + why.ToUpperInvariant());
             }
 #endif
+            if (Online)
+            {
+                // The server keeps the time: no pause, no speed, no rematch. Enter is READY (the bell rings once both corners are).
+                if ((k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame) && InBreak && !_watching)
+                {
+                    _online.SetReady(true);
+                    Note("READY: THE BELL RINGS WHEN BOTH CORNERS ARE");
+                }
+                if (k.cKey.wasPressedThisFrame) { _scene.Mode = (CameraMode)(((int)_scene.Mode + 1) % 3); Note("CAMERA: " + _scene.Mode.ToString().ToUpperInvariant()); }
+                if (k.rKey.wasPressedThisFrame && _match.IsOver) _showReport = !_showReport;
+                if (k.escapeKey.wasPressedThisFrame) { if (_inCorner) EndCorner(); _sayQueue.Clear(); _screen = Screen.Lobby; }
+                return;
+            }
             if (k.spaceKey.wasPressedThisFrame) _paused = !_paused;
             if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)
             {

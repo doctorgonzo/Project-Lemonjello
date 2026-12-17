@@ -76,7 +76,7 @@ namespace Coachbots.PunchViewer
                 _rigs[i].SeatFacing = facing;
             }
             _scene.Corner = true;
-            _report = PreFight ? new List<CornerLine> { PreFightLine() } : PunchCorner.Report(_match, 0, _match.Round);
+            _report = PreFight ? new List<CornerLine> { PreFightLine() } : PunchCorner.Report(_match, _me, _match.Round);
             foreach (CornerLine l in _report) _sayQueue.Enqueue((l.Text, Render(l.Phonemes, l.Text.GetHashCode())));
             _sayNextAt = Time.unscaledTime + WalkToStool;
         }
@@ -86,7 +86,7 @@ namespace Coachbots.PunchViewer
             _inCorner = false;
             if (!_match.IsOver)
             {
-                PunchFighter me = _match.Fighters[0];
+                PunchFighter me = _match.Fighters[_me];
                 _cornerNote = PunchCorner.AgreedNote(_talk, me.PendingOrders ?? me.Orders);
             }
             foreach (WireRig r in _rigs) r.Seat = null;
@@ -98,6 +98,7 @@ namespace Coachbots.PunchViewer
         /// <summary>Enter during the break: the bell rings now, even mid-sentence.</summary>
         private void SkipBreak()
         {
+            if (Online) { if (!_watching) _online.SetReady(true); return; }
             _breakSkipped = true;
             _breakLeft = Mathf.Min(_breakLeft, 0.01f);
             if (PreFight) _preFightLeft = 0.01f;
@@ -132,10 +133,10 @@ namespace Coachbots.PunchViewer
         /// <summary>What the coach said on the stool: heard, read at once by the keywords, then answered by the AI.</summary>
         private void CornerTalk(string words)
         {
-            PunchFighter me = _match.Fighters[0];
+            PunchFighter me = _match.Fighters[_me];
             PunchOrders now = me.PendingOrders ?? me.Orders;
             _breakBasis = now.Clone();
-            string message = PunchCorner.DescribeBreak(_match, 0, _report, _talk, words);
+            string message = PunchCorner.DescribeBreak(_match, _me, _report, _talk, words);
             var said = new CornerTurn { Coach = true, Text = words.Trim() };
             _talk.Add(said);
             _shown.Add(said);
@@ -143,7 +144,7 @@ namespace Coachbots.PunchViewer
             PunchOrders kw = PunchVoice.Keywords(words, now, out PunchReply reply, out bool understood);
             _breakKeywords = understood;
             _breakKeywordReply = reply;
-            if (understood && _match.GiveOrders(0, kw, out _)) _cardFlash = 1f;
+            if (understood && _match.GiveOrders(_me, kw, out _)) _cardFlash = 1f;
 
             _breakRequest = null;
             if (_aiReady)
@@ -168,8 +169,8 @@ namespace Coachbots.PunchViewer
                 FighterSays(_breakKeywords ? _breakKeywordReply : PunchReply.SayAgain);
                 return;
             }
-            PunchOrders ai = PunchVoice.FromWire(_breakBasis ?? _match.Fighters[0].Orders, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt);
-            if (_match.GiveOrders(0, ai, out _)) _cardFlash = 1f;
+            PunchOrders ai = PunchVoice.FromWire(_breakBasis ?? _match.Fighters[_me].Orders, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt);
+            if (_match.GiveOrders(_me, ai, out _)) _cardFlash = 1f;
             string say = string.IsNullOrWhiteSpace(r.say) ? PunchVoice.ReplyText(PunchReply.GotIt) : r.say.Trim();
             if (say.Length > 120) say = say.Substring(0, 120);
             AudioClip clip = Render(r.sayPhonemes, say.GetHashCode());
@@ -271,7 +272,7 @@ namespace Coachbots.PunchViewer
             }
             if (PunchReport.BiggestShot(_match.Events, round, out PunchEvent big))
                 _canvas.Text($"BIGGEST SHOT: {Possessive(_match.Fighters[big.Fighter].Name)} {PunchReport.PunchName(big.Punch)}", new Vector2(lx, y - 6f), 10f, NeonPalette.Amber, TextAlign.Left, 0.3f);
-            string hurt = PunchReport.Injuries(_match.Fighters[0]);
+            string hurt = PunchReport.Injuries(_match.Fighters[_me]);
             bool none = PunchReport.Injuries(new PunchFighter(0, "", _match.Config, new PunchOrders())) == hurt;
             if (hurt.Length > 0) _canvas.Text(hurt, new Vector2(lx, y - 30f), 9f, none ? NeonPalette.TextDim : NeonPalette.Red, TextAlign.Left, 0.2f);
         }

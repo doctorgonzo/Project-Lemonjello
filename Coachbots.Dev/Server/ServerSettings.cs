@@ -17,11 +17,13 @@ namespace Coachbots.Server
         /// <summary>Every setting in force, as text, sent to each player at Welcome.</summary>
         public static string ArenaText { get; private set; } = "";
         public static string SalvoText { get; private set; } = "";
+        public static string PunchText { get; private set; } = "";
 
         public static void Load(string dir, ILogger log)
         {
             ArenaText = LoadOne(GameSettings.Arena, typeof(ArenaConfig), dir, log);
             SalvoText = LoadOne(GameSettings.Salvo, typeof(SalvoConfig), dir, log);
+            PunchText = LoadOne(GameSettings.Punch, typeof(Coachbots.Punch.PunchConfig), dir, log);
         }
 
         private static string LoadOne(SettingsSlot slot, Type type, string dir, ILogger log)

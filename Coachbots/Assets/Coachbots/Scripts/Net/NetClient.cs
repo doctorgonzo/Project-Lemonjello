@@ -106,6 +106,7 @@ namespace Coachbots.Net
                 if (w.Protocol != Codec.ProtocolVersion) return;
                 Settings.GameSettings.Arena.UseRemote(w.ArenaSettings, typeof(Sim.ArenaConfig));
                 Settings.GameSettings.Salvo.UseRemote(w.SalvoSettings, typeof(Salvo.SalvoConfig));
+                Settings.GameSettings.Punch.UseRemote(w.PunchSettings, typeof(Punch.PunchConfig));
             }
             catch (Exception) { // an unreadable Welcome is reported by the game itself
             }

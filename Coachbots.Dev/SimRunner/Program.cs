@@ -27,6 +27,8 @@ namespace Coachbots.Dev
             if (args.Length > 0 && args[0] == "salvo-radio") return SalvoRadio.Run(args);
             if (args.Length > 0 && args[0] == "punch-corner") return PunchCornerEval.Run(args);
             if (args.Length > 0 && args[0] == "punch-scout") return PunchOpponentChecks.Scout(args);
+            // Manual: a fixed fight's state hashes, to compare with Unity's (the online copy must match the server bit for bit).
+            if (args.Length > 0 && args[0] == "punch-hash") return NetChecks.PunchHashes(args);
             if (args.Length > 0 && args[0] == "salvo-play") { SalvoSeriesChecks.Play(args.Length > 1 && int.TryParse(args[1], out int ps) ? ps : 1, args.Length > 2 && int.TryParse(args[2], out int pb) ? pb : 3); return 0; }
             if (args.Length > 0 && args[0] == "robin-cpu")
             {

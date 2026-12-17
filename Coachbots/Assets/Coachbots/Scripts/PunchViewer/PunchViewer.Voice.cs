@@ -105,6 +105,7 @@ namespace Coachbots.PunchViewer
         private void OnDestroy()
         {
             _link?.Dispose();
+            _online?.Dispose();
 #if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
             if (_dictation != null)
             {
@@ -233,21 +234,22 @@ namespace Coachbots.PunchViewer
             if (!CanTalk || string.IsNullOrWhiteSpace(words)) return;
             _heard = words.Trim().ToUpperInvariant();
             if (_heard.Length > 80) _heard = _heard.Substring(0, 80) + "...";
+            if (Online) { ShoutOnline(words); return; }
             // On the stool it's a conversation, not a shout: no cooldown, and the fighter answers in its own words.
             if (InBreak) { CornerTalk(words); return; }
-            float cd = PunchReport.CooldownLeft(_match, 0);
+            float cd = PunchReport.CooldownLeft(_match, _me);
             if (cd > 0f) { Note($"HE CAN'T TAKE MORE YET · {cd:0.0} S"); return; }
 
-            PunchFighter me = _match.Fighters[0];
+            PunchFighter me = _match.Fighters[_me];
             PunchOrders now = me.PendingOrders ?? me.Orders;
             // Written before the keyword reading goes in, so the AI reads the coach's words against the real plan.
             _aiBasis = now.Clone();
-            _aiNote = PunchVoice.Describe(_match, 0, words, _cornerNote);
+            _aiNote = PunchVoice.Describe(_match, _me, words, _cornerNote);
             PunchOrders read = PunchVoice.Keywords(words, now, out PunchReply reply, out bool understood);
             _keywordUnderstood = understood;
             if (understood)
             {
-                _match.GiveOrders(0, read, out _);
+                _match.GiveOrders(_me, read, out _);
                 Reply(PunchVoice.Limit(read, me, _match.Config) ?? reply);
             }
             _aiRequest = null;
@@ -275,7 +277,7 @@ namespace Coachbots.PunchViewer
                 if (r != null && !string.IsNullOrEmpty(r.error)) Debug.LogWarning("[Punch!] corner AI: " + r.error);
                 return;
             }
-            PunchFighter me = _match.Fighters[0];
+            PunchFighter me = _match.Fighters[_me];
             PunchOrders basis = me.PendingOrders ?? me.Orders;
             PunchOrders ai = PunchVoice.FromWire(_aiBasis ?? basis, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt);
             PunchReply said = PunchVoice.ReplyFromWire(r.replyId, PunchReply.GotIt);
@@ -283,12 +285,12 @@ namespace Coachbots.PunchViewer
             {
                 // The fighter already answered; the AI quietly corrects the plan if it read the words differently.
                 // Late (a cold start can take over 3 s): then it goes in as a normal order once the cooldown allows.
-                if (!Same(ai, basis) && !_match.RefineOrders(0, ai) && !_match.GiveOrders(0, ai, out _)) _lateAi = ai;
+                if (!Same(ai, basis) && !_match.RefineOrders(_me, ai) && !_match.GiveOrders(_me, ai, out _)) _lateAi = ai;
             }
             else
             {
                 if (said == PunchReply.SayAgain || Same(ai, basis)) { Reply(said == PunchReply.SayAgain ? said : PunchReply.GotIt); return; }
-                if (_match.GiveOrders(0, ai, out _)) Reply(PunchVoice.Limit(ai, me, _match.Config) ?? said);
+                if (_match.GiveOrders(_me, ai, out _)) Reply(PunchVoice.Limit(ai, me, _match.Config) ?? said);
             }
         }
 
@@ -298,7 +300,7 @@ namespace Coachbots.PunchViewer
         private void ApplyLateAi()
         {
             if (_lateAi == null || _match.IsOver) { _lateAi = null; return; }
-            if (PunchReport.CooldownLeft(_match, 0) <= 0f && _match.GiveOrders(0, _lateAi, out _)) _lateAi = null;
+            if (PunchReport.CooldownLeft(_match, _me) <= 0f && _match.GiveOrders(_me, _lateAi, out _)) _lateAi = null;
         }
 
         private static bool Same(PunchOrders a, PunchOrders b) =>

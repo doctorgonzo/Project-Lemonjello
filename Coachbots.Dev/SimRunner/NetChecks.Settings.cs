@@ -37,8 +37,8 @@ namespace Coachbots.Dev
                 string log = Directory.Exists(Path.Combine(data.Path, "logs")) ? string.Join("\n", Directory.GetFiles(Path.Combine(data.Path, "logs")).Select(f => { using var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); using var r = new StreamReader(s); return r.ReadToEnd(); })) : "";
                 check("the server reads salvo.json, writes a full arena.json where there was none, and logs the unknown setting",
                     File.Exists(arenaFile) && File.ReadAllText(arenaFile).Contains("\"TopSpeed\"") && log.Contains("NoSuchSetting") && log.Contains("2 changed from the defaults"));
-                check("players get the server's settings at Welcome (protocol 8)",
-                    ann.Welcome.Protocol == 8 && ann.Welcome.SalvoSettings.Contains("\"Gravity\": 220,") && ann.Welcome.SalvoSettings.Contains("\"StartingMoney\": 1234") && ann.Welcome.ArenaSettings.Contains("\"TopSpeed\""));
+                check("players get the server's settings at Welcome (protocol 9: arena, SALVO and Punch!)",
+                    ann.Welcome.Protocol == Codec.ProtocolVersion && ann.Welcome.PunchSettings.Contains("\"RoundSeconds\"") && ann.Welcome.SalvoSettings.Contains("\"Gravity\": 220,") && ann.Welcome.SalvoSettings.Contains("\"StartingMoney\": 1234") && ann.Welcome.ArenaSettings.Contains("\"TopSpeed\""));
 
                 ann.Send(Codec.CreateRoom(new RoomConfig { Mode = GameMode.Salvo, Robots = 2, Name = "SETTINGS" }));
                 await ann.Room();

@@ -149,7 +149,7 @@ namespace Coachbots.Server
                 // The session token is never logged, only who it belongs to.
                 if (User != null) _log.LogInformation("Client {Id} from {Ip}: signed in as {User} ({UserId})", Id, Ip, User.Name, User.Id);
                 else _log.LogInformation("Client {Id} from {Ip}: not signed in (watching only)", Id, Ip);
-                Send(Codec.Welcome(Id, User != null, User?.Id, User?.Name, ServerSettings.ArenaText, ServerSettings.SalvoText));
+                Send(Codec.Welcome(Id, User != null, User?.Id, User?.Name, ServerSettings.ArenaText, ServerSettings.SalvoText, ServerSettings.PunchText));
                 return;
             }
             switch (type)

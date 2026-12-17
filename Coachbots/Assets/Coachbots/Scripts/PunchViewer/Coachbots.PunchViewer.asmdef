@@ -4,6 +4,7 @@
     "references": [
         "Coachbots.Punch",
         "Coachbots.PunchWire",
+        "Coachbots.Net",
         "Coachbots.Viewer",
         "Coachbots.Audio",
         "Unity.RenderPipelines.Universal.Runtime",

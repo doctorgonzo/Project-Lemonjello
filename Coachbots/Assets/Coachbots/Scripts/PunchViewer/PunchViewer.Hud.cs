@@ -141,7 +141,7 @@ namespace Coachbots.PunchViewer
 
         private void DrawOrdersCard()
         {
-            PunchFighter me = _match.Fighters[0];
+            PunchFighter me = _match.Fighters[_me];
             _chips.Clear();
             _chips.AddRange(PunchReport.OrderChips(me.Orders));
             const float h = 12f, padX = 12f, gap = 8f, y = -410f;
@@ -162,7 +162,7 @@ namespace Coachbots.PunchViewer
             }
 
             // The cooldown ring, left of the card: empty while the corner can't be heard, a full ring when it can.
-            float cd = PunchReport.CooldownLeft(_match, 0);
+            float cd = PunchReport.CooldownLeft(_match, _me);
             Vector2 ring = new Vector2(-total * 0.5f - 8f, y + h * 0.5f);
             float frac = 1f - cd / _match.Config.OrderCooldownSeconds;
             _canvas.Circle(ring, 17f, 1.2f, NeonPalette.Scale(NeonPalette.Teams[0], 0.35f), 0.1f, 28);
@@ -197,8 +197,13 @@ namespace Coachbots.PunchViewer
 
         private void DrawHelp()
         {
-            _canvas.Text(_voiceUnavailable ? "VOICE IS OFF IN WINDOWS SETTINGS  ·  THE CORNER CAN'T BE HEARD" : (InBreak ? "HOLD V AND TALK TO YOUR FIGHTER" : "HOLD V AND SHOUT TO YOUR FIGHTER") + (_aiReady ? "" : "  ·  OFFLINE: SIMPLE ORDERS ONLY"),
+            _canvas.Text(_voiceUnavailable ? "VOICE IS OFF IN WINDOWS SETTINGS  ·  THE CORNER CAN'T BE HEARD" : (InBreak ? "HOLD V AND TALK TO YOUR FIGHTER" : "HOLD V AND SHOUT TO YOUR FIGHTER") + (_aiReady || Online ? "" : "  ·  OFFLINE: SIMPLE ORDERS ONLY"),
                 new Vector2(0f, -478f), 10f, _voiceUnavailable ? NeonPalette.Red : NeonPalette.Text, TextAlign.Center, 0.2f);
+            if (Online)
+            {
+                _canvas.Text((_watching ? "WATCHING" : "ONLINE") + "  ·  C CAMERA  ·  ESC ROOM" + (InBreak && !_watching ? "  ·  ENTER READY" : ""), new Vector2(0f, -503f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+                return;
+            }
             string phase = InBreak ? (PreFight ? "  ·  ENTER RING THE BELL" : "  ·  ENTER NEXT ROUND") : "";
             _canvas.Text($"SPACE PAUSE  ·  F SPEED x{_speed:0}  ·  C CAMERA  ·  {(_career ? "" : "N REMATCH  ·  ")}ESC MENU{phase}", new Vector2(0f, -503f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
         }
@@ -269,7 +274,7 @@ namespace Coachbots.PunchViewer
         /// <summary>Every plan you gave, when, and what came of it: green worked, red hurt you.</summary>
         private void DrawCoachingReport()
         {
-            _reportRows ??= PunchCoaching.Build(_match, 0);
+            _reportRows ??= PunchCoaching.Build(_match, _me);
             const int MaxRows = 14;
             int shown = Mathf.Min(MaxRows, _reportRows.Count);
             float rowH = 34f, top = 300f;

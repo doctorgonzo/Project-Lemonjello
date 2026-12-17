@@ -21,6 +21,7 @@ namespace Coachbots.Server
         /// --rewrites-per-hour N, --break-seconds S, --late-seconds S (with --dev-auth; defaults 20, 150, 60).
         /// SALVO rooms: --fake-orders also swaps the SALVO gunner for a keyword stand-in; with --dev-auth, --salvo-clock S,
         /// --salvo-grace S, --salvo-shop S, --salvo-pause S (defaults 10, 4, 30, 1.5) and --gunner-orders-per-hour N (300).
+        /// Punch! rooms: --fake-orders swaps the fighter's AI for the keyword reading; with --dev-auth, --punch-prefight S and --punch-break S (25, and the settings' BreakSeconds).
         /// Hosting (phase 8; these work with or without --dev-auth): --daily-cap USD (AI spending per day for all players
         /// together, default 10; 0 or less refuses every order and rewrite), --max-connections N (200),
         /// --max-connections-per-ip N (8), --max-rooms N (50), --rooms-per-user-hour N (20).
@@ -91,6 +92,7 @@ namespace Coachbots.Server
             };
             // SALVO: the fake gunner goes with the fake order translator; timings and the gunner limit change only on test servers.
             lobby.Gunners = fakeOrders ? new FakeGunners() : new ClaudeGunners();
+            lobby.Corner = fakeOrders ? new FakeCornerText() : new ClaudeCornerText();
             float Secs(string key, float fallback) =>
                 dev && float.TryParse(builder.Configuration[key], NumberStyles.Float, CultureInfo.InvariantCulture, out float v) && v >= 0 ? v : fallback;
             var salvoSettings = new Coachbots.Salvo.SalvoConfig(); // the settings file's timings; the dev flags win on test servers
@@ -98,6 +100,8 @@ namespace Coachbots.Server
             lobby.SalvoGraceSeconds = Secs("salvo-grace", salvoSettings.TranslationGraceSeconds);
             lobby.SalvoShopSeconds = Secs("salvo-shop", salvoSettings.ShopSeconds);
             lobby.SalvoAfterVolleySeconds = Secs("salvo-pause", salvoSettings.AfterVolleySeconds);
+            lobby.PunchPreFightSeconds = Secs("punch-prefight", 25f);
+            lobby.PunchBreakSeconds = Secs("punch-break", new Coachbots.Punch.PunchConfig().BreakSeconds);
             if (dev && int.TryParse(builder.Configuration["gunner-orders-per-hour"], out int gph) && gph > 0) lobby.GunnerOrders = new OrderLimiter(gph);
             if (fakeOrders) logs.CreateLogger("Orders").LogWarning("Live orders use the fake keyword translator (tests only).");
             if (fakeCoach) logs.CreateLogger("Coach").LogWarning("Code rewrites use the fake coach (tests only).");

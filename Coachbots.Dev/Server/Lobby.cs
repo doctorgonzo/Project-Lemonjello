@@ -49,6 +49,11 @@ namespace Coachbots.Server
         public OrderLimiter CornerOrders { get; set; } = new OrderLimiter(300);
         /// <summary>SALVO timings in seconds: the shot clock and grace (design: 10 and 4), the shop before each round and the pause after
         /// a volley lands (my calls: 30 and 1.5). Shorter only on test servers.</summary>
+        /// <summary>Punch! rooms' corner: the fighter reading its coach (fake on test servers).</summary>
+        public ICornerText Corner { get; set; } = new FakeCornerText();
+        /// <summary>Punch! rooms: the talk before the first bell, and the break between rounds (0 = the settings' BreakSeconds).</summary>
+        public float PunchPreFightSeconds { get; set; } = 25f;
+        public float PunchBreakSeconds { get; set; }
         public float SalvoClockSeconds { get; set; } = 15f;
         public float SalvoGraceSeconds { get; set; } = 4f;
         public float SalvoShopSeconds { get; set; } = 30f;
@@ -154,7 +159,9 @@ namespace Coachbots.Server
                 string id;
                 do id = new string(Enumerable.Range(0, 4).Select(_ => IdLetters[_rng.Next(IdLetters.Length)]).ToArray());
                 while (_rooms.ContainsKey(id));
-                room = config.Mode == GameMode.Salvo ? new SalvoRoom(id, config, this, _log) : (IGameRoom)new Room(id, config, this, _log);
+                room = config.Mode == GameMode.Salvo ? new SalvoRoom(id, config, this, _log)
+                    : config.Mode == GameMode.Punch ? new PunchRoom(id, config, this, _log)
+                    : (IGameRoom)new Room(id, config, this, _log);
                 _rooms[id] = room;
             }
             _log.LogInformation("Room {Id} created by {User}", room.Id, owner.User.Name);

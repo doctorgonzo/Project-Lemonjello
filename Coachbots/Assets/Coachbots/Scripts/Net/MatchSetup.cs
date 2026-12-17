@@ -96,6 +96,7 @@ namespace Coachbots.Net
         {
             if (c == null) return "no settings";
             if (c.Mode == GameMode.Salvo) return ValidateSalvo(c, allowFastSpeed);
+            if (c.Mode == GameMode.Punch) return ValidatePunch(c, allowFastSpeed);
             if (c.Mode != GameMode.Arena) return "unknown game";
             if (c.Robots < 2 || c.Robots > 4) return "a match needs 2 to 4 robots";
             if (c.Teams && c.Robots != 4) return "2v2 needs 4 robots";
@@ -110,6 +111,15 @@ namespace Coachbots.Net
 
         /// <summary>SALVO rooms: 2 to 6 cannons; teams (two sides, alternate seats) need an even number from 4. Arena-only settings are ignored.</summary>
         public const int SalvoMaxSeats = 6;
+
+        /// <summary>Punch! rooms: one fight, two corners. Everything else in the config is ignored.</summary>
+        private static string ValidatePunch(RoomConfig c, bool allowFastSpeed)
+        {
+            if (c.Robots != 2) return "Punch! is one fighter against another (2 seats)";
+            if (!(c.Speed >= 1f && c.Speed <= MaxSpeed) || (!allowFastSpeed && c.Speed != 1f)) return "bad speed";
+            if (c.Name != null && c.Name.Length > 40) return "room name too long";
+            return null;
+        }
 
         private static string ValidateSalvo(RoomConfig c, bool allowFastSpeed)
         {

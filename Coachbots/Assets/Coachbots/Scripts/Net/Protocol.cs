@@ -61,6 +61,10 @@ namespace Coachbots.Net
         SalvoVolley = 119,// SalvoVolleyInfo, to everyone: the orders of a volley that just fired (words and replies revealed), and the state hash after it
         SalvoState = 120, // SalvoStateInfo, to everyone: SALVO phase, clock, money, items and wins (on every change)
         SalvoRadio = 121, // SalvoRadioInfo, to one player: their gunner's answer, aim and weapon
+        PunchStart = 122, // PunchStartInfo, to everyone: a Punch! fight began (seed and fighters rebuild its match)
+        PunchClock = 123, // PunchClockInfo, to everyone: play the fight up to this tick (and the state hash there)
+        PunchOrders = 124,// PunchOrdersInfo, to everyone: a fighter's plan going in, with its tick
+        PunchCorner = 125,// PunchCornerInfo, to everyone: words, answers and barks from either corner
     }
 
     /// <summary>
@@ -321,7 +325,7 @@ namespace Coachbots.Net
     }
 
     /// <summary>Which game a room plays.</summary>
-    public enum GameMode : byte { Arena = 0, Salvo = 1 }
+    public enum GameMode : byte { Arena = 0, Salvo = 1, Punch = 2 }
 
     /// <summary>A room's rules, set by its host. Turned into <see cref="MatchSettings"/> when a match starts.</summary>
     public sealed class RoomConfig
@@ -341,6 +345,8 @@ namespace Coachbots.Net
         public int BestOf = 1;
         /// <summary>The game the room plays, fixed when the room is made. SALVO rooms seat 2 to 6 cannons.</summary>
         public GameMode Mode = GameMode.Arena;
+        /// <summary>Punch! rooms: a title fight (PunchConfig.TitleRounds instead of Rounds).</summary>
+        public bool Title;
 
         public RoomConfig Clone() => (RoomConfig)MemberwiseClone();
     }
@@ -618,7 +624,7 @@ namespace Coachbots.Net
     /// </summary>
     public static class Codec
     {
-        public const int ProtocolVersion = 8; // 8: Welcome carries the server's game settings
+        public const int ProtocolVersion = 9; // 8: Welcome carries the server's game settings; 9: Punch! rooms
         /// <summary>Largest message a client may send; anything bigger is refused (bot uploads are the big ones).</summary>
         public const int MaxClientMessage = 320 * 1024;
 
@@ -817,10 +823,10 @@ namespace Coachbots.Net
             return list;
         }
 
-        public static byte[] Welcome(int clientId, bool signedIn, string userId, string name, string arenaSettings = "", string salvoSettings = "") => Build(MsgType.Welcome, w =>
+        public static byte[] Welcome(int clientId, bool signedIn, string userId, string name, string arenaSettings = "", string salvoSettings = "", string punchSettings = "") => Build(MsgType.Welcome, w =>
         {
             w.Write(clientId); w.Write(ProtocolVersion); w.Write(signedIn); WriteString(w, userId); WriteString(w, name);
-            WriteString(w, arenaSettings); WriteString(w, salvoSettings);
+            WriteString(w, arenaSettings); WriteString(w, salvoSettings); WriteString(w, punchSettings);
         });
         public static byte[] Error(string text) => Build(MsgType.Error, w => WriteString(w, text));
         public static byte[] RoomState(RoomStateInfo r) => Build(MsgType.RoomState, w => Write(w, r));
@@ -896,7 +902,7 @@ namespace Coachbots.Net
             return s;
         }
 
-        public sealed class WelcomeInfo { public int ClientId, Protocol; public bool SignedIn; public string UserId, Name, ArenaSettings = "", SalvoSettings = ""; }
+        public sealed class WelcomeInfo { public int ClientId, Protocol; public bool SignedIn; public string UserId, Name, ArenaSettings = "", SalvoSettings = "", PunchSettings = ""; }
 
         /// <summary>The longest settings text a Welcome may carry (every arena setting is about 6,000 characters).</summary>
         public const int MaxSettingsText = 65536;
@@ -906,6 +912,7 @@ namespace Coachbots.Net
             var i = new WelcomeInfo { ClientId = r.ReadInt32(), Protocol = r.ReadInt32(), SignedIn = r.ReadBoolean(), UserId = ReadString(r), Name = ReadString(r) };
             // Older servers stop here (a protocol mismatch the game reports anyway).
             if (i.Protocol >= 8 && r.BaseStream.Position < r.BaseStream.Length) { i.ArenaSettings = ReadString(r, MaxSettingsText) ?? ""; i.SalvoSettings = ReadString(r, MaxSettingsText) ?? ""; }
+            if (i.Protocol >= 9 && r.BaseStream.Position < r.BaseStream.Length) i.PunchSettings = ReadString(r, MaxSettingsText) ?? "";
             return i;
         }
 
@@ -924,13 +931,13 @@ namespace Coachbots.Net
         public static void Write(BinaryWriter w, RoomConfig c)
         {
             WriteString(w, c.Name); w.Write(c.Robots); w.Write(c.Teams); w.Write(c.Arena); w.Write(c.Drones);
-            w.Write(c.RadarThroughCover); w.Write(c.RadarMoving); w.Write(c.RadarStill); w.Write(c.Speed); w.Write(c.BestOf); w.Write((byte)c.Mode);
+            w.Write(c.RadarThroughCover); w.Write(c.RadarMoving); w.Write(c.RadarStill); w.Write(c.Speed); w.Write(c.BestOf); w.Write((byte)c.Mode); w.Write(c.Title);
         }
 
         public static RoomConfig ReadConfig(BinaryReader r) => new RoomConfig
         {
             Name = ReadString(r, 64) ?? "", Robots = r.ReadInt32(), Teams = r.ReadBoolean(), Arena = r.ReadInt32(), Drones = r.ReadInt32(),
-            RadarThroughCover = r.ReadBoolean(), RadarMoving = r.ReadSingle(), RadarStill = r.ReadSingle(), Speed = r.ReadSingle(), BestOf = r.ReadInt32(), Mode = (GameMode)r.ReadByte(),
+            RadarThroughCover = r.ReadBoolean(), RadarMoving = r.ReadSingle(), RadarStill = r.ReadSingle(), Speed = r.ReadSingle(), BestOf = r.ReadInt32(), Mode = (GameMode)r.ReadByte(), Title = r.ReadBoolean(),
         };
 
         public static void Write(BinaryWriter w, RoomStateInfo s)

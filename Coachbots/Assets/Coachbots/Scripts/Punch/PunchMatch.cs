@@ -131,6 +131,17 @@ namespace Coachbots.Punch
             return true;
         }
 
+        /// <summary>
+        /// For a copy of a fight played elsewhere (Punch! online): a plan that took effect on the original at
+        /// <paramref name="tick"/> goes in at the same moment here (call it before that tick is played, or before
+        /// StartNextRound for a plan the original took at the bell). The cooldown shown is the original's.
+        /// </summary>
+        public void ScheduleOrders(int fighter, PunchOrders orders, int tick, int lastOrderTick)
+        {
+            PunchFighter f = _f[fighter];
+            f.PendingOrders = orders.Clone(); f.PendingAt = tick; f.LastOrderTick = lastOrderTick;
+        }
+
         private void ApplyPendingOrders()
         {
             foreach (PunchFighter f in _f)

@@ -25,6 +25,9 @@ namespace Coachbots.Punch
         /// <summary>The internal state (for hashing).</summary>
         public ulong State => _state;
 
+        /// <summary>For loading a fight's state (PunchMatch.ReadState).</summary>
+        public void SetState(ulong state) => _state = state;
+
         public ulong NextULong()
         {
             ulong z = (_state += 0x9E3779B97F4A7C15UL);
