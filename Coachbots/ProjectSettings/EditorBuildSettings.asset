@@ -11,5 +11,8 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/Salvo.unity
     guid: 808c97358d3120a4a931fa92d7ca74e8
+  - enabled: 1
+    path: Assets/Scenes/Punch.unity
+    guid: 4a38a7eccd96dc545848d85b75aa85c3
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}

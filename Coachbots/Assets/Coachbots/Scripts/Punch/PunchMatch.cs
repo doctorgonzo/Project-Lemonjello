@@ -257,7 +257,7 @@ namespace Coachbots.Punch
             bool counterShot = a.PunchIsCounter;
             a.PunchIsCounter = false;
             a.State = FighterState.Recover;
-            a.StateTicks = p.RecoverTicks;
+            a.StateTicks = a.StateTotal = p.RecoverTicks;
             if (d.Down || d.State == FighterState.Clinch) return;
 
             float dist = CVec.Distance(a.Position, d.Position);
@@ -318,7 +318,7 @@ namespace Coachbots.Punch
                 if (d.State == FighterState.WindUp)
                 {
                     // Caught mid-punch: the punch is lost.
-                    d.State = FighterState.Recover; d.StateTicks = 8; d.PunchIsCounter = false;
+                    d.State = FighterState.Recover; d.StateTicks = d.StateTotal = 8; d.PunchIsCounter = false;
                     Add(PunchEventType.Interrupted, d.Index, d.Punch.Type);
                 }
             }

@@ -82,6 +82,9 @@ namespace Coachbots.Dev
             new Section { Name = "punch", Mode = "punch", What = "Punch!: the boxing fight sim",
                 Run = () => PunchChecks.Run(Check),
                 Watches = new[] { S + "Punch/", R + "PunchChecks.cs" } },
+            new Section { Name = "punch-view", Mode = "punch", What = "Punch!: the wireframe view (poses, camera, hidden lines, whole fights rendered)",
+                Run = () => PunchViewChecks.Run(Check),
+                Watches = new[] { S + "PunchWire/", S + "PunchViewer/", S + "Punch/", R + "PunchViewChecks.cs" } },
 
             // --- Tutorial (scripted against the arena sim, so sim and sample-bot changes can break it) ---
             new Section { Name = "tutorial", Mode = "tutorial", What = "every tutorial lesson plays through",

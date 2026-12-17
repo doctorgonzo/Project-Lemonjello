@@ -63,6 +63,8 @@ namespace Coachbots.Punch
         // --- This tick ---
         public FighterState State;
         public int StateTicks;
+        /// <summary>How long the current state was set to last (for the view: how far through a wind-up). Not hashed.</summary>
+        public int StateTotal;
         public PunchSpec Punch;
         /// <summary>Which side of the opponent the current punch will land on (cheek or ribs).</summary>
         public Side PunchSide;

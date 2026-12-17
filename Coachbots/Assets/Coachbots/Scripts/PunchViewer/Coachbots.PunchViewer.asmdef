@@ -1,0 +1,21 @@
+{
+    "name": "Coachbots.PunchViewer",
+    "rootNamespace": "Coachbots.PunchViewer",
+    "references": [
+        "Coachbots.Punch",
+        "Coachbots.PunchWire",
+        "Coachbots.Viewer",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

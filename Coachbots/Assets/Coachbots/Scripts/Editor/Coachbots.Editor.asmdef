@@ -4,6 +4,7 @@
     "references": [
         "Coachbots.Viewer",
         "Coachbots.SalvoViewer",
+        "Coachbots.PunchViewer",
         "Coachbots.GameSettings",
         "Coachbots.Settings",
         "Coachbots.Sim",

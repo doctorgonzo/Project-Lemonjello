@@ -1,0 +1,163 @@
+using System;
+using Coachbots.Punch;
+
+namespace Coachbots.PunchWire
+{
+    /// <summary>
+    /// One fighter's animation: reads its state in the fight each frame and blends the pose library to match. Display
+    /// only: the fight never reads anything back from here.
+    /// </summary>
+    public sealed class WireRig
+    {
+        public readonly int Index;
+        public WirePose Pose;
+        /// <summary>Where the fighter stands (world, floor level), and which way it faces (unit, on the floor).</summary>
+        public V3 Position, Forward = new V3(1f, 0f, 0f);
+        /// <summary>Joints in the fighter's frame, and in the world.</summary>
+        public readonly V3[] Local = new V3[(int)Joint.Count], World = new V3[(int)Joint.Count];
+
+        /// <summary>0-1: how close the current punch is to landing (the tell glows with it), and which hand.</summary>
+        public float Tell;
+        public Side TellHand;
+        /// <summary>A hit flash on the head or body, 1 at impact, fading.</summary>
+        public float Flash;
+        public Zone FlashZone;
+
+        private bool _started;
+        private float _hurt, _defenseWeight, _downTime, _time;
+        private Side _hurtSide;
+        private Defense _shownDefense;
+        private bool _slipToLeft, _bodyShotComing;
+        private int _eventsSeen;
+
+        public WireRig(int index) { Index = index; Pose = WirePoses.GuardNormal; }
+
+        public V3 Right => new V3(Forward.Z, 0f, -Forward.X);
+
+        /// <param name="tickFraction">How far the fight is between its last tick and the next (0-1), for smooth wind-ups.</param>
+        public void Update(PunchMatch m, float dt, float tickFraction = 0f)
+        {
+            PunchFighter f = m.Fighters[Index], o = m.Fighters[1 - Index];
+            _time += dt;
+            ReadEvents(m);
+
+            // Footwork: slide toward the sim's spot (a step back is instant in the sim, so it glides here).
+            V3 target = new V3(f.Position.X, 0f, f.Position.Y);
+            V3 face = new V3(o.Position.X - f.Position.X, 0f, o.Position.Y - f.Position.Y).Normalized;
+            if (!_started) { Position = target; Forward = face; }
+            else
+            {
+                Position = V3.Lerp(Position, target, 1f - MathF.Exp(-dt * 14f));
+                Forward = V3.Lerp(Forward, face, 1f - MathF.Exp(-dt * 10f)).Normalized;
+            }
+
+            WirePose want = TargetPose(m, f, dt, tickFraction);
+            float rate = f.State == FighterState.WindUp ? 45f : 26f;
+            Pose = _started ? WirePose.Lerp(Pose, want, 1f - MathF.Exp(-dt * rate)) : want;
+            _started = true;
+
+            _hurt *= MathF.Exp(-dt * 4.5f);
+            Flash *= MathF.Exp(-dt * 7f);
+            Solve();
+        }
+
+        /// <summary>Recomputes the joints from the current pose, position and facing.</summary>
+        public void Solve()
+        {
+            WireSkeleton.Solve(Pose, Local);
+            V3 r = Right;
+            for (int i = 0; i < Local.Length; i++)
+            {
+                V3 l = Local[i];
+                World[i] = Position + r * l.X + V3.Up * l.Y + Forward * l.Z;
+            }
+        }
+
+        private void ReadEvents(PunchMatch m)
+        {
+            var events = m.Events;
+            if (_eventsSeen > events.Count) _eventsSeen = 0; // a new fight
+            for (; _eventsSeen < events.Count; _eventsSeen++)
+            {
+                PunchEvent e = events[_eventsSeen];
+                bool byOpponent = e.Fighter == 1 - Index;
+                switch (e.Type)
+                {
+                    case PunchEventType.Landed when byOpponent:
+                        _hurt = m.Config.Punch(e.Punch).Zone == Zone.Head ? 1f : 0.45f;
+                        _hurtSide = e.Side;
+                        Flash = 1f;
+                        FlashZone = m.Config.Punch(e.Punch).Zone;
+                        break;
+                    case PunchEventType.Blocked when e.Fighter == Index:
+                        Flash = MathF.Max(Flash, 0.35f);
+                        FlashZone = m.Config.Punch(e.Punch).Zone;
+                        break;
+                    case PunchEventType.Thrown when byOpponent:
+                        // Slip away from the side the punch is coming to; body shots get the elbows.
+                        _slipToLeft = e.Side == Side.Right;
+                        _bodyShotComing = m.Config.Punch(e.Punch).Zone == Zone.Body;
+                        break;
+                    case PunchEventType.Knockdown when e.Fighter == Index:
+                        _downTime = 0f;
+                        break;
+                }
+            }
+        }
+
+        private static float Ease(float t) { t = Math.Clamp(t, 0f, 1f); return t * t * (3f - 2f * t); }
+
+        private WirePose TargetPose(PunchMatch m, PunchFighter f, float dt, float tickFraction)
+        {
+            Tell = 0f;
+            if (f.Down)
+            {
+                _downTime += dt;
+                return WirePose.Lerp(WirePoses.Hurt, WirePoses.Down, Ease(_downTime / 0.45f));
+            }
+            if (f.State == FighterState.Clinch) return WirePoses.Clinch;
+
+            WirePose guard = WirePoses.Guard(f.Orders.Guard);
+            WirePose pose;
+            if (f.State == FighterState.WindUp && f.Punch != null)
+            {
+                float total = Math.Max(1, f.StateTotal);
+                float p = Math.Clamp((total - f.StateTicks + tickFraction) / total, 0f, 1f);
+                WirePose tell = WirePoses.Tell(f.Punch.Type), outPose = WirePoses.Out(f.Punch.Type);
+                pose = p < 0.72f ? WirePose.Lerp(guard, tell, Ease(p / 0.72f)) : WirePose.Lerp(tell, outPose, Ease((p - 0.72f) / 0.28f));
+                Tell = p;
+                TellHand = f.Punch.Hand;
+            }
+            else if (f.State == FighterState.Recover && f.Punch != null)
+            {
+                float total = Math.Max(1, f.StateTotal);
+                float q = Math.Clamp((total - f.StateTicks + tickFraction) / total, 0f, 1f);
+                pose = WirePose.Lerp(WirePoses.Out(f.Punch.Type), guard, Ease(q));
+            }
+            else
+            {
+                // Breathing and bouncing on the toes.
+                pose = guard;
+                float t = _time * 1f + Index * 1.3f;
+                pose.Crouch += 2.5f * MathF.Sin(t * 5.2f);
+                pose.LeanSide += 3f * MathF.Sin(t * 1.7f);
+            }
+
+            // Defence: fades in when the fighter reacts, out after.
+            bool defending = f.Defense != Defense.None && m.Tick >= f.DefenseFrom;
+            if (defending) _shownDefense = f.Defense;
+            _defenseWeight = defending ? MathF.Min(1f, _defenseWeight + dt * 18f) : MathF.Max(0f, _defenseWeight - dt * 5f);
+            if (_defenseWeight > 0f && _shownDefense != Defense.None)
+                pose = WirePose.Lerp(pose, WirePoses.Defense(_shownDefense, _bodyShotComing, _slipToLeft), Ease(_defenseWeight));
+
+            // Rocked: the head snaps away from the side that was hit.
+            if (_hurt > 0.01f)
+            {
+                WirePose hurt = WirePoses.Hurt;
+                hurt.Head = new V3(_hurtSide == Side.Left ? 10f : -10f, 4f, -12f);
+                pose = WirePose.Lerp(pose, hurt, _hurt * 0.8f);
+            }
+            return pose;
+        }
+    }
+}

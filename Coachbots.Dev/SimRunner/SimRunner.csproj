@@ -20,6 +20,8 @@
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Tutorial\**\*.cs" />
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Salvo\**\*.cs" />
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Punch\**\*.cs" />
+    <!-- Punch!'s wireframe view maths (engine-free), so the checks can render whole fights. -->
+    <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\PunchWire\**\*.cs" />
     <!-- The SALVO screens' engine-free game models (the local game and what both modes share). -->
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\SalvoViewer\SalvoGame.cs" />
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\SalvoViewer\SalvoLocalGame.cs" />

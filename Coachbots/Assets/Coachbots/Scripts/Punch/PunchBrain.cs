@@ -132,7 +132,7 @@ namespace Coachbots.Punch
             f.Stats.StaminaSpent += MathF.Min(f.Stamina, p.Stamina);
             f.Stamina = MathF.Max(0f, f.Stamina - p.Stamina);
             f.State = FighterState.WindUp;
-            f.StateTicks = ticks;
+            f.StateTicks = f.StateTotal = ticks;
             f.Punch = p;
             f.PunchSide = PunchSideFor(f, p);
             f.PunchIsCounter = counter;
@@ -196,7 +196,7 @@ namespace Coachbots.Punch
             if (f.Health >= _cfg.ClinchBelowHealth * _cfg.MaxHealth) return false;
             if (CVec.Distance(f.Position, o.Position) > _cfg.InsideDistance + 40f) return false;
             f.State = o.State = FighterState.Clinch;
-            f.StateTicks = o.StateTicks = _cfg.ClinchTicks;
+            f.StateTicks = o.StateTicks = f.StateTotal = o.StateTotal = _cfg.ClinchTicks;
             f.Defense = o.Defense = Defense.None;
             f.ClinchCooldownUntil = Tick + _cfg.ClinchTicks + 5 * _cfg.TickRate;
             f.Health = MathF.Min(_cfg.MaxHealth, f.Health + _cfg.ClinchHealth); // catching a breath

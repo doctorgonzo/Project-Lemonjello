@@ -42,7 +42,7 @@ A one-on-one sim, deterministic like the arena sim.
 - **Offence:** jab, cross, hook (left or right), uppercut, body shot. Each has a **visible wind-up** (a tell), a speed, a stamina cost, and the openings it leaves.
 - **Defence:** block high or low, slip left or right, duck, step back, clinch.
 - **Counters:** a punch thrown into a slipped wind-up lands for extra damage. This is what makes reading patterns pay off.
-- **Cheek damage:** head punches land on the left or right cheek (hooks and crosses mostly on the side they come from, jabs and uppercuts split). Each cheek's damage does two things *(numbers proposed)*:
+- **Cheek damage:** head punches land on the left or right cheek (hooks and crosses mostly on the side they come from, jabs and uppercuts split). Each cheek's damage does two things (confirmed by the designer 2026-12-17):
   - **Slower stamina recovery:** each cheek at full damage cuts recovery by up to 25%, so two busted cheeks recover at half speed.
   - **It snowballs:** a punch to a damaged cheek does up to **+50% damage** at full cheek damage, scaling with how hurt that cheek is.
 
@@ -110,6 +110,7 @@ A ladder where each opponent needs *different advice*:
 6. **Corner scenes:** the fighter's report built from real stats, back-and-forth voice between rounds, the strategy carried into the next round.
 7. **Opponents and career:** six original fighters with patterns and tells, the opposing corner's barks, the career ladder, 5-round title fights.
 8. **Online PvP and polish:** rooms, lobby and server for two coaches, spectators hearing both corners, crowd, bell, commentary, the coaching report.
+   - **A crowd that reacts to the fight** (designer, 2026-12-17; slot in phase 8 or earlier): each spectator picks a side when the fight is set up, a random split between fans of fighter 1, fans of fighter 2, and neutrals. Fans react in (near) real time to how their fighter is doing: up on their feet for a big shot landed or a knockdown scored, groaning and sagging when their fighter gets hurt or dropped. Neutrals react only to big moments: haymakers, shots that cause an injury, knockdowns. The view already draws every spectator separately and has a crowd-noise level, so this is per-spectator allegiance plus a reaction per event type.
 
 Phases 1-5 make a first playable version.
 
@@ -123,6 +124,11 @@ Code: `Scripts/Punch` (own asmdef, engine-free, deterministic). Checks: SimRunne
   - High guard + jab from outside beats a default fighter 36/40, and "work the body inside" beats it 40-0.
   - "All-out, busy" burns itself out (0/40). It's for the last 30 seconds, not a game plan.
 - **Not in yet:** feints and the "read" orders (they need the opponent styles, phase 7), and fighter attributes (every fighter is identical for now).
+
+### Phase 2 status (2026-12-17): done, pending the designer's look
+Code: `Scripts/PunchWire` (engine-free: camera, skeleton with two-bone IK, 26 poses, rig animation from sim events, scene with hidden-line removal) and `Scripts/PunchViewer` (the Unity screen). Scene `Assets/Scenes/Punch.unity`, built by Coachbots > Build Punch Scene; PLAY PUNCH! (or P) on the title screen. Checks: SimRunner `punch-view` section (12 checks: bone lengths hold in every pose, punches read right, watching never changes the fight, faces sorted back to front, the opponent stays on screen and big, the ghost stays off the opponent's head).
+- Number keys 1-9 pick game plans for your fighter (stand-ins for spoken orders); the rival's corner picks a random plan each round. Space pauses, F speeds up, C switches camera (behind / side / overhead), T toggles a title fight, N starts a new one.
+- Rough edges left for later phases: the HUD is a bare readout (phase 3), the crowd is static apart from a bob with the noise level (reactive crowd in phase 8), and every fighter shares one body.
 
 ## Risks
 - **Shouted speech** trips up recognition. The keyword fallback and the on-screen "HEARD" line keep it honest.

@@ -1,0 +1,433 @@
+using System;
+using System.Collections.Generic;
+using Coachbots.Punch;
+
+namespace Coachbots.PunchWire
+{
+    public enum WirePart { Head, Neck, Torso, Trunks, UpperArmL, ForearmL, GloveL, UpperArmR, ForearmR, GloveR, ThighL, ShinL, FootL, ThighR, ShinR, FootR }
+    public enum WireRegion { None, CheekL, CheekR, EyeL, EyeR, RibsL, RibsR }
+    public enum DrawKind { Polygon, Line, Circle }
+    public enum CameraMode { Behind, Side, Overhead }
+
+    /// <summary>One thing to draw, in screen coordinates. Polygons are filled (when Fill.A &gt; 0) then outlined.</summary>
+    public struct DrawItem
+    {
+        public DrawKind Kind;
+        /// <summary>Into <see cref="DrawList.Points"/>: a polygon's corners, a line's two ends, or a circle's centre.</summary>
+        public int Start, Count;
+        public float Radius, Width, Depth;
+        public Rgba Fill, Stroke;
+    }
+
+    /// <summary>What a frame draws, in order: crowd, ring, opponent (back to front), the player's ghost.</summary>
+    public sealed class DrawList
+    {
+        public readonly List<P2> Points = new List<P2>(8192);
+        public readonly List<DrawItem> Items = new List<DrawItem>(2048);
+        public void Clear() { Points.Clear(); Items.Clear(); }
+    }
+
+    /// <summary>The colours a frame uses (the view passes its palette in; this side has no engine colours).</summary>
+    public sealed class WireStyle
+    {
+        public Rgba Background = new Rgba(0.020f, 0.027f, 0.059f);
+        public Rgba Floor = new Rgba(0.10f, 0.15f, 0.30f);
+        public Rgba Ropes = new Rgba(0.40f, 0.50f, 0.78f);
+        public Rgba Crowd = new Rgba(0.22f, 0.29f, 0.48f);
+        public Rgba[] Fighters = { new Rgba(0.243f, 0.949f, 1f), new Rgba(1f, 0.310f, 0.847f) };
+        public Rgba Tell = new Rgba(1f, 0.706f, 0.243f);
+        public Rgba Hurt = new Rgba(1f, 0.231f, 0.306f);
+        public Rgba Swelling = new Rgba(0.75f, 0.30f, 1f);
+        public Rgba Flash = new Rgba(0.95f, 0.97f, 1f);
+    }
+
+    /// <summary>
+    /// Builds each frame of the Punch! view: the ring and crowd as lines, the opponent as a low-poly model with hidden
+    /// lines removed (faces back to front, each filled before it's outlined), and the player's own fighter as a faint
+    /// see-through wireframe in the foreground. Engine-free, so the checks can render whole fights.
+    /// </summary>
+    public sealed class WireScene
+    {
+        public readonly WireCamera Camera = new WireCamera();
+        public CameraMode Mode = CameraMode.Behind;
+        public WireStyle Style = new WireStyle();
+        /// <summary>The fighter the player coaches (the camera sits behind it, and it's drawn as a ghost).</summary>
+        public int Player;
+        /// <summary>0-1: how loud the crowd is (bounces the heads).</summary>
+        public float Excitement;
+
+        /// <summary>Where the opponent's head and the player's head landed on screen this frame (for the HUD and checks).</summary>
+        public P2 OpponentHead, PlayerHead;
+        public float OpponentHeadDepth, OpponentHeight;
+        public bool OpponentHeadVisible;
+
+        private readonly List<V3> _verts = new List<V3>(4096);
+        private readonly List<Face> _faces = new List<Face>(512);
+        private readonly List<(float depth, int face)> _order = new List<(float, int)>(512);
+        private bool _cameraStarted;
+        private float _time;
+
+        private struct Face
+        {
+            public int Start, Count;
+            public WirePart Part;
+            public WireRegion Region;
+            public V3 Normal, Centre;
+        }
+
+        // ============================================================ frame
+
+        public void Build(PunchMatch m, WireRig[] rigs, float dt, DrawList list)
+        {
+            _time += dt;
+            list.Clear();
+            WireRig me = rigs[Player], them = rigs[1 - Player];
+            PlaceCamera(me, them, m.Config.RingSize, dt);
+
+            Crowd(m.Config.RingSize, list);
+            Ring(m.Config.RingSize, list);
+
+            // The opponent: solid, hidden lines removed.
+            BuildModel(them);
+            EmitSolid(them, m.Fighters[them.Index], Style.Fighters[them.Index], list);
+            Head(them, out OpponentHead, out OpponentHeadDepth, out OpponentHeadVisible);
+            OpponentHeight = Camera.ScreenSize(190f, MathF.Max(1f, OpponentHeadDepth));
+
+            // The player: a ghost in front (solid when the camera isn't behind it).
+            BuildModel(me);
+            if (Mode == CameraMode.Behind) EmitGhost(me, m.Fighters[me.Index], Style.Fighters[me.Index], list);
+            else EmitSolid(me, m.Fighters[me.Index], Style.Fighters[me.Index], list);
+            Head(me, out PlayerHead, out _, out _);
+        }
+
+        private void Head(WireRig r, out P2 screen, out float depth, out bool visible) =>
+            visible = Camera.Project(r.World[(int)Joint.Head], out screen, out depth);
+
+        // ============================================================ camera
+
+        private void PlaceCamera(WireRig me, WireRig them, float ring, float dt)
+        {
+            V3 d = new V3(them.Position.X - me.Position.X, 0f, them.Position.Z - me.Position.Z).Normalized;
+            V3 right = new V3(d.Z, 0f, -d.X);
+            V3 pos, target;
+            float fov;
+            switch (Mode)
+            {
+                case CameraMode.Side:
+                {
+                    V3 mid = V3.Lerp(me.Position, them.Position, 0.5f);
+                    pos = mid + right * 430f + V3.Up * 180f;
+                    target = mid + V3.Up * 115f;
+                    fov = 44f;
+                    break;
+                }
+                case CameraMode.Overhead:
+                {
+                    V3 c = new V3(ring * 0.5f, 0f, ring * 0.5f);
+                    pos = c + new V3(0f, 900f, -330f);
+                    target = c;
+                    fov = 50f;
+                    break;
+                }
+                default:
+                    // Behind and a little to the right of the player's fighter, above its head, looking at the opponent.
+                    pos = me.Position - d * 215f + right * 96f + V3.Up * 262f;
+                    target = V3.Lerp(me.Position, them.Position, 0.9f) + V3.Up * 138f;
+                    fov = 52f;
+                    break;
+            }
+            if (!_cameraStarted) { Camera.Position = pos; Camera.Target = target; _cameraStarted = true; }
+            else
+            {
+                float k = 1f - MathF.Exp(-dt * 6f);
+                Camera.Position = V3.Lerp(Camera.Position, pos, k);
+                Camera.Target = V3.Lerp(Camera.Target, target, k);
+            }
+            Camera.FovDegrees = fov;
+            Camera.Update();
+        }
+
+        // ============================================================ ring and crowd
+
+        private void Ring(float s, DrawList list)
+        {
+            // Canvas: a grid, then the ring's edge.
+            for (float x = 0f; x <= s + 0.1f; x += s / 8f)
+            {
+                Line(new V3(x, 0f, 0f), new V3(x, 0f, s), Style.Floor, 1.2f, list);
+                Line(new V3(0f, 0f, x), new V3(s, 0f, x), Style.Floor, 1.2f, list);
+            }
+            V3[] post = { new V3(0f, 0f, 0f), new V3(s, 0f, 0f), new V3(s, 0f, s), new V3(0f, 0f, s) };
+            const float apron = 40f;
+            V3[] edge = { new V3(-apron, 0f, -apron), new V3(s + apron, 0f, -apron), new V3(s + apron, 0f, s + apron), new V3(-apron, 0f, s + apron) };
+            for (int i = 0; i < 4; i++)
+            {
+                Line(edge[i], edge[(i + 1) % 4], Style.Ropes.Scaled(0.5f), 1.6f, list);
+                Line(post[i], post[i] + V3.Up * 150f, Style.Ropes, 3f, list);
+                foreach (float h in new[] { 55f, 90f, 125f })
+                    Line(post[i] + V3.Up * h, post[(i + 1) % 4] + V3.Up * h, Style.Ropes, 2.2f, list);
+            }
+        }
+
+        private void Crowd(float s, DrawList list)
+        {
+            // Rows rising away from each side, heads bobbing with the noise. Positions are fixed (a seeded pattern).
+            for (int side = 0; side < 4; side++)
+                for (int row = 0; row < 5; row++)
+                {
+                    float away = 110f + row * 60f, rise = row * 34f;
+                    int n = 24;
+                    for (int i = 0; i < n; i++)
+                    {
+                        float along = -90f + (s + 180f) * (i + 0.5f * (row & 1)) / n;
+                        V3 p = side switch
+                        {
+                            0 => new V3(along, 0f, -away),
+                            1 => new V3(s + away, 0f, along),
+                            2 => new V3(s - along, 0f, s + away),
+                            _ => new V3(-away, 0f, s - along),
+                        };
+                        float phase = (side * 131 + row * 17 + i * 7) * 0.37f;
+                        float bob = MathF.Abs(MathF.Sin(_time * (5f + (i % 3)) + phase)) * Excitement * 9f;
+                        V3 head = p + V3.Up * (rise + 66f + bob), sh = p + V3.Up * (rise + 46f + bob * 0.6f);
+                        if (!Camera.Project(head, out P2 hs, out float depth)) continue;
+                        if (depth > 2600f) continue;
+                        float fade = Math.Clamp(0.8f - depth / 2500f, 0.25f, 0.6f) * (0.65f + 0.35f * ((i * 7 + row * 3) % 5) / 4f);
+                        Rgba c = Style.Crowd.Scaled(fade);
+                        float r = Camera.ScreenSize(9f, depth);
+                        Circle(hs, r, c, 0f, depth, list);
+                        V3 across = side == 0 || side == 2 ? new V3(14f, 0f, 0f) : new V3(0f, 0f, 14f);
+                        Line(sh - across, sh + across, c, MathF.Max(1f, Camera.ScreenSize(10f, depth)), list);
+                    }
+                }
+        }
+
+        // ============================================================ the model
+
+        private void BuildModel(WireRig r)
+        {
+            _verts.Clear(); _faces.Clear();
+            V3[] j = r.World;
+            V3 right = r.Right, fwd = r.Forward;
+
+            V3 pelvis = j[(int)Joint.Pelvis], chest = j[(int)Joint.Chest];
+            V3 spine = (chest - pelvis).Normalized;
+            Prism(pelvis - spine * 18f, pelvis + spine * 2f, 20f, 14f, 19f, 13f, 8, right, WirePart.Trunks, false);
+            Prism(pelvis + spine * 2f, chest + spine * 10f, 19f, 13f, 33f, 17f, 8, right, WirePart.Torso, true);
+            Prism(j[(int)Joint.Neck], j[(int)Joint.Neck] + spine * 10f, 8f, 8f, 7f, 7f, 6, right, WirePart.Neck, false);
+            HeadModel(j[(int)Joint.Head], right, fwd);
+
+            Limb(j[(int)Joint.ShoulderL], j[(int)Joint.ElbowL], 10f, 7.5f, WirePart.UpperArmL, right);
+            Limb(j[(int)Joint.ElbowL], j[(int)Joint.GloveL], 7.5f, 6.5f, WirePart.ForearmL, right);
+            Glove(j[(int)Joint.ElbowL], j[(int)Joint.GloveL], WirePart.GloveL, right);
+            Limb(j[(int)Joint.ShoulderR], j[(int)Joint.ElbowR], 10f, 7.5f, WirePart.UpperArmR, right);
+            Limb(j[(int)Joint.ElbowR], j[(int)Joint.GloveR], 7.5f, 6.5f, WirePart.ForearmR, right);
+            Glove(j[(int)Joint.ElbowR], j[(int)Joint.GloveR], WirePart.GloveR, right);
+
+            Limb(j[(int)Joint.HipL], j[(int)Joint.KneeL], 12f, 9f, WirePart.ThighL, right);
+            Limb(j[(int)Joint.KneeL], j[(int)Joint.FootL], 7.5f, 5.5f, WirePart.ShinL, right);
+            Limb(j[(int)Joint.FootL], j[(int)Joint.FootL] + fwd * 17f, 5f, 4.5f, WirePart.FootL, right);
+            Limb(j[(int)Joint.HipR], j[(int)Joint.KneeR], 12f, 9f, WirePart.ThighR, right);
+            Limb(j[(int)Joint.KneeR], j[(int)Joint.FootR], 7.5f, 5.5f, WirePart.ShinR, right);
+            Limb(j[(int)Joint.FootR], j[(int)Joint.FootR] + fwd * 17f, 5f, 4.5f, WirePart.FootR, right);
+        }
+
+        private void Limb(V3 a, V3 b, float ra, float rb, WirePart part, V3 right) => Prism(a, b, ra, ra, rb, rb, 6, right, part, false);
+
+        private void Glove(V3 elbow, V3 wrist, WirePart part, V3 right)
+        {
+            V3 dir = (wrist - elbow).Normalized;
+            Prism(wrist - dir * 3f, wrist + dir * 17f, 12f, 12f, 11f, 11f, 8, right, part, false);
+        }
+
+        /// <summary>A tapered prism from a to b with elliptical ends (radii along <paramref name="right"/> and across it).</summary>
+        private void Prism(V3 a, V3 b, float raU, float raV, float rbU, float rbV, int sides, V3 right, WirePart part, bool ribs)
+        {
+            V3 axis = (b - a).Normalized;
+            V3 u = right - axis * V3.Dot(right, axis);
+            if (u.Length < 0.2f) u = V3.Cross(axis, V3.Up);
+            u = u.Normalized;
+            V3 v = V3.Cross(axis, u).Normalized;
+            int baseA = _verts.Count;
+            for (int i = 0; i < sides; i++)
+            {
+                float t = (i + 0.5f) * MathF.PI * 2f / sides, c = MathF.Cos(t), s = MathF.Sin(t);
+                _verts.Add(a + u * (c * raU) + v * (s * raV));
+            }
+            int baseB = _verts.Count;
+            for (int i = 0; i < sides; i++)
+            {
+                float t = (i + 0.5f) * MathF.PI * 2f / sides, c = MathF.Cos(t), s = MathF.Sin(t);
+                _verts.Add(b + u * (c * rbU) + v * (s * rbV));
+            }
+            V3 mid = (a + b) * 0.5f;
+            for (int i = 0; i < sides; i++)
+            {
+                int n = (i + 1) % sides;
+                int start = _verts.Count;
+                _verts.Add(_verts[baseA + i]); _verts.Add(_verts[baseA + n]); _verts.Add(_verts[baseB + n]); _verts.Add(_verts[baseB + i]);
+                V3 centre = (_verts[start] + _verts[start + 1] + _verts[start + 2] + _verts[start + 3]) * 0.25f;
+                V3 normal = centre - (mid + axis * V3.Dot(centre - mid, axis));
+                WireRegion region = WireRegion.None;
+                if (ribs)
+                {
+                    float side = V3.Dot(normal.Normalized, right);
+                    if (side > 0.55f) region = WireRegion.RibsR; else if (side < -0.55f) region = WireRegion.RibsL;
+                }
+                _faces.Add(new Face { Start = start, Count = 4, Part = part, Region = region, Normal = normal.Normalized, Centre = centre });
+            }
+            AddCap(baseA, sides, -axis, part);
+            AddCap(baseB, sides, axis, part);
+        }
+
+        private void AddCap(int ringStart, int sides, V3 normal, WirePart part)
+        {
+            int start = _verts.Count;
+            V3 c = V3.Zero;
+            for (int i = 0; i < sides; i++) { V3 p = _verts[ringStart + i]; _verts.Add(p); c = c + p; }
+            _faces.Add(new Face { Start = start, Count = sides, Part = part, Normal = normal, Centre = c * (1f / sides) });
+        }
+
+        /// <summary>A faceted head: jaw, cheek, brow and crown rings of eight, a chin point and a top point.</summary>
+        private void HeadModel(V3 centre, V3 right, V3 fwd)
+        {
+            (float y, float rx, float rz, float dz)[] rings = { (-12f, 8f, 9f, 2f), (-2f, 11f, 12f, 1f), (8f, 11f, 12f, 0f), (15f, 7.5f, 8.5f, -1f) };
+            const int n = 8;
+            int first = _verts.Count;
+            foreach (var (y, rx, rz, dz) in rings)
+                for (int k = 0; k < n; k++)
+                {
+                    float t = (k + 0.5f) * MathF.PI * 2f / n;   // 0 = straight ahead
+                    _verts.Add(centre + right * (MathF.Sin(t) * rx) + V3.Up * y + fwd * (MathF.Cos(t) * rz + dz));
+                }
+            V3 chin = centre + V3.Up * -17f + fwd * 6f, top = centre + V3.Up * 19f;
+
+            for (int ring = 0; ring < rings.Length - 1; ring++)
+                for (int k = 0; k < n; k++)
+                {
+                    int a = first + ring * n + k, b = first + ring * n + (k + 1) % n;
+                    int start = _verts.Count;
+                    _verts.Add(_verts[a]); _verts.Add(_verts[b]); _verts.Add(_verts[b + n]); _verts.Add(_verts[a + n]);
+                    V3 c = (_verts[start] + _verts[start + 1] + _verts[start + 2] + _verts[start + 3]) * 0.25f;
+                    float t = (k + 1f) * MathF.PI * 2f / n;     // the face's middle angle
+                    float side = MathF.Sin(t), front = MathF.Cos(t);
+                    WireRegion region = WireRegion.None;
+                    if (ring == 1 && front > 0.3f) region = side < 0f ? WireRegion.EyeL : WireRegion.EyeR;
+                    else if (ring <= 1 && front > -0.5f && MathF.Abs(side) > 0.3f) region = side < 0f ? WireRegion.CheekL : WireRegion.CheekR;
+                    _faces.Add(new Face { Start = start, Count = 4, Part = WirePart.Head, Region = region, Normal = (c - centre).Normalized, Centre = c });
+                }
+            for (int k = 0; k < n; k++)
+            {
+                int a = first + k, b = first + (k + 1) % n;
+                Tri(_verts[b], _verts[a], chin, centre);
+                int ta = first + (rings.Length - 1) * n + k, tb = first + (rings.Length - 1) * n + (k + 1) % n;
+                Tri(_verts[ta], _verts[tb], top, centre);
+            }
+        }
+
+        private void Tri(V3 a, V3 b, V3 c, V3 headCentre)
+        {
+            int start = _verts.Count;
+            _verts.Add(a); _verts.Add(b); _verts.Add(c);
+            V3 centre = (a + b + c) * (1f / 3f);
+            _faces.Add(new Face { Start = start, Count = 3, Part = WirePart.Head, Normal = (centre - headCentre).Normalized, Centre = centre });
+        }
+
+        // ============================================================ emitting
+
+        private bool FacesCamera(in Face f) => V3.Dot(f.Normal, Camera.Position - f.Centre) > 0f;
+
+        private void EmitSolid(WireRig rig, PunchFighter f, Rgba colour, DrawList list)
+        {
+            _order.Clear();
+            for (int i = 0; i < _faces.Count; i++)
+            {
+                Face face = _faces[i];
+                if (!FacesCamera(face)) continue;
+                float depth = Camera.ToCamera(face.Centre).Z;
+                if (depth < Camera.Near) continue;
+                _order.Add((depth, i));
+            }
+            _order.Sort((a, b) => b.depth.CompareTo(a.depth)); // far first
+            Rgba fill = Rgba.Lerp(Style.Background, colour, 0.06f);
+            foreach (var (depth, i) in _order)
+            {
+                Face face = _faces[i];
+                if (!ProjectFace(face, list, out int start)) continue;
+                Rgba stroke = FaceColour(rig, f, face, colour);
+                float fade = Math.Clamp(1.15f - depth / 1400f, 0.5f, 1f);
+                float width = Math.Clamp(Camera.ScreenSize(0.75f, depth), 1.1f, 3.2f) * (1f + 0.5f * TellAmount(rig, face.Part));
+                list.Items.Add(new DrawItem { Kind = DrawKind.Polygon, Start = start, Count = face.Count, Fill = fill, Stroke = stroke.Scaled(fade), Width = width, Depth = depth });
+            }
+        }
+
+        private void EmitGhost(WireRig rig, PunchFighter f, Rgba colour, DrawList list)
+        {
+            for (int i = 0; i < _faces.Count; i++)
+            {
+                Face face = _faces[i];
+                if (!FacesCamera(face)) continue;
+                float depth = Camera.ToCamera(face.Centre).Z;
+                if (depth < Camera.Near || !ProjectFace(face, list, out int start)) continue;
+                Rgba stroke = FaceColour(rig, f, face, colour).WithAlpha(0.17f);
+                list.Items.Add(new DrawItem { Kind = DrawKind.Polygon, Start = start, Count = face.Count, Fill = default, Stroke = stroke, Width = 1.1f, Depth = depth });
+            }
+        }
+
+        private bool ProjectFace(in Face face, DrawList list, out int start)
+        {
+            start = list.Points.Count;
+            for (int k = 0; k < face.Count; k++)
+            {
+                if (!Camera.Project(_verts[face.Start + k], out P2 p, out _)) { list.Points.RemoveRange(start, list.Points.Count - start); return false; }
+                list.Points.Add(p);
+            }
+            return true;
+        }
+
+        private static float TellAmount(WireRig rig, WirePart part)
+        {
+            if (rig.Tell <= 0f) return 0f;
+            bool left = part == WirePart.UpperArmL || part == WirePart.ForearmL || part == WirePart.GloveL;
+            bool right = part == WirePart.UpperArmR || part == WirePart.ForearmR || part == WirePart.GloveR;
+            if (!(left && rig.TellHand == Side.Left) && !(right && rig.TellHand == Side.Right)) return 0f;
+            return MathF.Pow(rig.Tell, 1.5f);
+        }
+
+        private Rgba FaceColour(WireRig rig, PunchFighter f, in Face face, Rgba colour)
+        {
+            Rgba c = colour;
+            float flicker = 0.75f + 0.25f * MathF.Sin(_time * 17f + (int)face.Region);
+            switch (face.Region)
+            {
+                case WireRegion.CheekL: c = Rgba.Lerp(c, Style.Hurt, f.Cheek[0] * 0.85f * flicker); break;
+                case WireRegion.CheekR: c = Rgba.Lerp(c, Style.Hurt, f.Cheek[1] * 0.85f * flicker); break;
+                case WireRegion.EyeL: c = Rgba.Lerp(c, Style.Swelling, f.Eye[0] * 0.9f * flicker); break;
+                case WireRegion.EyeR: c = Rgba.Lerp(c, Style.Swelling, f.Eye[1] * 0.9f * flicker); break;
+                case WireRegion.RibsL: c = Rgba.Lerp(c, Style.Hurt, f.Ribs[0] * 0.85f * flicker); break;
+                case WireRegion.RibsR: c = Rgba.Lerp(c, Style.Hurt, f.Ribs[1] * 0.85f * flicker); break;
+            }
+            float tell = TellAmount(rig, face.Part);
+            if (tell > 0f) c = Rgba.Lerp(c, Style.Tell, tell);
+            bool flashHere = rig.FlashZone == Zone.Head ? face.Part == WirePart.Head || face.Part == WirePart.Neck : face.Part == WirePart.Torso;
+            if (flashHere && rig.Flash > 0.02f) c = Rgba.Lerp(c, Style.Flash, rig.Flash);
+            return c;
+        }
+
+        private void Line(V3 a, V3 b, Rgba colour, float width, DrawList list)
+        {
+            if (!Camera.ProjectSegment(a, b, out P2 sa, out P2 sb, out float depth)) return;
+            float fade = Math.Clamp(1.2f - depth / 1500f, 0.3f, 1f);
+            int start = list.Points.Count;
+            list.Points.Add(sa); list.Points.Add(sb);
+            list.Items.Add(new DrawItem { Kind = DrawKind.Line, Start = start, Count = 2, Stroke = colour.Scaled(fade), Width = width * Math.Clamp(500f / MathF.Max(depth, 1f), 0.5f, 1.4f), Depth = depth });
+        }
+
+        private static void Circle(P2 c, float r, Rgba colour, float width, float depth, DrawList list)
+        {
+            int start = list.Points.Count;
+            list.Points.Add(c);
+            list.Items.Add(new DrawItem { Kind = DrawKind.Circle, Start = start, Count = 1, Radius = r, Stroke = colour, Width = width, Depth = depth });
+        }
+    }
+}
