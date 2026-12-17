@@ -150,7 +150,7 @@ MonoBehaviour:
     CalledDroneSeconds: 15
     CalledDroneSpeed: 70
     ZoneEnabled: 1
-    ZoneAppearFraction: 0.3
+    ZoneAppearFraction: 0.14
     ZoneMoveSeconds: 5
     ZoneRadius: 90
     ZoneHoldToWin: 15
