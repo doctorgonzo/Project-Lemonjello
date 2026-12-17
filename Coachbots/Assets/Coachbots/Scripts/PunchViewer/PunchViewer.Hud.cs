@@ -23,6 +23,7 @@ namespace Coachbots.PunchViewer
         {
             if (_introLeft > 0f) { DrawIntro(); return; }
             DrawTop();
+            DrawCommentary();
             DrawOrdersCard();
             DrawCentreMessages();
             DrawVoice();
@@ -233,6 +234,7 @@ namespace Coachbots.PunchViewer
         {
             PunchResult r = _match.Result;
             Shade(0.55f);
+            if (_showReport) { DrawCoachingReport(); return; }
             Panel(new Vector2(-500f, -200f), new Vector2(500f, 330f));
             Color wc = r.Winner < 0 ? NeonPalette.Bright : NeonPalette.Teams[r.Winner];
             _canvas.Text(PunchReport.Headline(_match), new Vector2(0f, 270f), 34f, wc, TextAlign.Center, 1.1f);
@@ -258,6 +260,37 @@ namespace Coachbots.PunchViewer
             FighterLine[] all = PunchReport.Lines(_match.Events);
             Columns(all, n > 0 ? 100f : 180f);
             _canvas.Text(CareerLine(), new Vector2(0f, -170f), 11f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+            _canvas.Text("R  COACHING REPORT", new Vector2(0f, -190f), 9f, NeonPalette.Amber, TextAlign.Center, 0.2f);
+        }
+
+        private bool _showReport;
+        private List<CoachingRow> _reportRows;
+
+        /// <summary>Every plan you gave, when, and what came of it: green worked, red hurt you.</summary>
+        private void DrawCoachingReport()
+        {
+            _reportRows ??= PunchCoaching.Build(_match, 0);
+            const int MaxRows = 14;
+            int shown = Mathf.Min(MaxRows, _reportRows.Count);
+            float rowH = 34f, top = 300f;
+            Vector2 min = new Vector2(-720f, top - 90f - shown * rowH), max = new Vector2(720f, top + 40f);
+            Panel(min, max);
+            _canvas.Text("COACHING REPORT", new Vector2(0f, top), 22f, NeonPalette.Amber, TextAlign.Center, 0.8f);
+            _canvas.Text("EVERY PLAN YOU GAVE, AND WHAT CAME OF IT", new Vector2(0f, top - 28f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            float y = top - 70f;
+            // The last rows if there are too many (the end of the fight matters most).
+            for (int i = _reportRows.Count - shown; i < _reportRows.Count; i++)
+            {
+                CoachingRow r = _reportRows[i];
+                Color verdict = r.Verdict > 0 ? NeonPalette.Teams[0] : r.Verdict < 0 ? NeonPalette.Red : NeonPalette.TextDim;
+                _canvas.Text(PunchCoaching.When(_match, r), new Vector2(min.x + 28f, y), 11f, NeonPalette.TextDim, TextAlign.Left, 0f);
+                _canvas.Text(PunchReport.OrdersCard(r.Orders), new Vector2(min.x + 120f, y), 11f, NeonPalette.Bright, TextAlign.Left, 0.1f);
+                _canvas.Text(r.Note, new Vector2(min.x + 120f, y - 15f), 9f, verdict, TextAlign.Left, 0.1f);
+                _canvas.Text(r.Verdict > 0 ? "WORKED" : r.Verdict < 0 ? "HURT YOU" : "EVEN", new Vector2(max.x - 28f, y), 11f, verdict, TextAlign.Right, 0.3f);
+                y -= rowH;
+            }
+            if (_reportRows.Count > shown) _canvas.Text($"(AND {_reportRows.Count - shown} EARLIER)", new Vector2(0f, y + 8f), 9f, NeonPalette.TextDim, TextAlign.Center, 0f);
+            _canvas.Text("R  BACK TO THE RESULT   ·   " + CareerLine(), new Vector2(0f, min.y + 22f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
         }
 
         private void Panel(Vector2 min, Vector2 max)

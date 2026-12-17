@@ -116,7 +116,7 @@ namespace Coachbots.Dev
                     else { apart++; if (isClear) clear++; }
                     // The opponent's faces (the filled ones) come back to front.
                     float last = float.MaxValue; bool ok = true;
-                    foreach (DrawItem it in list.Items) if (it.Kind == DrawKind.Polygon && it.Fill.A > 0f) { if (it.Depth > last + 1e-3f) { ok = false; break; } last = it.Depth; }
+                    foreach (DrawItem it in list.Items) if (it.Kind == DrawKind.Polygon && it.Fill.A > 0f && !it.NoGlow) { if (it.Depth > last + 1e-3f) { ok = false; break; } last = it.Depth; }
                     if (ok) sorted++;
                 }
                 plain.RunToEnd();

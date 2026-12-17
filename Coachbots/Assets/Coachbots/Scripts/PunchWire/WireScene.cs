@@ -17,6 +17,17 @@ namespace Coachbots.PunchWire
         public int Start, Count;
         public float Radius, Width, Depth;
         public Rgba Fill, Stroke;
+        /// <summary>Drawn without the glow halo (the crowd: hundreds of them, the halo would cost more than it shows).</summary>
+        public bool NoGlow;
+    }
+
+    /// <summary>A line of text in the scene (a spectator's sign): centre, cap height, colour, depth.</summary>
+    public struct DrawLabel
+    {
+        public P2 At;
+        public float Height, Depth;
+        public string Text;
+        public Rgba Colour;
     }
 
     /// <summary>What a frame draws, in order: crowd, ring, opponent (back to front), the player's ghost.</summary>
@@ -24,7 +35,9 @@ namespace Coachbots.PunchWire
     {
         public readonly List<P2> Points = new List<P2>(8192);
         public readonly List<DrawItem> Items = new List<DrawItem>(2048);
-        public void Clear() { Points.Clear(); Items.Clear(); }
+        /// <summary>Text to draw over the frame (the crowd's signs), with the depth it sits at.</summary>
+        public readonly List<DrawLabel> Labels = new List<DrawLabel>(16);
+        public void Clear() { Points.Clear(); Items.Clear(); Labels.Clear(); }
     }
 
     /// <summary>The colours a frame uses (the view passes its palette in; this side has no engine colours).</summary>
@@ -57,6 +70,10 @@ namespace Coachbots.PunchWire
         public float Excitement;
         /// <summary>Between rounds: the camera leans in through the ropes at the player's fighter on its stool (you're the coach).</summary>
         public bool Corner;
+        /// <summary>Who the crowd roots for and how they feel (null: an anonymous grey crowd).</summary>
+        public WireCrowd People;
+        /// <summary>The opponent's screen bounds this frame (signs' text is kept off it).</summary>
+        public P2 OpponentMin, OpponentMax;
 
         /// <summary>Where the opponent's head and the player's head landed on screen this frame (for the HUD and checks).</summary>
         public P2 OpponentHead, PlayerHead;
@@ -93,7 +110,15 @@ namespace Coachbots.PunchWire
 
             // The opponent: solid, hidden lines removed.
             BuildModel(them);
+            int firstPoint = list.Points.Count;
             EmitSolid(them, m.Fighters[them.Index], Style.Fighters[them.Index], list);
+            OpponentMin = new P2(float.MaxValue, float.MaxValue); OpponentMax = new P2(float.MinValue, float.MinValue);
+            for (int k = firstPoint; k < list.Points.Count; k++)
+            {
+                P2 q = list.Points[k];
+                OpponentMin = new P2(MathF.Min(OpponentMin.X, q.X), MathF.Min(OpponentMin.Y, q.Y));
+                OpponentMax = new P2(MathF.Max(OpponentMax.X, q.X), MathF.Max(OpponentMax.Y, q.Y));
+            }
             Head(them, out OpponentHead, out OpponentHeadDepth, out OpponentHeadVisible);
             OpponentHeight = Camera.ScreenSize(190f, MathF.Max(1f, OpponentHeadDepth));
 
@@ -238,38 +263,132 @@ namespace Coachbots.PunchWire
             }
         }
 
+        // ------------------------------------------------------------ the crowd: low-poly meeples
+
+        /// <summary>A meeple's outline, right half from the top of the head down to the crotch, arms down and arms up.</summary>
+        private static readonly float[] MeepleDown = { 6, 57, 7.5f, 50, 5, 46, 15, 43, 17, 35, 9, 32, 10, 14, 12, 0, 4, 0 };
+        private static readonly float[] MeepleUp = { 6, 57, 7.5f, 50, 5, 47, 9, 63, 14.5f, 61, 10, 38, 10, 14, 12, 0, 4, 0 };
+        private const int MeepleHalf = 9, MeeplePoints = MeepleHalf * 2 + 2;
+        private const float MeepleDepth = 4.5f;
+
+        private readonly List<(float depth, int index)> _crowdOrder = new List<(float, int)>(WireCrowd.Count);
+        private readonly V3[] _front = new V3[MeeplePoints], _back = new V3[MeeplePoints];
+        private readonly V3[] _quad = new V3[4];
+
+        /// <summary>Where spectator <paramref name="i"/> stands, the way it faces (towards the ring) and its row's rise.</summary>
+        private static V3 Seat(int i, float s, out V3 facing, out float rise)
+        {
+            int side = i / (WireCrowd.Rows * WireCrowd.PerRow), row = i / WireCrowd.PerRow % WireCrowd.Rows, k = i % WireCrowd.PerRow;
+            float away = 110f + row * 60f;
+            rise = row * 34f;
+            float along = -90f + (s + 180f) * (k + 0.5f * (row & 1)) / WireCrowd.PerRow;
+            switch (side)
+            {
+                case 0: facing = new V3(0f, 0f, 1f); return new V3(along, rise, -away);
+                case 1: facing = new V3(-1f, 0f, 0f); return new V3(s + away, rise, along);
+                case 2: facing = new V3(0f, 0f, -1f); return new V3(s - along, rise, s + away);
+                default: facing = new V3(1f, 0f, 0f); return new V3(-away, rise, s - along);
+            }
+        }
+
         private void Crowd(float s, DrawList list)
         {
-            // Rows rising away from each side, heads bobbing with the noise. Positions are fixed (a seeded pattern).
-            for (int side = 0; side < 4; side++)
-                for (int row = 0; row < 5; row++)
-                {
-                    float away = 110f + row * 60f, rise = row * 34f;
-                    int n = 24;
-                    for (int i = 0; i < n; i++)
-                    {
-                        float along = -90f + (s + 180f) * (i + 0.5f * (row & 1)) / n;
-                        V3 p = side switch
-                        {
-                            0 => new V3(along, 0f, -away),
-                            1 => new V3(s + away, 0f, along),
-                            2 => new V3(s - along, 0f, s + away),
-                            _ => new V3(-away, 0f, s - along),
-                        };
-                        float phase = (side * 131 + row * 17 + i * 7) * 0.37f;
-                        float bob = MathF.Abs(MathF.Sin(_time * (5f + (i % 3)) + phase)) * Excitement * 9f;
-                        V3 head = p + V3.Up * (rise + 66f + bob), sh = p + V3.Up * (rise + 46f + bob * 0.6f);
-                        if (!Camera.Project(head, out P2 hs, out float depth)) continue;
-                        if (depth > 2600f || depth < 380f) continue; // none right on the lens
-                        float fade = Math.Clamp(0.8f - depth / 2500f, 0.25f, 0.6f) * (0.65f + 0.35f * ((i * 7 + row * 3) % 5) / 4f);
-                        Rgba c = Style.Crowd.Scaled(fade);
-                        float r = Camera.ScreenSize(9f, depth);
-                        Circle(hs, r, c, 0f, depth, list);
-                        V3 across = side == 0 || side == 2 ? new V3(14f, 0f, 0f) : new V3(0f, 0f, 14f);
-                        Line(sh - across, sh + across, c, MathF.Max(1f, Camera.ScreenSize(10f, depth)), list);
-                    }
-                }
+            // Far to near, so nearer meeples hide the ones behind them.
+            _crowdOrder.Clear();
+            for (int i = 0; i < WireCrowd.Count; i++)
+            {
+                V3 at = Seat(i, s, out _, out _);
+                float depth = Camera.ToCamera(at + V3.Up * 40f).Z;
+                if (depth > 2600f || depth < 380f) continue; // none right on the lens
+                _crowdOrder.Add((depth, i));
+            }
+            _crowdOrder.Sort((a, b) => b.depth.CompareTo(a.depth));
+            foreach ((float depth, int i) in _crowdOrder) Meeple(i, s, depth, list);
         }
+
+        private void Meeple(int i, float s, float depth, DrawList list)
+        {
+            V3 at = Seat(i, s, out V3 n, out _);
+            V3 across = new V3(n.Z, 0f, -n.X);
+            Spectator who = People != null ? People.People[i] : default;
+            if (People == null) who.Side = -1;
+            float mood = who.Mood, phase = (i * 7 + (i / WireCrowd.PerRow) * 17) * 0.37f;
+            bool sign = who.Sign != null;
+
+            // On its feet and bouncing when its fighter is doing well (or anyone's excited); slumped when it isn't.
+            float up = MathF.Max(0f, mood);
+            float bounce = MathF.Abs(MathF.Sin(_time * (5.5f + i % 3) + phase));
+            float jump = bounce * (Excitement * 6f + up * 16f);
+            float arms = sign ? 1f : Math.Clamp((up - 0.25f) * 2f, 0f, 1f) * (0.6f + 0.4f * bounce);
+            float slump = MathF.Max(0f, -mood);
+            float tall = 1.05f * (1f - 0.14f * slump);
+            float lean = slump * 10f;
+            float sway = MathF.Sin(_time * 1.3f + phase) * 1.5f * (1f + Excitement);
+
+            // Its colour: the fighter it's rooting for (neutrals stay grey), faded with distance.
+            float fade = Math.Clamp(0.95f - depth / 2400f, 0.3f, 0.75f) * (0.75f + 0.25f * ((i * 7) % 5) / 4f);
+            Rgba colour = who.Side >= 0 ? Rgba.Lerp(Style.Crowd, Style.Fighters[who.Side], who.Tint * (0.55f + 0.45f * MathF.Abs(mood))) : Style.Crowd;
+            colour = colour.Scaled(fade * (0.8f + 0.35f * up));
+
+            for (int k = 0; k < MeeplePoints; k++)
+            {
+                float x, y;
+                if (k == 0) { x = 0f; y = 60f; }
+                else if (k == MeepleHalf + 1) { x = 0f; y = 9f; }
+                else
+                {
+                    int h = k <= MeepleHalf ? k - 1 : MeeplePoints - 1 - k;   // the same point on either half
+                    x = Lerp(MeepleDown[h * 2], MeepleUp[h * 2], arms) * (k <= MeepleHalf ? 1f : -1f);
+                    y = Lerp(MeepleDown[h * 2 + 1], MeepleUp[h * 2 + 1], arms);
+                }
+                V3 p = at + across * (x * 1.05f + sway * y / 60f) + V3.Up * (y * tall + jump) + n * (lean * y / 60f);
+                _front[k] = p + n * MeepleDepth;
+                _back[k] = p - n * MeepleDepth;
+            }
+
+            Rgba fill = Style.Background;
+            V3 centre = at + V3.Up * 32f;
+            // Near ones are solid: the sides that face the camera, then the face. Far ones are just the face.
+            if (depth < 720f)
+                for (int k = 0; k < MeeplePoints; k++)
+                {
+                    int k2 = (k + 1) % MeeplePoints;
+                    _quad[0] = _front[k]; _quad[1] = _front[k2]; _quad[2] = _back[k2]; _quad[3] = _back[k];
+                    V3 qc = (_quad[0] + _quad[2]) * 0.5f;
+                    V3 normal = V3.Cross(_quad[1] - _quad[0], _quad[3] - _quad[0]);
+                    if (V3.Dot(normal, qc - centre) < 0f) normal = -normal;
+                    if (V3.Dot(normal, Camera.Position - qc) <= 0f) continue;
+                    Poly(_quad, 4, fill, colour.Scaled(0.6f), 1f, depth, list);
+                }
+            V3[] face = V3.Dot(n, Camera.Position - at) > 0f ? _front : _back;
+            Poly(face, MeeplePoints, fill, colour, depth < 720f ? 1.4f : 1.1f, depth, list);
+
+            if (sign)
+            {
+                // The sign, held up over its head, and the words on it.
+                V3 c = at + V3.Up * (63f * tall + jump + 18f) + n * (MeepleDepth + 2f);
+                float half = 9f + who.Sign.Length * 4.1f; // sized to the words
+                _quad[0] = c - across * half + V3.Up * 13f; _quad[1] = c + across * half + V3.Up * 13f;
+                _quad[2] = c + across * half - V3.Up * 13f; _quad[3] = c - across * half - V3.Up * 13f;
+                Rgba team = who.Side >= 0 ? Style.Fighters[who.Side] : Style.Flash;
+                Poly(_quad, 4, Style.Background.Scaled(1.6f), team, 1.6f, depth, list);
+                if (Camera.Project(c, out P2 sc, out float sd))
+                    list.Labels.Add(new DrawLabel { At = sc, Height = Camera.ScreenSize(11f, sd), Depth = sd, Text = who.Sign, Colour = team });
+            }
+        }
+
+        private void Poly(V3[] pts, int count, Rgba fill, Rgba stroke, float width, float depth, DrawList list)
+        {
+            int start = list.Points.Count;
+            for (int k = 0; k < count; k++)
+            {
+                if (!Camera.Project(pts[k], out P2 p, out _)) { list.Points.RemoveRange(start, list.Points.Count - start); return; }
+                list.Points.Add(p);
+            }
+            list.Items.Add(new DrawItem { Kind = DrawKind.Polygon, Start = start, Count = count, Fill = fill, Stroke = stroke, Width = width, Depth = depth, NoGlow = true });
+        }
+
+        private static float Lerp(float a, float b, float t) => a + (b - a) * t;
 
         // ============================================================ the model
 

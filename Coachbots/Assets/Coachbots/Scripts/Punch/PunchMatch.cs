@@ -19,12 +19,15 @@ namespace Coachbots.Punch
         private readonly PunchFighter[] _f;
         private readonly List<PunchEvent> _events = new List<PunchEvent>();
         private readonly List<int[]> _roundScores = new List<int[]>();
+        private readonly List<OrderChange> _orderLog = new List<OrderChange>();
 
         public PunchConfig Config => _cfg;
         public IReadOnlyList<PunchFighter> Fighters => _f;
         public IReadOnlyList<PunchEvent> Events => _events;
         /// <summary>Judges' cards: one [fighter 0, fighter 1] pair per finished round.</summary>
         public IReadOnlyList<int[]> RoundScores => _roundScores;
+        /// <summary>Every plan each fighter fought on, from when it took effect (the coaching report reads it).</summary>
+        public IReadOnlyList<OrderChange> OrderLog => _orderLog;
         public PunchPhase Phase { get; private set; } = PunchPhase.Fighting;
         public PunchResult Result { get; private set; }
         public bool IsOver => Phase == PunchPhase.Over;
@@ -46,6 +49,28 @@ namespace Coachbots.Punch
             if (style0 != null) _f[0].Style = style0;
             if (style1 != null) _f[1].Style = style1;
             PlaceForRound();
+            for (int i = 0; i < 2; i++) LogOrders(_f[i]);
+        }
+
+        /// <summary>
+        /// Notes a fighter's plan as it takes effect. Set between rounds (or before the first bell), it counts from the
+        /// next round's first tick; a change that replaces one made at the same moment overwrites it.
+        /// </summary>
+        private void LogOrders(PunchFighter f)
+        {
+            bool between = Phase == PunchPhase.BetweenRounds;
+            var c = new OrderChange
+            {
+                Fighter = f.Index, Orders = f.Orders.Clone(),
+                Round = between ? Round + 1 : Round, RoundTick = between ? 0 : RoundTick, Tick = between ? Tick + 1 : Tick,
+            };
+            for (int i = _orderLog.Count - 1; i >= 0; i--)
+            {
+                if (_orderLog[i].Fighter != f.Index) continue;
+                if (_orderLog[i].Tick >= c.Tick) { _orderLog.RemoveAt(i); continue; }
+                break;
+            }
+            _orderLog.Add(c);
         }
 
         private CVec Centre => new CVec(_cfg.RingSize * 0.5f, _cfg.RingSize * 0.5f);
@@ -73,6 +98,7 @@ namespace Coachbots.Punch
                 f.Orders = orders.Clone(); f.PendingOrders = null; f.PendingAt = -1;
                 if (f.Down) RefreshGetUp(f);
                 Add(PunchEventType.OrdersApplied, fighter);
+                LogOrders(f);
                 return true;
             }
             int cooldown = (int)MathF.Round(_cfg.OrderCooldownSeconds * _cfg.TickRate);
@@ -113,6 +139,7 @@ namespace Coachbots.Punch
                 f.Orders = f.PendingOrders; f.PendingOrders = null; f.PendingAt = -1;
                 if (f.Down) RefreshGetUp(f);
                 Add(PunchEventType.OrdersApplied, f.Index);
+                LogOrders(f);
             }
         }
 

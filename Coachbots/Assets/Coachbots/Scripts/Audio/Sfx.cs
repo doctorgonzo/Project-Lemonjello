@@ -15,6 +15,8 @@ namespace Coachbots.Audio
         Pickup, Repair, ZoneAppeared, ZoneMoved, SittingDuck,
         // SALVO: the artillery, the clock, the radio, the shop.
         Launch, BlastSmall, BlastBig, BlastHuge, Thud, Split, ClockTick, Buzzer, Radio, Cash,
+        // Punch!: the bell and the leather.
+        Bell, PunchHead, PunchBody, PunchBlock,
     }
 
     /// <summary>
@@ -45,6 +47,9 @@ namespace Coachbots.Audio
                 case SfxId.BlastSmall: return 0.35f;
                 case SfxId.Launch: return 0.28f;
                 case SfxId.ClockTick: return 0.2f;
+                case SfxId.Bell: return 0.5f;
+                case SfxId.PunchHead: case SfxId.PunchBody: return 0.4f;
+                case SfxId.PunchBlock: return 0.25f;
                 case SfxId.Radio: return 0.22f;
                 default: return 0.3f;
             }
@@ -245,6 +250,45 @@ namespace Coachbots.Audio
                         bp.Run(rng.Bipolar());
                         float chirp = t > 0.05f ? Sine(t < 0.11f ? 1319f : 1760f, t) * Env(t - 0.05f, 0.002f, 0.06f) : 0f;
                         return bp.Band * Env(t, 0.001f, 0.025f) * 1.2f + chirp * 0.7f;
+                    });
+                case SfxId.Bell:
+                {
+                    // The ring bell: a bright strike, then inharmonic partials ringing out, with a little beat.
+                    float[] hz = { 830f, 1988f, 2763f, 3570f, 837f };
+                    float[] amp = { 1f, 0.55f, 0.35f, 0.2f, 0.6f };
+                    float[] decay = { 0.55f, 0.32f, 0.2f, 0.12f, 0.5f };
+                    return Make(rate, 1f, (t, i) =>
+                    {
+                        float x = 0f;
+                        for (int k = 0; k < hz.Length; k++) x += Sine(hz[k], t) * amp[k] * Env(t, 0.001f, decay[k]);
+                        if (i == 0) bp.Set(4200f, 2f, rate);
+                        bp.Run(rng.Bipolar());
+                        return x * 0.32f + bp.Band * Env(t, 0.0005f, 0.006f) * 0.8f;
+                    });
+                }
+                case SfxId.PunchHead:
+                    // Leather on a face: a slap of bright noise over a short low knock.
+                    return Make(rate, 0.16f, (t, i) =>
+                    {
+                        if (i == 0) bp.Set(1600f, 1.3f, rate);
+                        bp.Run(rng.Bipolar());
+                        return bp.Band * Env(t, 0.0008f, 0.018f) * 1.8f + Sine(110f * MathF.Exp(-t / 0.05f) + 60f, t) * Env(t, 0.001f, 0.04f) * 0.9f;
+                    });
+                case SfxId.PunchBody:
+                    // Into the ribs: deeper and duller, more thump than slap.
+                    return Make(rate, 0.22f, (t, i) =>
+                    {
+                        if ((i & 31) == 0) bp.Set(500f, 0.9f, rate);
+                        bp.Run(rng.Bipolar());
+                        return bp.Band * Env(t, 0.002f, 0.035f) * 1.7f + Sine(70f, t) * Env(t, 0.002f, 0.07f) * 0.95f;
+                    });
+                case SfxId.PunchBlock:
+                    // Glove on glove: a soft, padded tap.
+                    return Make(rate, 0.1f, (t, i) =>
+                    {
+                        if (i == 0) bp.Set(900f, 1.6f, rate);
+                        bp.Run(rng.Bipolar());
+                        return bp.Band * Env(t, 0.001f, 0.012f) * 1.6f + Sine(180f, t) * Env(t, 0.001f, 0.02f) * 0.5f;
                     });
                 case SfxId.Cash:
                     return Make(rate, 0.25f, (t, i) =>

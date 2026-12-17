@@ -69,6 +69,13 @@ namespace Coachbots.Punch
         Clinch, Knockdown, GetUp, KnockOut, TechnicalKnockOut, RoundEnd, FightEnd, OrdersHeard, OrdersApplied,
     }
 
+    /// <summary>A plan taking effect: whose, from when (round and round clock), and what it was.</summary>
+    public struct OrderChange
+    {
+        public int Fighter, Round, RoundTick, Tick;
+        public PunchOrders Orders;
+    }
+
     public struct PunchEvent
     {
         public int Tick;

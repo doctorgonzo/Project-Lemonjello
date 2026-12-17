@@ -136,6 +136,7 @@ namespace Coachbots.PunchViewer
             NewFight();
             SetUpVoice();
             SetUpRivalVoice();
+            SetUpSound();
         }
 
         private void NewFight()
@@ -146,6 +147,9 @@ namespace Coachbots.PunchViewer
             _match.GiveOrders(1, _cpu.PlanFor(_match, 1, out _firstBark), out _);
             _plan = 0; _heard = null; _rivalBark = ""; _endHandled = false; _preFightLeft = 0f; _breakSkipped = false;
             _rigs = new[] { new WireRig(0), new WireRig(1) };
+            _scene.People = new WireCrowd(_seed, null, LastName(_opponent.Name));
+            _commentary = new PunchCommentary(_seed);
+            _commentaryUntil = 0f; _showReport = false; _reportRows = null;
             _inCorner = false; _scene.Corner = false; _cornerNote = null; _talk.Clear(); _shown.Clear(); _sayQueue.Clear();
             _accumulator = 0f; _eventsSeen = 0; _excitement = 0.2f; _breakLeft = _match.Config.BreakSeconds; _introLeft = IntroSeconds; _cardFlash = 0f; _roundBanner = 0f;
         }
@@ -163,6 +167,8 @@ namespace Coachbots.PunchViewer
             if (_match.IsOver && !_endHandled) { _endHandled = true; FightEnded(); }
             foreach (WireRig r in _rigs) r.Update(_match, dt, Mathf.Clamp01(_accumulator * _match.Config.TickRate));
             CrowdNoise(dt);
+            _scene.People?.Update(_match, dt);
+            UpdateSound();
 
             _canvas.Begin();
             float ph = Mathf.Max(1, _cam.pixelHeight);
@@ -171,6 +177,7 @@ namespace Coachbots.PunchViewer
             _scene.Excitement = _excitement;
             _scene.Build(_match, _rigs, dt, _list);
             DrawList();
+            DrawSigns();
             if (_screen == Screen.Menu) DrawMenu(); else DrawHud();
             _canvas.End();
         }
@@ -191,6 +198,7 @@ namespace Coachbots.PunchViewer
                 {
                     _preFightLeft = 0f;
                     _roundBanner = 1.6f;
+                    RingBell();
                     RivalBark(_firstBark);
                 }
                 return;
@@ -203,6 +211,7 @@ namespace Coachbots.PunchViewer
                 {
                     RivalNextRound(); // the other corner's plan, shouted across the ring
                     _match.StartNextRound();
+                    RingBell();
                     _breakLeft = _match.Config.BreakSeconds;
                     _roundBanner = 1.6f;
                 }
@@ -226,6 +235,7 @@ namespace Coachbots.PunchViewer
             {
                 PunchEvent e = _match.Events[_eventsSeen];
                 if (e.Type == PunchEventType.OrdersApplied && e.Fighter == 0) _cardFlash = 1f;
+                SoundFor(e);
                 if (e.Type == PunchEventType.Landed) _excitement += 0.05f + e.Value * 0.04f;
                 else if (e.Type == PunchEventType.Knockdown) _excitement = 1.2f;
                 else if (e.Type == PunchEventType.KnockOut || e.Type == PunchEventType.TechnicalKnockOut) _excitement = 1.5f;
@@ -259,6 +269,7 @@ namespace Coachbots.PunchViewer
             }
             if (k.fKey.wasPressedThisFrame) { _speed = _speed >= 4f ? 1f : _speed * 2f; Note($"SPEED x{_speed:0}"); }
             if (k.cKey.wasPressedThisFrame) { _scene.Mode = (CameraMode)(((int)_scene.Mode + 1) % 3); Note("CAMERA: " + _scene.Mode.ToString().ToUpperInvariant()); }
+            if (k.rKey.wasPressedThisFrame && _match.IsOver) _showReport = !_showReport;
             if (k.nKey.wasPressedThisFrame && !_career) { NewFight(); Note("REMATCH"); }
             if (k.escapeKey.wasPressedThisFrame) ToMenu();
         }
@@ -287,12 +298,34 @@ namespace Coachbots.PunchViewer
                         _poly.Clear();
                         for (int k = 0; k < it.Count; k++) _poly.Add(V(pts[it.Start + k]));
                         if (it.Fill.A > 0f) _canvas.FillPolygon(_poly, U(it.Fill));
-                        _canvas.Polyline(_poly, true, it.Width, stroke, it.Fill.A > 0f ? 0.9f : 0.4f);
+                        _canvas.Polyline(_poly, true, it.Width, stroke, it.NoGlow ? 0f : it.Fill.A > 0f ? 0.9f : 0.4f);
                         break;
                 }
             }
         }
 
         private static Vector2 V(P2 p) => new Vector2(p.X, p.Y);
+
+        /// <summary>The words on the crowd's signs: only while the fight is on screen, and never over the opponent.</summary>
+        private void DrawSigns()
+        {
+            if (_screen != Screen.Fight || _introLeft > 0f || InBreak || _match.IsOver) return;
+            P2 lo = _scene.OpponentMin, hi = _scene.OpponentMax;
+            foreach (DrawLabel l in _list.Labels)
+            {
+                if (l.Height < 5f) continue;
+                float half = SdfFont.Measure(l.Text, l.Height) * 0.5f;
+                if (l.At.X + half > lo.X && l.At.X - half < hi.X && l.At.Y + l.Height > lo.Y && l.At.Y - l.Height < hi.Y) continue;
+                _canvas.Text(l.Text, new Vector2(l.At.X, l.At.Y - l.Height * 0.5f), l.Height, U(l.Colour), TextAlign.Center, 0.2f);
+            }
+        }
+
+        /// <summary>"SILAS MARROW" → "MARROW" for the crowd's signs; the ordinary rival has no name worth a sign.</summary>
+        private static string LastName(string name)
+        {
+            if (string.IsNullOrEmpty(name) || name == "RIVAL") return null;
+            int sp = name.LastIndexOf(' ');
+            return sp >= 0 ? name.Substring(sp + 1) : name;
+        }
     }
 }
