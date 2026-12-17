@@ -17,6 +17,8 @@ namespace Coachbots.Coach
         public string Guard, Aggression, Target, Range, Tempo, Focus, Reply;
         /// <summary>The fighter's one-sentence reading of the coach (its think-out-loud step; logged, not used).</summary>
         public string Read;
+        /// <summary>Between rounds only: what the fighter answers out loud, and the same words as phonemes for its voice.</summary>
+        public string Say, Phonemes;
         /// <summary>0-9, or -1 to leave it alone.</summary>
         public int GetUpAt = -1;
         public string Error;
@@ -36,13 +38,19 @@ namespace Coachbots.Coach
         private readonly AnthropicClient _client;
         private readonly string _systemPrompt;
 
-        public PunchCornerTranslator()
+        private readonly bool _between;
+
+        /// <param name="between">The between-rounds talk on the stool (op "punch-break": a spoken answer in its own words)
+        /// rather than an order shouted in the round.</param>
+        public PunchCornerTranslator(bool between = false)
         {
+            _between = between;
             _client = new AnthropicClient { Timeout = TimeSpan.FromSeconds(15) };
-            _systemPrompt = SystemPrompt;
+            _systemPrompt = between ? BetweenPrompt : SystemPrompt;
         }
 
         public static string SystemPrompt => BotSources.Resource("Prompts/punch-corner.md");
+        public static string BetweenPrompt => BotSources.Resource("Prompts/punch-between.md");
 
         public async Task<PunchCornerResult> TranslateAsync(string message, string model = "claude-sonnet-5-5", string effort = "low", CancellationToken ct = default)
         {
@@ -54,7 +62,7 @@ namespace Coachbots.Coach
                 resp = await _client.Beta.Messages.Create(new MessageCreateParams
                 {
                     Model = model,
-                    MaxTokens = 350,
+                    MaxTokens = _between ? 600 : 350,
                     System = new System.Collections.Generic.List<BetaTextBlockParam>
                     {
                         new() { Text = _systemPrompt, CacheControl = new BetaCacheControlEphemeral() },
@@ -114,7 +122,15 @@ namespace Coachbots.Coach
             }
             into.Guard = Str("guard"); into.Aggression = Str("aggression"); into.Target = Str("target");
             into.Range = Str("range"); into.Tempo = Str("tempo"); into.Focus = Str("focus"); into.Reply = Str("reply");
-            if (root.TryGetProperty("read", out JsonElement rd) && rd.ValueKind == JsonValueKind.String) into.Read = rd.GetString().Trim();
+            string Long(string key, int max)
+            {
+                if (!root.TryGetProperty(key, out JsonElement v) || v.ValueKind != JsonValueKind.String) return null;
+                string s = v.GetString().Trim();
+                return s.Length > max ? s.Substring(0, max) : s;
+            }
+            into.Read = Long("read", 400);
+            into.Say = Long("say", 160);
+            into.Phonemes = Long("phonemes", 800);
             into.GetUpAt = -1;
             if (root.TryGetProperty("getUpAt", out JsonElement g))
             {

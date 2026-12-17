@@ -202,6 +202,7 @@ namespace Coachbots.EditorTools
         {
             Create<ArenaSettingsAsset>(GameSettingsAssets.ArenaName);
             Create<SalvoSettingsAsset>(GameSettingsAssets.SalvoName);
+            Create<PunchSettingsAsset>(GameSettingsAssets.PunchName);
             AssetDatabase.SaveAssets();
         }
 

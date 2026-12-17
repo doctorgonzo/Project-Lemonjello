@@ -28,7 +28,7 @@ namespace Coachbots.PunchViewer
         [SerializeField] private float bloomThreshold = 0.5f;
 
         private const int TextLayer = 5; // Unity's built-in "UI" layer
-        private const float BreakSeconds = 12f, IntroSeconds = 4.5f;
+        private const float IntroSeconds = 4.5f;
 
         private Camera _cam, _textCam;
         private NeonCanvas _canvas;
@@ -132,8 +132,8 @@ namespace Coachbots.PunchViewer
 
         private void Start()
         {
-            SetUpVoice();
             NewFight();
+            SetUpVoice();
         }
 
         private void NewFight()
@@ -142,7 +142,8 @@ namespace Coachbots.PunchViewer
             _opponentPlan = _rng.Next(Plans.Length);
             _match = new PunchMatch(new PunchConfig(), _seed, Plans[_plan].orders, Plans[_opponentPlan].orders, _title, "YOU", "RIVAL");
             _rigs = new[] { new WireRig(0), new WireRig(1) };
-            _accumulator = 0f; _eventsSeen = 0; _excitement = 0.2f; _breakLeft = BreakSeconds; _introLeft = IntroSeconds; _cardFlash = 0f; _roundBanner = 0f;
+            _inCorner = false; _scene.Corner = false; _cornerNote = null; _talk.Clear(); _shown.Clear(); _sayQueue.Clear();
+            _accumulator = 0f; _eventsSeen = 0; _excitement = 0.2f; _breakLeft = _match.Config.BreakSeconds; _introLeft = IntroSeconds; _cardFlash = 0f; _roundBanner = 0f;
         }
 
         // ============================================================ loop
@@ -153,6 +154,7 @@ namespace Coachbots.PunchViewer
             HandleKeys();
             float dt = _paused ? 0f : Time.deltaTime * _speed;
             Advance(dt);
+            UpdateCorner();
             foreach (WireRig r in _rigs) r.Update(_match, dt, Mathf.Clamp01(_accumulator * _match.Config.TickRate));
             CrowdNoise(dt);
 
@@ -186,7 +188,7 @@ namespace Coachbots.PunchViewer
                     _opponentPlan = _rng.Next(Plans.Length);
                     _match.GiveOrders(1, Plans[_opponentPlan].orders, out _);
                     _match.StartNextRound();
-                    _breakLeft = BreakSeconds;
+                    _breakLeft = _match.Config.BreakSeconds;
                     _roundBanner = 1.6f;
                 }
                 return;
@@ -236,7 +238,7 @@ namespace Coachbots.PunchViewer
             {
                 // Skip the intro, or cut the break short.
                 if (_introLeft > 0f) _introLeft = 0.01f;
-                else if (_match.Phase == PunchPhase.BetweenRounds) _breakLeft = Mathf.Min(_breakLeft, 0.01f);
+                else if (_match.Phase == PunchPhase.BetweenRounds) SkipBreak();
             }
             if (k.fKey.wasPressedThisFrame) { _speed = _speed >= 4f ? 1f : _speed * 2f; Note($"SPEED x{_speed:0}"); }
             if (k.cKey.wasPressedThisFrame) { _scene.Mode = (CameraMode)(((int)_scene.Mode + 1) % 3); Note("CAMERA: " + _scene.Mode.ToString().ToUpperInvariant()); }

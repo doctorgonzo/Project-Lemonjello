@@ -75,6 +75,9 @@ namespace Coachbots.PunchViewer
             [PunchReply.Ribs] = "M AY _ R IH1 B Z _ K OW1 CH",
         };
 
+        /// <summary>How much faster than the shared synthesizer's pace the fighter talks (a Punch! setting).</summary>
+        private float VoiceSpeed => _match != null ? _match.Config.FighterVoiceSpeed : 1.6f;
+
         // ------------------------------------------------------------ setup
 
         private void SetUpVoice()
@@ -88,7 +91,7 @@ namespace Coachbots.PunchViewer
                 if (!Phonemes.TryGetValue(r, out string ph)) { Debug.LogError($"[Punch!] No phonemes for the reply {r}"); continue; }
                 try { Speech.Check(ph); }
                 catch (FormatException e) { Debug.LogError("[Punch!] " + e.Message); continue; }
-                float[] raw = Speech.Say(ph, false, 1000 + (int)r, 82f);
+                float[] raw = Speech.Say(ph, false, 1000 + (int)r, 82f, VoiceSpeed);
                 float[] crunched = Grunge(raw, 1000 + (int)r);
                 AudioClip clip = AudioClip.Create("punch-" + r, crunched.Length, 1, Speech.Rate, false);
                 clip.SetData(crunched, 0);
@@ -230,6 +233,8 @@ namespace Coachbots.PunchViewer
             if (!CanTalk || string.IsNullOrWhiteSpace(words)) return;
             _heard = words.Trim().ToUpperInvariant();
             if (_heard.Length > 80) _heard = _heard.Substring(0, 80) + "...";
+            // On the stool it's a conversation, not a shout: no cooldown, and the fighter answers in its own words.
+            if (_match.Phase == PunchPhase.BetweenRounds) { CornerTalk(words); return; }
             float cd = PunchReport.CooldownLeft(_match, 0);
             if (cd > 0f) { Note($"HE CAN'T TAKE MORE YET · {cd:0.0} S"); return; }
 
@@ -237,7 +242,7 @@ namespace Coachbots.PunchViewer
             PunchOrders now = me.PendingOrders ?? me.Orders;
             // Written before the keyword reading goes in, so the AI reads the coach's words against the real plan.
             _aiBasis = now.Clone();
-            _aiNote = PunchVoice.Describe(_match, 0, words);
+            _aiNote = PunchVoice.Describe(_match, 0, words, _cornerNote);
             PunchOrders read = PunchVoice.Keywords(words, now, out PunchReply reply, out bool understood);
             _keywordUnderstood = understood;
             if (understood)

@@ -31,13 +31,15 @@ namespace Coachbots.Dev
             }
             Walk(typeof(ArenaConfig), GameSettings.Arena.PerRoom);
             Walk(typeof(SalvoConfig), GameSettings.Salvo.PerRoom);
+            Walk(typeof(Coachbots.Punch.PunchConfig), GameSettings.Punch.PerRoom);
+            Walk(typeof(Coachbots.Punch.PunchSpec), null); // the punch list's elements (lists aren't walked)
             var orphans = SettingTips.All.Keys.Where(k => !used.Contains(k)).ToList();
             check($"every setting has a tooltip ({used.Count}){(missing.Count > 0 ? "; missing: " + string.Join(", ", missing) : "")}", missing.Count == 0);
             check($"every tooltip belongs to a setting{(orphans.Count > 0 ? "; not a setting: " + string.Join(", ", orphans) : "")}", orphans.Count == 0);
 
             // Groups: every shown setting in exactly one, and no group naming a setting that doesn't exist.
             var problems = new List<string>();
-            foreach ((Type t, ICollection<string> skip) in new (Type, ICollection<string>)[] { (typeof(ArenaConfig), GameSettings.Arena.PerRoom), (typeof(SalvoConfig), GameSettings.Salvo.PerRoom) })
+            foreach ((Type t, ICollection<string> skip) in new (Type, ICollection<string>)[] { (typeof(ArenaConfig), GameSettings.Arena.PerRoom), (typeof(SalvoConfig), GameSettings.Salvo.PerRoom), (typeof(Coachbots.Punch.PunchConfig), GameSettings.Punch.PerRoom) })
             {
                 var shown = SettingsText.Fields(t, skip).Select(f => f.Name).ToHashSet();
                 var listed = SettingGroups.All[t.Name].SelectMany(g => g.Fields).ToList();
@@ -56,8 +58,32 @@ namespace Coachbots.Dev
         public static void Run(Action<string, bool> check)
         {
             Console.WriteLine("== Game settings (text files and the settings in force)");
-            try { Offline(check); Tips(check); }
-            finally { GameSettings.Arena.UseLocal(null, typeof(ArenaConfig)); GameSettings.Salvo.UseLocal(null, typeof(SalvoConfig)); GameSettings.Arena.ClearRemote(); GameSettings.Salvo.ClearRemote(); }
+            try { Offline(check); Tips(check); Punch(check); }
+            finally
+            {
+                GameSettings.Arena.UseLocal(null, typeof(ArenaConfig)); GameSettings.Salvo.UseLocal(null, typeof(SalvoConfig)); GameSettings.Punch.UseLocal(null, typeof(Coachbots.Punch.PunchConfig));
+                GameSettings.Arena.ClearRemote(); GameSettings.Salvo.ClearRemote(); GameSettings.Punch.ClearRemote();
+            }
+        }
+
+        /// <summary>Punch!'s settings: written out and read back whole (the punch list included), and the asset's values reach every new fight.</summary>
+        private static void Punch(Action<string, bool> check)
+        {
+            var d = GameSettings.Bare(() => new Coachbots.Punch.PunchConfig());
+            string text = SettingsText.Write(d, d, GameSettings.Header(GameSettings.Punch), GameSettings.Punch.PerRoom);
+            var back = GameSettings.Bare(() => new Coachbots.Punch.PunchConfig { BreakSeconds = 1f, DamageScale = 9f });
+            back.Punches[0].Damage = 99f;
+            var problems = new List<string>();
+            SettingsText.Apply(SettingsText.Parse(text, out _), back, problems, GameSettings.Punch.PerRoom);
+            int n = SettingsText.Fields(typeof(Coachbots.Punch.PunchConfig)).Count;
+            check($"every Punch! setting writes out and reads back unchanged ({n} entries, the punch list included)",
+                problems.Count == 0 && SettingsText.Differences(back, d).Count == 0 && text.Contains("// ---- Orders and voice ----"));
+            List<string> used = GameSettings.Punch.UseLocal("{ \"BreakSeconds\": 25, \"FighterVoiceSpeed\": 2 }", typeof(Coachbots.Punch.PunchConfig));
+            var live = new Coachbots.Punch.PunchConfig();
+            var match = new Coachbots.Punch.PunchMatch(new Coachbots.Punch.PunchConfig(), 1, new Coachbots.Punch.PunchOrders(), new Coachbots.Punch.PunchOrders());
+            check($"the Punch! Settings asset's values reach every new fight (break {live.BreakSeconds} s, voice x{live.FighterVoiceSpeed})",
+                used.Count == 0 && live.BreakSeconds == 25f && live.FighterVoiceSpeed == 2f && match.Config.BreakSeconds == 25f && live.RoundSeconds == d.RoundSeconds);
+            GameSettings.Punch.UseLocal(null, typeof(Coachbots.Punch.PunchConfig));
         }
 
         private static void Offline(Action<string, bool> check)

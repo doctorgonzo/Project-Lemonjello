@@ -1,0 +1,146 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 85b048b5cfdf3e24ab19e87f100ca916, type: 3}
+  m_Name: Punch! Settings
+  m_EditorClassIdentifier: Coachbots.GameSettings::Coachbots.GameSettings.PunchSettingsAsset
+  Settings:
+    TickRate: 60
+    RoundSeconds: 90
+    Rounds: 3
+    TitleRounds: 5
+    RingSize: 640
+    RopesMargin: 45
+    KnockdownsForTko: 3
+    MaxHealth: 100
+    MaxStamina: 100
+    StaminaRegen: 9
+    StaminaRegenMoving: 0.65
+    TiredWindUpMultiplier: 1.35
+    EmptyWindUpMultiplier: 1.6
+    EmptyDamageMultiplier: 0.55
+    EyeDamagePerHit: 0.005
+    EyeReactionPenaltyTicks: 14
+    EyeReactChancePenalty: 0.5
+    CheekDamagePerHit: 0.008
+    CheekRegenPenalty: 0.25
+    CheekDamageBonus: 0.5
+    RibDamagePerHit: 0.02
+    RibRegenPenalty: 0.4
+    MinRegenFraction: 0.1
+    BodyStaminaDrain: 2.5
+    BodyHealthFraction: 0.25
+    BodyKnockdownStamina: 3
+    BodyKnockdownRibs: 0.8
+    BodyKnockdownChance: 0.35
+    BaseReactionTicks: 6
+    BlockChip: 0.15
+    BlockStaminaCost: 1.2
+    ActiveBlockChance: 0.9
+    SlipVsStraight: 0.75
+    SlipVsHook: 0.45
+    DuckVsHook: 0.75
+    DuckVsStraight: 0.4
+    StepBackDistance: 100
+    CounterWindowTicks: 24
+    CounterWindUpMultiplier: 0.6
+    CounterMultiplier: 1.5
+    UppercutVsDuck: 1.3
+    WalkSpeed: 150
+    InsideDistance: 95
+    MidDistance: 140
+    OutsideDistance: 195
+    MinDistance: 70
+    StartDistance: 260
+    ClinchTicks: 120
+    ClinchStamina: 8
+    ClinchHealth: 3
+    ClinchBelowHealth: 0.35
+    TicksPerCount: 60
+    RestStamina: 45
+    RestHealth: 15
+    RestInjury: 0.06
+    BreakSeconds: 40
+    OrderCooldownSeconds: 3
+    OrderAckSeconds: 0.5
+    FighterVoiceSpeed: 1.6
+    DamageScale: 0.15
+    Punches:
+    - Type: 0
+      Hand: 0
+      Zone: 0
+      WindUpTicks: 7
+      RecoverTicks: 8
+      Damage: 4
+      Stamina: 2
+      Reach: 165
+      Lunge: 40
+      Straight: 1
+    - Type: 1
+      Hand: 1
+      Zone: 0
+      WindUpTicks: 13
+      RecoverTicks: 14
+      Damage: 9
+      Stamina: 4.5
+      Reach: 170
+      Lunge: 35
+      Straight: 1
+    - Type: 2
+      Hand: 0
+      Zone: 0
+      WindUpTicks: 16
+      RecoverTicks: 16
+      Damage: 10
+      Stamina: 5.5
+      Reach: 125
+      Lunge: 35
+      Straight: 0
+    - Type: 3
+      Hand: 1
+      Zone: 0
+      WindUpTicks: 19
+      RecoverTicks: 18
+      Damage: 12
+      Stamina: 6.5
+      Reach: 125
+      Lunge: 35
+      Straight: 0
+    - Type: 4
+      Hand: 1
+      Zone: 0
+      WindUpTicks: 19
+      RecoverTicks: 20
+      Damage: 13
+      Stamina: 7
+      Reach: 105
+      Lunge: 35
+      Straight: 0
+    - Type: 5
+      Hand: 0
+      Zone: 1
+      WindUpTicks: 15
+      RecoverTicks: 16
+      Damage: 9
+      Stamina: 5
+      Reach: 120
+      Lunge: 35
+      Straight: 0
+    - Type: 6
+      Hand: 1
+      Zone: 1
+      WindUpTicks: 17
+      RecoverTicks: 17
+      Damage: 10
+      Stamina: 5.5
+      Reach: 120
+      Lunge: 35
+      Straight: 0

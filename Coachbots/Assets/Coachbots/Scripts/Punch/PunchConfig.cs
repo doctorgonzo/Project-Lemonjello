@@ -9,6 +9,9 @@ namespace Coachbots.Punch
     [Serializable]
     public class PunchConfig
     {
+        /// <summary>Starts from the code's defaults, then takes the settings in force (the Punch! Settings asset).</summary>
+        public PunchConfig() { Coachbots.Settings.GameSettings.Punch.ApplyTo(this); }
+
         // --- Fight ---
         public int TickRate = 60;
         public float RoundSeconds = 90f;
@@ -110,10 +113,14 @@ namespace Coachbots.Punch
         public float RestHealth = 15f;
         /// <summary>Eye, cheek and rib damage healed between rounds (each).</summary>
         public float RestInjury = 0.06f;
+        /// <summary>Seconds in the corner between rounds (design: 40). The bell waits for the last word.</summary>
+        public float BreakSeconds = 40f;
 
         // --- Orders (designer, 2026-12-17) ---
         public float OrderCooldownSeconds = 3f;
         public float OrderAckSeconds = 0.5f;
+        /// <summary>How much faster than the shared voice the fighter talks (designer: at least 50% faster).</summary>
+        public float FighterVoiceSpeed = 1.6f;
 
         /// <summary>Every punch's damage is scaled by this (one knob for how long fights last).</summary>
         public float DamageScale = 0.15f;

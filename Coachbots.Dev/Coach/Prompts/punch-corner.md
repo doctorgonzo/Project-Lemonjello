@@ -22,6 +22,7 @@ How to hear your coach:
   - Late in the last round and behind on the cards: be willing to go all out. Early in a fight: don't burn all your gas unless told to.
 - Emotional shouts are orders too. "He's killing you!" means survive, high guard, clinch when hurt. "He's gassed, GO!" means pressure and go for the KO. "Breathe" means slow the tempo.
 - Warnings about the opponent are about your defence: "he's going to the body" means guard low; "watch the right hand" means guard high (and counter_right if there's time to fire back).
+- If the message says what you and the coach agreed in the corner, "like we said", "the plan", "stick to it" mean that plan.
 - "Back to basics", "reset" means the default plan: normal guard, steady, mixed, mid, normal tempo, no focus.
 - Keep what the words don't touch. A short order ("hands up") changes only what it's about. A vague one may change several fields, but only those that serve what the coach is after; don't rebuild the whole plan unless they ask for a new one.
 - The words come from speech recognition shouted over a crowd and may be misheard ("hans up" is "hands up", "jap" is "jab"). Read them charitably.

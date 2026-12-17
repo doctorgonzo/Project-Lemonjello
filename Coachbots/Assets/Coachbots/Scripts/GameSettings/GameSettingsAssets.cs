@@ -6,12 +6,12 @@ using UnityEngine;
 
 namespace Coachbots.GameSettings
 {
-    /// <summary>Loads both settings assets when the game starts (Resources/Settings) and makes them the settings in force.</summary>
+    /// <summary>Loads every game's settings asset when the game starts (Resources/Settings) and makes them the settings in force.</summary>
     [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class GameSettingsAssets
     {
         public const string Folder = "Settings";
-        public const string ArenaName = "Arena Settings", SalvoName = "SALVO Settings";
+        public const string ArenaName = "Arena Settings", SalvoName = "SALVO Settings", PunchName = "Punch! Settings";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void LoadAtStart()
@@ -19,8 +19,10 @@ namespace Coachbots.GameSettings
             // A server's settings never outlive the session that connected (play mode can stop mid-game).
             Coachbots.Settings.GameSettings.Arena.ClearRemote();
             Coachbots.Settings.GameSettings.Salvo.ClearRemote();
+            Coachbots.Settings.GameSettings.Punch.ClearRemote();
             Load(ArenaName);
             Load(SalvoName);
+            Load(PunchName);
         }
 
         private static void Load(string name)

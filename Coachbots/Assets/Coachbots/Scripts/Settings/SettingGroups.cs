@@ -78,6 +78,20 @@ namespace Coachbots.Settings
                 ("Money and shop", new[] { "StartingMoney", "MoneyPerDamage", "MoneyPerKill", "MoneySurvival", "PriceHeavy", "PriceNuke", "PriceCluster", "PriceDirtBall", "PriceDirtWall", "PriceLightShield", "PriceHeavyShield", "PriceRepairKit", "PriceParachute", "PriceDigout", "MaxStack" }),
                 ("Coded gunners", new[] { "GunnerVolleyBudget", "GunnerStartBudget", "GunnerShopBudget" }),
             },
+            ["PunchConfig"] = new[]
+            {
+                ("Fight", new[] { "DamageScale", "RingSize", "RopesMargin", "RoundSeconds", "Rounds", "TickRate", "TitleRounds" }),
+                ("Health and stamina", new[] { "EmptyDamageMultiplier", "EmptyWindUpMultiplier", "MaxHealth", "MaxStamina", "MinRegenFraction", "StaminaRegen", "StaminaRegenMoving", "TiredWindUpMultiplier" }),
+                ("Eyes and cheeks", new[] { "CheekDamageBonus", "CheekDamagePerHit", "CheekRegenPenalty", "EyeDamagePerHit", "EyeReactChancePenalty", "EyeReactionPenaltyTicks" }),
+                ("Ribs and body shots", new[] { "BodyHealthFraction", "BodyKnockdownChance", "BodyKnockdownRibs", "BodyKnockdownStamina", "BodyStaminaDrain", "RibDamagePerHit", "RibRegenPenalty" }),
+                ("Punches and counters", new[] { "CounterMultiplier", "CounterWindUpMultiplier", "CounterWindowTicks", "Punches", "UppercutVsDuck" }),
+                ("Defence", new[] { "ActiveBlockChance", "BaseReactionTicks", "BlockChip", "BlockStaminaCost", "DuckVsHook", "DuckVsStraight", "SlipVsHook", "SlipVsStraight", "StepBackDistance" }),
+                ("Footwork and distance", new[] { "InsideDistance", "MidDistance", "MinDistance", "OutsideDistance", "StartDistance", "WalkSpeed" }),
+                ("Clinch", new[] { "ClinchBelowHealth", "ClinchHealth", "ClinchStamina", "ClinchTicks" }),
+                ("Knockdowns", new[] { "KnockdownsForTko", "TicksPerCount" }),
+                ("Between rounds (the corner)", new[] { "BreakSeconds", "RestHealth", "RestInjury", "RestStamina" }),
+                ("Orders and voice", new[] { "FighterVoiceSpeed", "OrderAckSeconds", "OrderCooldownSeconds" }),
+            },
         };
     }
 }

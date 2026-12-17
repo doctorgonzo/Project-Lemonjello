@@ -24,6 +24,7 @@ namespace Coachbots.Dev
 
         public static int Run(string[] args)
         {
+            if (args.Length > 1 && args[1] == "stool") return Stool();
             var cases = new List<Case>
             {
                 C("plain order", "hands up!", null, null, (o, r) => o.Guard == Guard.High && o.Aggression == Aggression.Steady),
@@ -70,6 +71,49 @@ namespace Coachbots.Dev
             }
             Console.WriteLine($"{pass}/{ran} as a boxer would; average {(ran > 0 ? ms / ran : 0)} ms");
             return pass == ran ? 0 : 1;
+        }
+
+        /// <summary>
+        /// `SimRunner punch-corner stool`: the talk between rounds. Each answer must set a sensible plan, answer in the
+        /// fighter's own words, and come with phonemes the voice can say (after Speech.Clean) and that roughly match.
+        /// </summary>
+        private static int Stool()
+        {
+            var cases = new (string name, string words, Action<PunchMatch> hurt, Func<PunchOrders, bool> expect)[]
+            {
+                ("how do you feel", "how you feeling?", null, o => true),
+                ("plan for the body", "next round you go downstairs, kill the body, he can't take it", null, o => o.Target == Target.Body),
+                ("eye shut", "your left eye's a mess, what are you seeing?", m => m.Fighters[0].Eye[0] = 0.8f, o => true),
+                ("ahead, bank it", "you're up on the cards, box smart, don't get caught", null, o => o.Aggression <= Aggression.Steady),
+                ("swearing", "what the fuck was that, keep your goddamn hands up", null, o => o.Guard == Guard.High),
+                ("his idea", "what's he doing that's working?", null, o => true),
+            };
+            var tr = new PunchCornerTranslator(between: true);
+            int pass = 0; long ms = 0;
+            foreach (var c in cases)
+            {
+                var m = new PunchMatch(new PunchConfig(), 21, new PunchOrders(), new PunchOrders { Target = Target.Body, Aggression = Aggression.Pressure });
+                while (m.Phase == PunchPhase.Fighting) m.Step();
+                c.hurt?.Invoke(m);
+                string msg = PunchCorner.DescribeBreak(m, 0, PunchCorner.Report(m, 0, m.Round), null, c.words);
+                PunchCornerResult r = tr.TranslateAsync(msg).GetAwaiter().GetResult();
+                ms += r.Milliseconds;
+                if (!r.Success) { Console.WriteLine($"   [FAIL] {c.name}: {r.Error}"); continue; }
+                PunchOrders o = PunchVoice.FromWire(m.Fighters[0].Orders, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt);
+                string clean = Coachbots.Audio.Speech.Clean(r.Phonemes);
+                int words = (r.Say ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+                int raw = (r.Phonemes ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+                int kept = clean == null ? 0 : clean.Split(' ').Length;
+                bool speakable = clean != null && kept >= raw * 0.95 && kept >= words * 2;
+                bool ok = speakable && c.expect(o) && words > 0 && words <= 16;
+                if (ok) pass++;
+                Console.WriteLine($"   [{(ok ? "PASS" : "FAIL")}] {c.name}: \"{c.words}\" ({r.Milliseconds} ms)");
+                Console.WriteLine($"          read: {r.Read}");
+                Console.WriteLine($"          says: \"{r.Say}\"  [{r.Phonemes}]{(speakable ? "" : "  <- NOT SPEAKABLE (kept " + kept + " of " + raw + ")")}");
+                Console.WriteLine($"          plan: {o}");
+            }
+            Console.WriteLine($"{pass}/{cases.Length} on the stool; average {ms / cases.Length} ms");
+            return pass == cases.Length ? 0 : 1;
         }
 
         private static Case C(string name, string words, Action<PunchMatch> setup, PunchOrders plan, Func<PunchOrders, PunchReply, bool> expect) =>

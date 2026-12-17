@@ -31,7 +31,7 @@ namespace Coachbots.CoachHost
         private static BotAuthor _author;
         private static OrderTranslator _orders;
         private static SalvoGunnerTranslator _gunner;
-        private static PunchCornerTranslator _corner;
+        private static PunchCornerTranslator _corner, _between;
 
         public static async Task<int> Main()
         {
@@ -163,16 +163,19 @@ namespace Coachbots.CoachHost
                     }
 
                     case "punch":
+                    case "punch-break":
                     {
-                        // Punch!'s corner: note = the message the game wrote (PunchVoice.Describe).
-                        _corner ??= new PunchCornerTranslator();
-                        PunchCornerResult pc = await _corner.TranslateAsync(req.Note ?? "",
+                        // Punch!'s corner: note = the message the game wrote (PunchVoice.Describe, or PunchCorner.DescribeBreak
+                        // for the talk on the stool between rounds).
+                        bool between = req.Op == "punch-break";
+                        PunchCornerTranslator tr = between ? (_between ??= new PunchCornerTranslator(between: true)) : (_corner ??= new PunchCornerTranslator());
+                        PunchCornerResult pc = await tr.TranslateAsync(req.Note ?? "",
                             string.IsNullOrEmpty(req.Model) ? "claude-sonnet-5-5" : req.Model, string.IsNullOrEmpty(req.Effort) ? "low" : req.Effort);
                         Send(new Reply
                         {
                             Id = req.Id, Type = "result", Ok = pc.Success, Error = pc.Error,
                             Guard = pc.Guard, Aggression = pc.Aggression, PunchTarget = pc.Target, Range = pc.Range, Tempo = pc.Tempo, Focus = pc.Focus,
-                            GetUpAt = pc.GetUpAt, ReplyId = pc.Reply,
+                            GetUpAt = pc.GetUpAt, ReplyId = pc.Reply, Say = pc.Say, SayPhonemes = pc.Phonemes,
                             Milliseconds = pc.Milliseconds, InputTokens = pc.InputTokens, OutputTokens = pc.OutputTokens,
                             CacheReadTokens = pc.CacheReadTokens, CacheWriteTokens = pc.CacheWriteTokens,
                         });
@@ -237,6 +240,9 @@ namespace Coachbots.CoachHost
             public string Focus { get; set; }
             public int GetUpAt { get; set; } = -1;
             public string ReplyId { get; set; }
+            // Punch! between rounds (op "punch-break"): the fighter's answer in its own words, and as phonemes.
+            public string Say { get; set; }
+            public string SayPhonemes { get; set; }
             public string Id { get; set; }
             public string Type { get; set; }
             public bool Ok { get; set; }

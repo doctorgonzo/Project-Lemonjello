@@ -129,6 +129,16 @@ namespace Coachbots.Dev
                 status = await AdminStatus(http, server);
                 check($"and is on the bill as a corner call ({Kind(status, "corner").calls})", Kind(status, "corner").calls == 1);
 
+                // ---- Punch! between rounds: the talk on the stool comes back as a plan and words to speak
+                var stool = new Coachbots.Punch.PunchMatch(new Coachbots.Punch.PunchConfig(), 4, new Coachbots.Punch.PunchOrders(), new Coachbots.Punch.PunchOrders());
+                while (stool.Phase == Coachbots.Punch.PunchPhase.Fighting) stool.Step();
+                string talk = Coachbots.Punch.PunchCorner.DescribeBreak(stool, 0, Coachbots.Punch.PunchCorner.Report(stool, 0, stool.Round), null, "work the body next round");
+                JsonElement b1 = AiParse(await ai.Send(ann, AiJson(new { op = "punch-break", note = talk }), null));
+                check($"a word on the stool comes back with a plan and a spoken answer (\"{AiText(b1, "say")}\" / {AiText(b1, "sayPhonemes")})",
+                    AiOk(b1) && AiText(b1, "punchTarget") == "body" && AiText(b1, "say").Length > 0 && AiText(b1, "sayPhonemes").Length > 0);
+                status = await AdminStatus(http, server);
+                check($"and is billed as a corner call too ({Kind(status, "corner").calls})", Kind(status, "corner").calls == 2);
+
                 // ---- a rewrite: a job the game asks about until it is done
                 object Coach(string note, string code = null) => new
                 {

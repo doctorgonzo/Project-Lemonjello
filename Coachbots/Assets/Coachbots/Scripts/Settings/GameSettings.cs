@@ -76,6 +76,8 @@ namespace Coachbots.Settings
             "BestOf",
         });
 
+        public static readonly SettingsSlot Punch = new SettingsSlot("punch", new HashSet<string>());
+
         [ThreadStatic] private static int _bare;
 
         /// <summary>True inside <see cref="Bare{T}"/>: new settings objects keep the code's defaults.</summary>

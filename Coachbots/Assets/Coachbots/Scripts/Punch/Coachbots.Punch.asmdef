@@ -1,7 +1,9 @@
 {
     "name": "Coachbots.Punch",
     "rootNamespace": "Coachbots.Punch",
-    "references": [],
+    "references": [
+        "Coachbots.Settings"
+    ],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

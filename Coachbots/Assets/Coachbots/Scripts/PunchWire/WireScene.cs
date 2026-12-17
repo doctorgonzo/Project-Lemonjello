@@ -55,6 +55,8 @@ namespace Coachbots.PunchWire
         public int Player;
         /// <summary>0-1: how loud the crowd is (bounces the heads).</summary>
         public float Excitement;
+        /// <summary>Between rounds: the camera leans in through the ropes at the player's fighter on its stool (you're the coach).</summary>
+        public bool Corner;
 
         /// <summary>Where the opponent's head and the player's head landed on screen this frame (for the HUD and checks).</summary>
         public P2 OpponentHead, PlayerHead;
@@ -82,10 +84,12 @@ namespace Coachbots.PunchWire
             _time += dt;
             list.Clear();
             WireRig me = rigs[Player], them = rigs[1 - Player];
-            PlaceCamera(me, them, m.Config.RingSize, dt);
+            if (Corner && me.Seat.HasValue) PlaceCornerCamera(me, dt);
+            else PlaceCamera(me, them, m.Config.RingSize, dt);
 
             Crowd(m.Config.RingSize, list);
             Ring(m.Config.RingSize, list);
+            foreach (WireRig r in rigs) if (r.Seat.HasValue) Stool(r.Seat.Value, r.SeatFacing, list);
 
             // The opponent: solid, hidden lines removed.
             BuildModel(them);
@@ -95,7 +99,7 @@ namespace Coachbots.PunchWire
 
             // The player: a ghost in front (solid when the camera isn't behind it).
             BuildModel(me);
-            if (Mode == CameraMode.Behind) EmitGhost(me, m.Fighters[me.Index], Style.Fighters[me.Index], list);
+            if (Mode == CameraMode.Behind && !Corner) EmitGhost(me, m.Fighters[me.Index], Style.Fighters[me.Index], list);
             else EmitSolid(me, m.Fighters[me.Index], Style.Fighters[me.Index], list);
             Head(me, out PlayerHead, out _, out _);
         }
@@ -162,6 +166,46 @@ namespace Coachbots.PunchWire
             }
             Camera.FovDegrees = fov;
             Camera.Update();
+        }
+
+        /// <summary>
+        /// The corner: in front of the fighter on its stool and a little to one side, at a coach's eye height, looking at
+        /// its face, so the talk happens face to face with its own corner post and the crowd behind it.
+        /// </summary>
+        private void PlaceCornerCamera(WireRig me, float dt)
+        {
+            V3 seat = me.Seat.Value, f = me.SeatFacing;
+            V3 right = new V3(f.Z, 0f, -f.X);
+            V3 pos = seat + f * 285f + right * 70f + V3.Up * 150f;
+            V3 target = seat + V3.Up * 74f + right * 10f;
+            float k = _cameraStarted ? 1f - MathF.Exp(-dt * 2.5f) : 1f;
+            _cameraStarted = true;
+            Camera.Position = V3.Lerp(Camera.Position, pos, k);
+            Camera.Target = V3.Lerp(Camera.Target, target, k);
+            Camera.FovDegrees = 46f;
+            Camera.Update();
+        }
+
+        /// <summary>A corner stool: a square seat on four splayed legs, under where the fighter sits.</summary>
+        private void Stool(V3 seat, V3 facing, DrawList list)
+        {
+            V3 r = new V3(facing.Z, 0f, -facing.X), b = seat - facing * 4f;
+            const float h = WirePoses.StoolHeight, top = 15f, foot = 19f;
+            var c = new V3[4];
+            var g = new V3[4];
+            for (int i = 0; i < 4; i++)
+            {
+                float sx = i == 0 || i == 3 ? -1f : 1f, sz = i < 2 ? -1f : 1f;
+                c[i] = b + r * (sx * top) + facing * (sz * top) + V3.Up * h;
+                g[i] = b + r * (sx * foot) + facing * (sz * foot);
+            }
+            Rgba col = Style.Ropes.Scaled(0.8f);
+            for (int i = 0; i < 4; i++)
+            {
+                Line(c[i], c[(i + 1) % 4], col, 1.8f, list);
+                Line(c[i], g[i], col, 1.6f, list);
+                Line(c[i] - V3.Up * 22f + (g[i] - c[i]) * 0.55f, c[(i + 1) % 4] - V3.Up * 22f + (g[(i + 1) % 4] - c[(i + 1) % 4]) * 0.55f, col, 1.1f, list);
+            }
         }
 
         private static readonly float[] Signs = { 1f, -1f };

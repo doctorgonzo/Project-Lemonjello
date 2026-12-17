@@ -45,24 +45,25 @@ namespace Coachbots.Server
     /// <summary>Punch!'s corner, from the message the game wrote (PunchVoice.Describe).</summary>
     public interface ICornerText
     {
-        Task<PunchCornerResult> Translate(string message, CancellationToken ct);
+        Task<PunchCornerResult> Translate(string message, bool between, CancellationToken ct);
     }
 
     /// <summary>The real one: one Claude Sonnet 5.5 call (the server's model and effort, never the caller's).</summary>
     public sealed class ClaudeCornerText : ICornerText
     {
-        private readonly PunchCornerTranslator _inner = new PunchCornerTranslator();
-        public Task<PunchCornerResult> Translate(string message, CancellationToken ct) => _inner.TranslateAsync(message, "claude-sonnet-5-5", "low", ct);
+        private readonly PunchCornerTranslator _inner = new PunchCornerTranslator(), _between = new PunchCornerTranslator(between: true);
+        public Task<PunchCornerResult> Translate(string message, bool between, CancellationToken ct) =>
+            (between ? _between : _inner).TranslateAsync(message, "claude-sonnet-5-5", "low", ct);
     }
 
     /// <summary>For tests (--fake-orders): the game's own keyword reading of the coach's words, from default orders.</summary>
     public sealed class FakeCornerText : ICornerText
     {
-        public async Task<PunchCornerResult> Translate(string message, CancellationToken ct)
+        public async Task<PunchCornerResult> Translate(string message, bool between, CancellationToken ct)
         {
             var sw = Stopwatch.StartNew();
             await Task.Delay(50, ct);
-            const string says = "The coach shouts: \"";
+            string says = between ? "The coach says: \"" : "The coach shouts: \"";
             int i = (message ?? "").LastIndexOf(says, StringComparison.Ordinal);
             string words = i < 0 ? message ?? "" : message.Substring(i + says.Length).TrimEnd('"');
             Coachbots.Punch.PunchOrders o = Coachbots.Punch.PunchVoice.Keywords(words, new Coachbots.Punch.PunchOrders(), out Coachbots.Punch.PunchReply reply, out _);
@@ -71,6 +72,7 @@ namespace Coachbots.Server
                 Success = true, Guard = Coachbots.Punch.PunchVoice.Wire(o.Guard), Aggression = Coachbots.Punch.PunchVoice.Wire(o.Aggression),
                 Target = Coachbots.Punch.PunchVoice.Wire(o.Target), Range = Coachbots.Punch.PunchVoice.Wire(o.Range), Tempo = Coachbots.Punch.PunchVoice.Wire(o.Tempo),
                 Focus = Coachbots.Punch.PunchVoice.Wire(o.Focus), GetUpAt = -1, Reply = Coachbots.Punch.PunchVoice.Wire(reply),
+                Say = between ? "Got it, coach." : null, Phonemes = between ? "G AA1 T _ IH1 T _ K OW1 CH" : null,
                 Model = AiPricing.FallbackModel, Milliseconds = sw.ElapsedMilliseconds,
             };
         }
@@ -106,7 +108,7 @@ namespace Coachbots.Server
     public sealed class LocalAi
     {
         /// <summary>My calls: room for the largest bot the compiler takes plus a long match report, and sane sizes for the rest.</summary>
-        public const int MaxBodyBytes = 512 * 1024, MaxSummaryChars = 24_000, MaxSituationChars = 6_000, MaxRadioChars = 6_000, MaxCornerChars = 2_000,
+        public const int MaxBodyBytes = 512 * 1024, MaxSummaryChars = 24_000, MaxSituationChars = 6_000, MaxRadioChars = 6_000, MaxCornerChars = 2_000, MaxBreakChars = 6_000,
             MaxPreviousNotes = 30, MaxNameChars = 60;
         /// <summary>Rewrites one player may have running at once (my call: a local match coaches up to four robots).</summary>
         public const int MaxRewritesAtOnce = 4;
@@ -168,7 +170,8 @@ namespace Coachbots.Server
                     case "sample": await Write(ctx, Sample(req)); break;
                     case "order": await Write(ctx, await Order(req, user, who, ctx.RequestAborted)); break;
                     case "salvo": await Write(ctx, await Gunner(req, user, who, ctx.RequestAborted)); break;
-                    case "punch": await Write(ctx, await Corner(req, user, who, ctx.RequestAborted)); break;
+                    case "punch": await Write(ctx, await Corner(req, user, who, false, ctx.RequestAborted)); break;
+                    case "punch-break": await Write(ctx, await Corner(req, user, who, true, ctx.RequestAborted)); break;
                     case "coach":
                     {
                         Reply r = StartRewrite(req, user, who, out Job job);
@@ -345,11 +348,11 @@ namespace Coachbots.Server
         }
 
         /// <summary>Punch!'s corner: the boxer reads the coach's shout (the game wrote the message: PunchVoice.Describe).</summary>
-        private async Task<Reply> Corner(Request req, User user, string who, CancellationToken gone)
+        private async Task<Reply> Corner(Request req, User user, string who, bool between, CancellationToken gone)
         {
             string message = (req.Note ?? "").Trim();
             if (message.Length == 0) return Refuse(req.Id, "say something first");
-            if (message.Length > MaxCornerChars) return Refuse(req.Id, "that's too much to shout at once");
+            if (message.Length > (between ? MaxBreakChars : MaxCornerChars)) return Refuse(req.Id, "that's too much to shout at once");
             if (!_lobby.Spend.TryBegin(SpendTracker.Corner, who, out decimal held)) return Refuse(req.Id, SpendTracker.UsedUp);
             if (!_lobby.CornerOrders.TryTake(user.Id, out _, out int minutes))
             {
@@ -363,7 +366,7 @@ namespace Coachbots.Server
             {
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(gone);
                 cts.CancelAfter(TimeSpan.FromSeconds(15));
-                c = await _corner.Translate(message, cts.Token);
+                c = await _corner.Translate(message, between, cts.Token);
             }
             catch (Exception e)
             {
@@ -377,7 +380,7 @@ namespace Coachbots.Server
             {
                 Id = req.Id, Type = "result", Ok = c.Success, Error = c.Success ? null : c.Error ?? "the fighter didn't answer",
                 Guard = c.Guard, Aggression = c.Aggression, PunchTarget = c.Target, Range = c.Range, Tempo = c.Tempo, Focus = c.Focus,
-                GetUpAt = c.GetUpAt, ReplyId = c.Reply, Milliseconds = c.Milliseconds,
+                GetUpAt = c.GetUpAt, ReplyId = c.Reply, Say = c.Say, SayPhonemes = c.Phonemes, Milliseconds = c.Milliseconds,
                 InputTokens = c.InputTokens, OutputTokens = c.OutputTokens, CacheReadTokens = c.CacheReadTokens, CacheWriteTokens = c.CacheWriteTokens,
             };
         }
@@ -510,6 +513,9 @@ namespace Coachbots.Server
             public string Focus { get; set; }
             public int GetUpAt { get; set; } = -1;
             public string ReplyId { get; set; }
+            // Punch! between rounds (op "punch-break"): the fighter's answer in its own words, and as phonemes.
+            public string Say { get; set; }
+            public string SayPhonemes { get; set; }
             public string Id { get; set; }
             public string Type { get; set; }
             public bool Ok { get; set; }

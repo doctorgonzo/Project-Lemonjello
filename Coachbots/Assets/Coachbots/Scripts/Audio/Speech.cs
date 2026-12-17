@@ -60,6 +60,26 @@ namespace Coachbots.Audio
             foreach (string t in Expand(phonemes)) if (!Table.ContainsKey(t.TrimEnd('1'))) throw new FormatException($"unknown phoneme \"{t}\" in \"{phonemes}\"");
         }
 
+        /// <summary>
+        /// Tidies a phoneme line written by someone else (the AI): upper case, no punctuation, stress digits other than 1
+        /// dropped, unknown symbols skipped. Null when nothing speakable is left.
+        /// </summary>
+        public static string Clean(string phonemes)
+        {
+            if (string.IsNullOrWhiteSpace(phonemes)) return null;
+            var keep = new List<string>();
+            int sounds = 0;
+            foreach (string raw in phonemes.ToUpperInvariant().Split(new[] { ' ', '\t', '\n', ',', '.', '!', '?', ';', ':', '-', '|', '/' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (raw == "_") { if (keep.Count > 0) keep.Add("_"); continue; }
+                string t = raw.Trim('"', '\'', '(', ')', '[', ']');
+                bool stressed = t.EndsWith("1");
+                t = t.TrimEnd('0', '1', '2');
+                if (t == "CH" || t == "JH" || Table.ContainsKey(t)) { keep.Add(stressed ? t + "1" : t); if (t != "_") sounds++; }
+            }
+            return sounds == 0 ? null : string.Join(" ", keep);
+        }
+
         private static IEnumerable<string> Expand(string phonemes)
         {
             foreach (string t in phonemes.Split(' ', StringSplitOptions.RemoveEmptyEntries))
@@ -71,7 +91,7 @@ namespace Coachbots.Audio
         }
 
         /// <summary>Renders a line at <see cref="Rate"/>. Spoken: a flat robot pitch with a fall at the end; whispered: breath only.</summary>
-        public static float[] Say(string phonemes, bool whisper, int seed, float pitch = 105f)
+        public static float[] Say(string phonemes, bool whisper, int seed, float pitch = 105f, float speed = 1f)
         {
             var list = new List<(Ph ph, bool stressed)>();
             foreach (string t in Expand(phonemes))
@@ -83,7 +103,7 @@ namespace Coachbots.Audio
             var lengths = new int[list.Count];
             for (int i = 0; i < list.Count; i++)
             {
-                float ms = list[i].ph.Ms * Slowness * (list[i].stressed ? 1.5f : 1f) * (whisper ? 1.1f : 1f);
+                float ms = list[i].ph.Ms * Slowness / Math.Max(0.25f, speed) * (list[i].stressed ? 1.5f : 1f) * (whisper ? 1.1f : 1f);
                 lengths[i] = (int)(ms * Rate / 1000f);
                 total += lengths[i];
             }

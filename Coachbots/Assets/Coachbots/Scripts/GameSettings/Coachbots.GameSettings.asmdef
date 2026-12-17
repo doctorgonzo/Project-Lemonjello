@@ -1,7 +1,12 @@
 {
     "name": "Coachbots.GameSettings",
     "rootNamespace": "Coachbots.GameSettings",
-    "references": ["Coachbots.Settings", "Coachbots.Sim", "Coachbots.Salvo"],
+    "references": [
+        "Coachbots.Settings",
+        "Coachbots.Sim",
+        "Coachbots.Salvo",
+        "Coachbots.Punch"
+    ],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

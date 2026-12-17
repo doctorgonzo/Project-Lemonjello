@@ -91,6 +91,9 @@ namespace Coachbots.Dev
             new Section { Name = "punch-voice", Mode = "punch", What = "Punch!: voice orders (keyword fallback, the AI's wire format)",
                 Run = () => PunchVoiceChecks.Run(Check),
                 Watches = new[] { S + "Punch/", R + "PunchVoiceChecks.cs" } },
+            new Section { Name = "punch-break", Mode = "punch", What = "Punch!: the corner between rounds (the fighter's report, the stool talk's message, phonemes, the stool pose)",
+                Run = () => PunchCornerChecks.Run(Check),
+                Watches = new[] { S + "Punch/", S + "PunchWire/WirePose.cs", S + "Audio/Speech.cs", R + "PunchCornerChecks.cs", D + "Coach/PunchCornerTranslator.cs" } },
 
             // --- Tutorial (scripted against the arena sim, so sim and sample-bot changes can break it) ---
             new Section { Name = "tutorial", Mode = "tutorial", What = "every tutorial lesson plays through",
@@ -100,7 +103,7 @@ namespace Coachbots.Dev
             // --- Shared by every mode ---
             new Section { Name = "settings", Mode = "shared", What = "game settings, local and online",
                 Run = () => { SettingsChecks.Run(Check); NetChecks.RunSettings(Check); },
-                Watches = new[] { S + "Settings/", S + "GameSettings/", S + "Sim/ArenaConfig.cs", "Coachbots/Assets/Coachbots/Resources/Settings/", R + "SettingsChecks.cs", R + "NetChecks.Settings.cs" } },
+                Watches = new[] { S + "Punch/PunchConfig.cs", S + "Settings/", S + "GameSettings/", S + "Sim/ArenaConfig.cs", "Coachbots/Assets/Coachbots/Resources/Settings/", R + "SettingsChecks.cs", R + "NetChecks.Settings.cs" } },
             new Section { Name = "audio", Mode = "shared", What = "speech and sound",
                 Run = () => AudioChecks.Run(Check, null),
                 Watches = new[] { S + "Audio/", R + "AudioChecks.cs" } },

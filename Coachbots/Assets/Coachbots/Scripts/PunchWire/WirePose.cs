@@ -24,6 +24,8 @@ namespace Coachbots.PunchWire
         public V3 GloveL, GloveR;
         /// <summary>Which way each elbow bends (a direction in the fighter's frame).</summary>
         public V3 PoleL, PoleR;
+        /// <summary>0-1: sitting on the corner stool (the feet come forward under the knees).</summary>
+        public float Sit;
 
         public static WirePose Lerp(WirePose a, WirePose b, float t) => new WirePose
         {
@@ -35,6 +37,7 @@ namespace Coachbots.PunchWire
             Head = V3.Lerp(a.Head, b.Head, t),
             GloveL = V3.Lerp(a.GloveL, b.GloveL, t), GloveR = V3.Lerp(a.GloveR, b.GloveR, t),
             PoleL = V3.Lerp(a.PoleL, b.PoleL, t), PoleR = V3.Lerp(a.PoleR, b.PoleR, t),
+            Sit = a.Sit + (b.Sit - a.Sit) * t,
         };
     }
 
@@ -105,6 +108,17 @@ namespace Coachbots.PunchWire
         /// <summary>Head snapped back; Head.X is set by the side that was hit.</summary>
         public static readonly WirePose Hurt = P(10f, 0f, -8f, 0f, V(9f, -8f, 22f), V(-10f, -10f, 20f), head: V(0f, 4f, -12f));
         public static readonly WirePose Clinch = P(8f, 0f, 18f, 0f, V(24f, -4f, 52f), V(-24f, -4f, 52f), V(-1f, -0.3f, 0f), V(1f, -0.3f, 0f));
+        /// <summary>How high the corner stool's seat is.</summary>
+        public const float StoolHeight = 40f;
+        /// <summary>On the stool between rounds: hips on the seat, gloves resting on the thighs, head a little down.</summary>
+        public static readonly WirePose Sit = SitPose();
+        private static WirePose SitPose()
+        {
+            WirePose p = P(HipDropToSit, 0f, 8f, 0f, V(11f, -50f, 26f), V(-11f, -50f, 26f), head: V(0f, -3f, 3f));
+            p.Sit = 1f;
+            return p;
+        }
+        private const float HipDropToSit = 52f;
         public static readonly WirePose Down = P(0f, 0f, 0f, 0f, V(-6f, -40f, 2f), V(6f, -40f, 2f), head: V(0f, 0f, -4f), pitch: -82f);
 
         /// <summary>Every named pose, for the checks.</summary>
@@ -116,7 +130,7 @@ namespace Coachbots.PunchWire
             ("uppercut tell", UppercutTell), ("uppercut out", UppercutOut), ("lead body tell", LeadBodyTell), ("lead body out", LeadBodyOut),
             ("rear body tell", RearBodyTell), ("rear body out", RearBodyOut),
             ("block head", BlockHead), ("block body", BlockBody), ("slip left", SlipLeft), ("slip right", SlipRight), ("duck", Duck), ("step back", StepBack),
-            ("hurt", Hurt), ("clinch", Clinch), ("down", Down),
+            ("hurt", Hurt), ("clinch", Clinch), ("down", Down), ("sit", Sit),
         };
     }
 
@@ -156,7 +170,7 @@ namespace Coachbots.PunchWire
             TwoBone(sr, sr + p.GloveR, p.PoleR, UpperArm, Forearm, out j[(int)Joint.ElbowR], out j[(int)Joint.GloveR]);
 
             V3 hl = pelvis + new V3(-11f, -4f, 0f), hr = pelvis + new V3(11f, -4f, 0f);
-            V3 fl = new V3(-15f, 0f, 17f), fr = new V3(16f, 0f, -17f);
+            V3 fl = V3.Lerp(new V3(-15f, 0f, 17f), new V3(-20f, 0f, 44f), p.Sit), fr = V3.Lerp(new V3(16f, 0f, -17f), new V3(20f, 0f, 44f), p.Sit);
             j[(int)Joint.HipL] = hl; j[(int)Joint.HipR] = hr;
             TwoBone(hl, fl, new V3(-0.2f, 0f, 1f), Thigh, Shin, out j[(int)Joint.KneeL], out j[(int)Joint.FootL]);
             TwoBone(hr, fr, new V3(0.2f, 0f, 1f), Thigh, Shin, out j[(int)Joint.KneeR], out j[(int)Joint.FootR]);

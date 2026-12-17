@@ -32,6 +32,22 @@ namespace Coachbots.PunchWire
 
         public WireRig(int index) { Index = index; Pose = WirePoses.GuardNormal; }
 
+        /// <summary>Between rounds: the stool to walk to and sit on, and which way to face from it. Null in the fight.</summary>
+        public V3? Seat;
+        public V3 SeatFacing = new V3(1f, 0f, 0f);
+
+        /// <summary>The corner stool for a fighter: inside the ring by its own corner post, facing the ring's centre.</summary>
+        public static V3 CornerSeat(int index, float ring, out V3 facing)
+        {
+            const float inset = 34f;
+            V3 seat = index == 0 ? new V3(inset, 0f, inset) : new V3(ring - inset, 0f, ring - inset);
+            facing = (new V3(ring * 0.5f, 0f, ring * 0.5f) - seat).Normalized;
+            return seat;
+        }
+
+        /// <summary>True once it has walked to its stool and sat down.</summary>
+        public bool Seated => Seat.HasValue && Pose.Sit > 0.9f;
+
         public V3 Right => new V3(Forward.Z, 0f, -Forward.X);
 
         /// <param name="tickFraction">How far the fight is between its last tick and the next (0-1), for smooth wind-ups.</param>
@@ -40,6 +56,7 @@ namespace Coachbots.PunchWire
             PunchFighter f = m.Fighters[Index], o = m.Fighters[1 - Index];
             _time += dt;
             ReadEvents(m);
+            if (Seat.HasValue && !f.Down && _started) { ToStool(f, m.Config, dt); return; }
 
             // Footwork: slide toward the sim's spot (a step back is instant in the sim, so it glides here).
             V3 target = new V3(f.Position.X, 0f, f.Position.Y);
@@ -56,6 +73,39 @@ namespace Coachbots.PunchWire
             Pose = _started ? WirePose.Lerp(Pose, want, 1f - MathF.Exp(-dt * rate)) : want;
             _started = true;
 
+            _hurt *= MathF.Exp(-dt * 4.5f);
+            Flash *= MathF.Exp(-dt * 7f);
+            Solve();
+        }
+
+        /// <summary>Between rounds: walk to the stool, turn round and sit, then breathe (harder with less gas).</summary>
+        private void ToStool(PunchFighter f, PunchConfig c, float dt)
+        {
+            Tell = 0f; // no wind-up glow left over from the round
+            V3 seat = Seat.Value;
+            V3 to = new V3(seat.X - Position.X, 0f, seat.Z - Position.Z);
+            float d = to.Length;
+            WirePose want;
+            if (d > 6f)
+            {
+                // Walking: face the way it's going, guard dropped, a little bob per step.
+                float step = MathF.Min(d, 150f * dt);
+                Position = Position + to.Normalized * step;
+                Forward = V3.Lerp(Forward, to.Normalized, 1f - MathF.Exp(-dt * 8f)).Normalized;
+                want = WirePose.Lerp(WirePoses.GuardLow, WirePoses.Hurt, 0.25f);
+                want.Crouch += MathF.Abs(MathF.Sin(_time * 9f)) * 4f;
+            }
+            else
+            {
+                Position = V3.Lerp(Position, seat, 1f - MathF.Exp(-dt * 6f));
+                Forward = V3.Lerp(Forward, SeatFacing, 1f - MathF.Exp(-dt * 5f)).Normalized;
+                want = WirePoses.Sit;
+                float tired = 1f - Math.Clamp(f.Stamina / c.MaxStamina, 0f, 1f);
+                float breath = MathF.Sin(_time * (2.2f + tired * 2.6f));
+                want.LeanFwd += breath * (1.5f + tired * 5f);
+                want.Head = want.Head + new V3(0f, breath * (0.8f + tired * 2.5f) - tired * 4f, 0f);
+            }
+            Pose = WirePose.Lerp(Pose, want, 1f - MathF.Exp(-dt * 7f));
             _hurt *= MathF.Exp(-dt * 4.5f);
             Flash *= MathF.Exp(-dt * 7f);
             Solve();

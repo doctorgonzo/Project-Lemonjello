@@ -1,6 +1,6 @@
 # Punch!: design
 
-*Status: design agreed 2026-12-17; phase 1 (the fight sim) built. Named **Punch!** by the designer on 2026-12-17 (working name was "Corner"). In code it's `Punch` (folder, assembly, class prefix), since names can't carry the "!".*
+*Status: design agreed 2026-12-17; phases 1-6 built. Named **Punch!** by the designer on 2026-12-17 (working name was "Corner"). In code it's `Punch` (folder, assembly, class prefix), since names can't carry the "!".*
 
 A boxing mode where you are the coach, not the fighter. Your fighter is an AI boxer that does what its corner tells it,
 and the only way to fight is to talk to it: *"Hands up, be patient."* *"Go to the body."* *"He drops his left after the
@@ -24,6 +24,8 @@ taken from any existing boxing game's characters, art or roster.
 | Orders | **Voice only.** No typed orders (phases 4 and 5 merged). Number-key plans survive only as an editor-only developer shortcut (Alt + 1-9) |
 | Fighter's voice | Heavy **8-bit grunge**: overdriven, sample-and-held to a cheap DAC's rate, crushed to 4 bits, with buzz, hiss and the odd cartridge skip |
 | Rough language | Coaches swear. The corner AI ignores profanity and insults, never takes offense, and reads the order inside |
+| Fighter's voice speed | At least 50% faster than the shared robot voice (now 1.6x; a setting) |
+| Settings | Every Punch! tunable in a **Punch! Settings** asset (Resources/Settings): grouped, alphabetical, every field tool-tipped, like the arena's and SALVO's |
 | Corner AI's role | It **is** the boxer. It thinks from inside the fight and turns vague shouts ("do something!", "he's figured you out") into a concrete plan, using the fight state |
 
 ## What already exists and gets reused
@@ -135,6 +137,14 @@ Code: `Scripts/Punch` (own asmdef, engine-free, deterministic). Checks: SimRunne
 Code: `Scripts/PunchWire` (engine-free: camera, skeleton with two-bone IK, 26 poses, rig animation from sim events, scene with hidden-line removal) and `Scripts/PunchViewer` (the Unity screen). Scene `Assets/Scenes/Punch.unity`, built by Coachbots > Build Punch Scene; PLAY PUNCH! (or P) on the title screen. Checks: SimRunner `punch-view` section (12 checks: bone lengths hold in every pose, punches read right, watching never changes the fight, faces sorted back to front, the opponent stays on screen and big, the ghost stays off the opponent's head).
 - Number keys 1-9 pick game plans for your fighter (stand-ins for spoken orders); the rival's corner picks a random plan each round. Space pauses, F speeds up, C switches camera (behind / side / overhead), T toggles a title fight, N starts a new one.
 - Rough edges left for later phases: the HUD is a bare readout (phase 3), the crowd is static apart from a bob with the noise level (reactive crowd in phase 8), and every fighter shares one body.
+
+### Phase 6 status (2026-12-17): done, pending the designer's look
+Code: `Scripts/Punch/PunchCorner.cs` (engine-free: the fighter's report, the stool talk's message, the agreed plan carried into the round), `Scripts/PunchViewer/PunchViewer.Corner.cs` (the scene and the talk), `WireRig` seats and the walk, `WirePoses.Sit`, the corner camera and stools in `WireScene`, `Coachbots.Dev/Coach/Prompts/punch-between.md`, op `punch-break` (coach helper and server, billed as "corner"), `Speech.Clean` and an optional `speed` on `Speech.Say` (default unchanged, so the arena voice is untouched). Checks: SimRunner `punch-break` (every report line speakable; a report says only what the numbers back up, over 40 fights; 28 different lines over 60 fights; the message carries round, report and talk and fits the server's limit; phonemes tidied; the stool pose), `local-ai` (the stool op), `settings` (Punch! settings round-trip and reach the fight), and the manual `SimRunner punch-corner stool` (the real AI: 6/6, about 2.8 s each, phonemes speakable).
+- **The scene:** at the bell both fighters walk to their corners and sit on stools; the camera leans in through the ropes at yours. It reports in two or three lines, worst news first, all from the real numbers ("My right eye's closing. I can't see them coming.", "He's killing me downstairs.", "His left eye's going.", "He got that one."), shown in a talk panel beside the round's numbers.
+- **The talk:** hold V and talk. The keywords set the plan at once; the AI, as the boxer on the stool, answers in its own words (about 3 s) and sets the next round's plan. It writes its answer as phonemes too, so the 8-bit voice says exactly what it wrote. It's honest from the numbers: told "you're up on the cards" when it isn't, it said "Cards have me behind, coach. But I'll box, jab, stay long, cover ribs."
+- **Timing:** 40 s (a setting); the bell waits while you're talking or it's answering; Enter rings it now.
+- **Carried into the round:** the last few lines of the talk and the agreed plan go into every in-round message, so "like we said" works.
+- **Settings:** the Punch! Settings asset covers the fight, body, punches (each punch's numbers), defence, footwork, clinch, knockdowns, the corner and the voice. The server doesn't read `punch.json` yet (Punch! isn't online until phase 8).
 
 ### Phases 4+5 status (2026-12-17): done, pending the designer's look (voice only, so text orders were folded into voice)
 Code: `Scripts/Punch/PunchVoice.cs` (engine-free: the wire names, the keyword reading, the message to the AI, physical-limit replies), `PunchMatch.RefineOrders`, `Scripts/PunchViewer/PunchViewer.Voice.cs` (hold V, the reply bubble, the fighter's voice), `Coachbots.Dev/Coach/PunchCornerTranslator.cs` and `Prompts/punch-corner.md`, op `punch` in the coach helper and the game server (`/ai`, billed as "corner", its own hourly limit). Checks: SimRunner `punch-voice` (29 shouted phrases, swearing included, read right; heard orders reach the fighter; refine timing; wire round-trip), `local-ai` (the server's corner op), and the manual `SimRunner punch-corner` (the real AI against 15 vague, emotional, sweary and misheard shouts in real fight situations; 15/15, about 1.7 s each; re-run after any prompt edit, it costs pennies).

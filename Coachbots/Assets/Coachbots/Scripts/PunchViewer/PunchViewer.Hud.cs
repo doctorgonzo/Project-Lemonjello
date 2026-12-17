@@ -27,7 +27,7 @@ namespace Coachbots.PunchViewer
             DrawCentreMessages();
             DrawVoice();
             if (_match.IsOver) DrawResult();
-            else if (_match.Phase == PunchPhase.BetweenRounds) DrawBreak();
+            else if (_match.Phase == PunchPhase.BetweenRounds) DrawCorner();
             DrawHelp();
         }
 
@@ -196,7 +196,7 @@ namespace Coachbots.PunchViewer
 
         private void DrawHelp()
         {
-            _canvas.Text(_voiceUnavailable ? "VOICE IS OFF IN WINDOWS SETTINGS  ·  THE CORNER CAN'T BE HEARD" : "HOLD V AND SHOUT TO YOUR FIGHTER" + (_aiReady ? "" : "  ·  OFFLINE: SIMPLE ORDERS ONLY"),
+            _canvas.Text(_voiceUnavailable ? "VOICE IS OFF IN WINDOWS SETTINGS  ·  THE CORNER CAN'T BE HEARD" : (_match.Phase == PunchPhase.BetweenRounds ? "HOLD V AND TALK TO YOUR FIGHTER" : "HOLD V AND SHOUT TO YOUR FIGHTER") + (_aiReady ? "" : "  ·  OFFLINE: SIMPLE ORDERS ONLY"),
                 new Vector2(0f, -478f), 10f, _voiceUnavailable ? NeonPalette.Red : NeonPalette.Text, TextAlign.Center, 0.2f);
             string phase = _match.Phase == PunchPhase.BetweenRounds && !_match.IsOver ? "  ·  ENTER NEXT ROUND" : "";
             _canvas.Text($"SPACE PAUSE  ·  F SPEED x{_speed:0}  ·  C CAMERA  ·  T TITLE FIGHT  ·  N NEW FIGHT  ·  ESC BACK{phase}", new Vector2(0f, -503f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
@@ -226,26 +226,6 @@ namespace Coachbots.PunchViewer
                 _canvas.Text("FIGHT!", new Vector2(0f, -140f), 22f, NeonPalette.WithAlpha(NeonPalette.Red, a), TextAlign.Center, 0.9f);
             }
             _canvas.Text("ENTER TO SKIP", new Vector2(0f, -480f), 9f, NeonPalette.TextDim, TextAlign.Center, 0f);
-        }
-
-        private void DrawBreak()
-        {
-            int round = _match.Round;
-            Shade(0.45f);
-            Panel(new Vector2(-470f, -150f), new Vector2(470f, 330f));
-            _canvas.Text($"END OF ROUND {round}", new Vector2(0f, 280f), 24f, NeonPalette.Bright, TextAlign.Center, 0.8f);
-            if (_match.RoundScores.Count >= round)
-            {
-                int[] card = _match.RoundScores[round - 1];
-                string who = card[0] > card[1] ? _match.Fighters[0].Name + "'S ROUND" : card[1] > card[0] ? _match.Fighters[1].Name + "'S ROUND" : "EVEN ROUND";
-                _canvas.Text($"JUDGES: {card[0]}-{card[1]}  ·  {who}", new Vector2(0f, 248f), 13f, card[0] >= card[1] ? NeonPalette.Teams[0] : NeonPalette.Teams[1], TextAlign.Center, 0.4f);
-            }
-            FighterLine[] lines = PunchReport.Lines(_match.Events, round);
-            Columns(lines, 190f);
-            if (PunchReport.BiggestShot(_match.Events, round, out PunchEvent big))
-                _canvas.Text($"BIGGEST SHOT: {_match.Fighters[big.Fighter].Name}'S {PunchReport.PunchName(big.Punch)}", new Vector2(0f, -20f), 12f, NeonPalette.Amber, TextAlign.Center, 0.4f);
-            _canvas.Text($"ROUND {round + 1} IN {Mathf.CeilToInt(_breakLeft)}", new Vector2(0f, -80f), 20f, NeonPalette.Bright, TextAlign.Center, 0.6f);
-            _canvas.Text("HOLD V: NEW ORDERS FOR NEXT ROUND (NO WAIT IN THE CORNER)  ·  ENTER TO START", new Vector2(0f, -118f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
         }
 
         private void DrawResult()

@@ -120,7 +120,7 @@ namespace Coachbots.Punch
         /// What the AI translator reads: the fighter's state (so "I'm gassed" replies are grounded), its current plan in
         /// wire names, and the coach's words. The game builds this; the translator just sends it.
         /// </summary>
-        public static string Describe(PunchMatch m, int fighter, string words)
+        public static string Describe(PunchMatch m, int fighter, string words, string cornerNote = null)
         {
             PunchFighter f = m.Fighters[fighter], o = m.Fighters[1 - fighter];
             PunchConfig c = m.Config;
@@ -139,6 +139,7 @@ namespace Coachbots.Punch
             sb.Append($"Opponent: health {Pct(o.Health / c.MaxHealth)}, gas {Pct(o.Stamina / c.MaxStamina)}{(o.Down ? ", KNOCKED DOWN" : "")}\n");
             sb.Append($"Current plan: {{\"guard\": \"{Wire(p.Guard)}\", \"aggression\": \"{Wire(p.Aggression)}\", \"target\": \"{Wire(p.Target)}\", ");
             sb.Append($"\"range\": \"{Wire(p.Range)}\", \"tempo\": \"{Wire(p.Tempo)}\", \"focus\": \"{Wire(p.Focus)}\", \"getUpAt\": {p.GetUpAtCount}}}\n");
+            if (!string.IsNullOrEmpty(cornerNote)) sb.Append(cornerNote.Trim()).Append('\n');
             sb.Append($"\nThe coach shouts: \"{w.Replace('"', '\'')}\"");
             return sb.ToString();
         }
