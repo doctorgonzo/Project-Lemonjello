@@ -9,11 +9,11 @@
 #
 # Keys are NOT in this file and are never printed. The server reads them from your environment variables:
 #   ANTHROPIC_API_KEY, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET
-# -DailyCap is the most the server may spend on AI per day for all players together, in dollars (default 5).
+# -DailyCap is the most the server may spend on AI per day for all players together, in dollars (default 10).
 # While it runs: http://localhost:5280/admin/status (this PC only) shows spend and load; logs are in data\logs.
 param(
     [Parameter(Mandatory = $true)][string]$PublicUrl,
-    [double]$DailyCap = 5
+    [double]$DailyCap = 10
 )
 
 $ErrorActionPreference = 'Stop'

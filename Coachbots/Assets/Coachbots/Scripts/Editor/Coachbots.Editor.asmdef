@@ -3,6 +3,11 @@
     "rootNamespace": "Coachbots.EditorTools",
     "references": [
         "Coachbots.Viewer",
+        "Coachbots.SalvoViewer",
+        "Coachbots.GameSettings",
+        "Coachbots.Settings",
+        "Coachbots.Sim",
+        "Coachbots.Salvo",
         "Unity.RenderPipelines.Universal.Runtime",
         "Unity.RenderPipelines.Core.Runtime"
     ],

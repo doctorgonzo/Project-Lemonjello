@@ -318,7 +318,7 @@ Each phase ends in something you can test. Sim-side checks run in SimRunner as n
 
 ## Phase 8 notes (built 2026-12-16)
 
-- **Your answers:** a Cloudflare named tunnel to your PC; anyone with Google or Discord can play; a $5 daily cap on AI spending for all players together; a friend build with the address baked in and changeable in the game. The setup guide is `HOSTING.md`.
+- **Your answers:** a Cloudflare named tunnel to your PC; anyone with Google or Discord can play; a $10 daily cap on AI spending (raised from $5) for all players together; a friend build with the address baked in and changeable in the game. The setup guide is `HOSTING.md`.
 - **Spend cap:** every Claude call's cost is added up from its token counts and kept per day in `data/spend.json`. At the cap, orders and rewrites are refused ("the server's AI budget for today is used up, back tomorrow") without using the player's hourly count. Warnings are logged at 50%, 80% and 100%. Change it with `--daily-cap`.
 - **Status page:** `http://localhost:5280/admin/status` on the hosting PC only (never through the tunnel): spend, cap, rooms, connections, loaded bots.
 - **Limits (🔧, flags):** 200 connections in total, 8 per network address, 50 rooms, 20 rooms created per player per hour.

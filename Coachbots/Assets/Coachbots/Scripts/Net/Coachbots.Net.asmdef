@@ -1,7 +1,7 @@
 {
     "name": "Coachbots.Net",
     "rootNamespace": "Coachbots.Net",
-    "references": ["Coachbots.Api", "Coachbots.Sim", "Coachbots.Bots.Samples"],
+    "references": ["Coachbots.Api", "Coachbots.Sim", "Coachbots.Bots.Samples", "Coachbots.Salvo", "Coachbots.Settings"],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

@@ -25,12 +25,22 @@ namespace Coachbots.Viewer
         [SerializeField] private float brightness = 1.25f;
 
         private const float TopStripHeight = 46f;
+        /// <summary>Width of each side column that holds the robot panels on a wide screen (designer 2026-12-16: the
+        /// panels move out of the arena into the side bands instead of black columns).</summary>
+        private const float ColumnWidth = 200f;
+        /// <summary>Use the side columns only if they keep at least this share of the arena's on-screen size (my call).</summary>
+        private const float ColumnMinScale = 0.85f;
+        /// <summary>True while the robot panels sit in side columns beside the arena (set by FitCamera each frame).</summary>
+        private bool _sideColumns;
         private const float Margin = 18f;
 
         private Match _match;
         private ArenaConfig _cfg;
         private NeonCanvas _canvas;
         private Camera _cam;
+        /// <summary>Draws only the text mesh, stacked on the main camera after its bloom, so text isn't smeared.</summary>
+        private Camera _textCam;
+        private const int TextLayer = 5; // Unity's built-in "UI" layer
         private float _accumulator;
         private bool _paused;
         private int _eventCursor;
@@ -77,6 +87,44 @@ namespace Coachbots.Viewer
             meshGo.transform.SetParent(transform, false);
             meshGo.AddComponent<MeshFilter>().sharedMesh = _canvas.Mesh;
             meshGo.AddComponent<MeshRenderer>().sharedMaterial = neonMaterial;
+
+            SetUpTextCamera(camData);
+        }
+
+        /// <summary>
+        /// Text is drawn by an overlay camera with post-processing off, stacked on the main camera: the main camera
+        /// blooms the neon lines, then the text lands on top crisp, with only its own faint glow.
+        /// </summary>
+        private void SetUpTextCamera(UniversalAdditionalCameraData mainData)
+        {
+            var textMat = new Material(Shader.Find("Coachbots/TextSdf")) { mainTexture = SdfFont.Atlas };
+            var textGo = new GameObject("Neon Text") { layer = TextLayer };
+            textGo.transform.SetParent(transform, false);
+            textGo.AddComponent<MeshFilter>().sharedMesh = _canvas.TextMesh;
+            textGo.AddComponent<MeshRenderer>().sharedMaterial = textMat;
+
+            _cam.cullingMask &= ~(1 << TextLayer);
+            var go = new GameObject("Text Camera");
+            go.transform.SetParent(_cam.transform, false);
+            _textCam = go.AddComponent<Camera>();
+            _textCam.orthographic = true;
+            _textCam.cullingMask = 1 << TextLayer;
+            _textCam.clearFlags = CameraClearFlags.Nothing;
+            UniversalAdditionalCameraData textData = _textCam.GetUniversalAdditionalCameraData();
+            textData.renderType = CameraRenderType.Overlay;
+            textData.renderPostProcessing = false;
+            if (mainData != null) mainData.cameraStack.Add(_textCam);
+        }
+
+        /// <summary>Keeps the text camera matched to the main one and tells the canvas where screen pixels fall.</summary>
+        private void SyncTextCamera()
+        {
+            if (_textCam != null) _textCam.orthographicSize = _cam.orthographicSize;
+            int ph = Mathf.Max(1, _cam.pixelHeight);
+            float size = _cam.orthographicSize * 2f / ph;
+            Vector3 c = _cam.transform.position;
+            _canvas.PixelSize = size;
+            _canvas.PixelOrigin = new Vector2(c.x - _cam.pixelWidth * 0.5f * size, c.y - ph * 0.5f * size);
         }
 
         private void CreateBloomVolume()
@@ -134,7 +182,14 @@ namespace Coachbots.Viewer
             foreach (List<Vector2> t in _trails) t.Clear();
             _popups.Clear();
             _labels.Clear();
+            SetPanelObstacles();
+        }
+
+        /// <summary>Popups keep clear of the corner robot panels, unless those panels are out in the side columns.</summary>
+        private void SetPanelObstacles()
+        {
             _popups.Obstacles.Clear();
+            if (_sideColumns || _cfg == null) return;
             _popups.Obstacles.Add(new Rect(10f, _cfg.ArenaHeight - 230f, 340f, 220f));
             _popups.Obstacles.Add(new Rect(_cfg.ArenaWidth - 350f, _cfg.ArenaHeight - 230f, 340f, 220f));
         }
@@ -144,6 +199,7 @@ namespace Coachbots.Viewer
         private void Update()
         {
             FitCamera();
+            SyncTextCamera();
             _link?.Poll();
             if (_coachOpen) { if (_diffOpen) UpdateDiff(); else UpdateCoach(); return; }
             if (_screen != NetScreen.None) { UpdateNetScreen(); return; }
@@ -231,7 +287,12 @@ namespace Coachbots.Viewer
             float bar = BarExtraHeight;
             float h = _cfg.ArenaHeight + Margin * 2f + TopStripHeight + bar;
             float aspect = Mathf.Max(0.1f, _cam.aspect);
-            _cam.orthographicSize = Mathf.Max(h * 0.5f, w * 0.5f / aspect);
+            float plain = Mathf.Max(h * 0.5f, w * 0.5f / aspect);
+            // On a wide screen the robot panels move into columns beside the arena, filling the side bands.
+            float withColumns = Mathf.Max(h * 0.5f, (w + ColumnWidth * 2f) * 0.5f / aspect);
+            bool columns = _match != null && !_inSetup && !_coachOpen && _screen == NetScreen.None && plain / withColumns >= ColumnMinScale;
+            if (columns != _sideColumns) { _sideColumns = columns; SetPanelObstacles(); }
+            _cam.orthographicSize = columns ? withColumns : plain;
             _cam.transform.position = new Vector3(_cfg.ArenaWidth * 0.5f, (_cfg.ArenaHeight + TopStripHeight - bar) * 0.5f, -10f);
         }
 
@@ -1002,10 +1063,28 @@ namespace Coachbots.Viewer
                     string s = $"{r.Name.ToUpperInvariant()}  INTEGRITY {r.Integrity * 100f:0}%  NRG {r.Energy:0}";
                     _canvas.Text(s, new Vector2(i == 0 ? 4f : w - 4f, top + 14f), 12f, team, i == 0 ? TextAlign.Left : TextAlign.Right, 0.7f);
                 }
-                DrawSchematic(_match.Robots[0], new Vector2(10f, _cfg.ArenaHeight - 230f));
-                DrawSchematic(_match.Robots[1], new Vector2(w - 350f, _cfg.ArenaHeight - 230f));
-                DrawZoneHold(_match.Robots[0], new Vector2(14f, _cfg.ArenaHeight - 246f), 160f, 7.5f);
-                DrawZoneHold(_match.Robots[1], new Vector2(w - 346f, _cfg.ArenaHeight - 246f), 160f, 7.5f);
+                if (_sideColumns)
+                {
+                    DrawColumnPanels();
+                }
+                else
+                {
+                    DrawSchematic(_match.Robots[0], new Vector2(10f, _cfg.ArenaHeight - 230f));
+                    DrawSchematic(_match.Robots[1], new Vector2(w - 350f, _cfg.ArenaHeight - 230f));
+                    DrawZoneHold(_match.Robots[0], new Vector2(14f, _cfg.ArenaHeight - 246f), 160f, 7.5f);
+                    DrawZoneHold(_match.Robots[1], new Vector2(w - 346f, _cfg.ArenaHeight - 246f), 160f, 7.5f);
+                }
+            }
+            else if (_sideColumns)
+            {
+                DrawColumnPanels();
+                for (int i = 0; i < _match.Robots.Count; i++)
+                {
+                    Robot r = _match.Robots[i];
+                    bool left = i % 2 == 0;
+                    float x = left ? 4f + (i / 2) * 190f : w - 4f - (i / 2) * 190f;
+                    _canvas.Text($"{r.Name.ToUpperInvariant()} {r.Integrity * 100f:0}%", new Vector2(x, top + 14f), 11f, NeonPalette.Teams[i], left ? TextAlign.Left : TextAlign.Right, 0.6f);
+                }
             }
             else
             {
@@ -1044,7 +1123,8 @@ namespace Coachbots.Viewer
                 Vector2 center = new Vector2(w * 0.5f, _cfg.ArenaHeight * 0.5f);
                 int ghostLines = (_ghosts[0] != null ? 1 : 0) + (_ghosts[1] != null ? 1 : 0);
                 float bottom = -60f - ghostLines * 18f - SeriesCardExtra;
-                _canvas.FillRect(center + new Vector2(-330f, bottom), center + new Vector2(330f, 70f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.6f));
+                // A solid backdrop just inside the border, so the result reads over the arena (opacity my call).
+                _canvas.Backdrop(center + new Vector2(-328f, bottom + 2f), center + new Vector2(328f, 68f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.9f));
                 _canvas.Rect(center + new Vector2(-330f, bottom), center + new Vector2(330f, 70f), 2f, c, 1.2f);
                 float gy = -62f;
                 foreach (GhostRun g in _ghosts)
@@ -1060,6 +1140,95 @@ namespace Coachbots.Viewer
                 if (Online) _canvas.Text("ENTER BACK TO THE ROOM", center + new Vector2(0f, -40f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
                 else _canvas.Text(InSeries ? (SeriesDecided ? "C COACH  ·  R REPLAY THE LAST ROUND" : "COACHING BREAK IN A MOMENT  ·  C NOW  ·  N SKIP TO NEXT ROUND") : autoNextMatch ? "C COACH THE ROBOTS  ·  R REPLAY  ·  NEXT MATCH SOON" : "C COACH THE ROBOTS  ·  R REPLAY  ·  N NEXT SEED", center + new Vector2(0f, -40f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
             }
+        }
+
+        // ------------------------------------------------------------ side-column panels (wide screens)
+
+        /// <summary>
+        /// The robot panels in the side columns: robots 0 and 2 on the left, 1 and 3 on the right, each a tall, narrow
+        /// panel (layout my call, flagged). Two robots: one full-height panel per side; three or four: two stacked.
+        /// </summary>
+        private void DrawColumnPanels()
+        {
+            float camY = _cam.transform.position.y, half = _cam.orthographicSize;
+            float topY = camY + half - 8f, bottomY = camY - half + 8f;
+            float width = ColumnWidth - 16f;
+            float leftX = -Margin - ColumnWidth + 8f, rightX = _cfg.ArenaWidth + Margin + 8f;
+            int n = _match.Robots.Count;
+            int perSide = n <= 2 ? 1 : 2;
+            float gap = 10f;
+            float slot = (topY - bottomY - gap * (perSide - 1)) / perSide;
+            for (int i = 0; i < n; i++)
+            {
+                bool left = i % 2 == 0;
+                int row = i / 2;
+                float yTop = topY - row * (slot + gap);
+                DrawColumnPanel(_match.Robots[i], new Vector2(left ? leftX : rightX, yTop), width, slot, n > 2);
+            }
+        }
+
+        /// <summary>One tall robot panel, drawn downward from its top-left corner: name, integrity, the robot, a row per
+        /// part, energy, status, energy preset and zone hold. The robot picture shrinks if the panel is short.</summary>
+        private void DrawColumnPanel(Robot r, Vector2 topLeft, float width, float maxHeight, bool crowded)
+        {
+            Color team = NeonPalette.Teams[r.Index];
+            PartId[] all = { PartId.MainGun, PartId.SecondMainGun, PartId.MachineGun, PartId.FrontHull, PartId.RearHull, PartId.TreadLeft, PartId.TreadRight, PartId.Radar };
+            var rows = new List<PartId>(all.Length);
+            foreach (PartId id in all) if (r.Part(id).Mounted) rows.Add(id);
+
+            const float header = 58f, rowH = 22f, footer = 70f;
+            bool showOrders = crowded && !r.Orders.IsEmpty && OrdersVisible(r.Index);
+            float fixedH = header + (showOrders ? 14f : 0f) + rows.Count * rowH + footer;
+            float pictureH = Mathf.Clamp(maxHeight - fixedH, 40f, 160f);
+            float height = Mathf.Min(maxHeight, fixedH + pictureH);
+            Vector2 min = new Vector2(topLeft.x, topLeft.y - height), max = new Vector2(topLeft.x + width, topLeft.y);
+            _canvas.FillRect(min, max, NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.35f));
+            _canvas.Rect(min, max, 1.2f, NeonPalette.WithAlpha(team, 0.45f), 0.3f);
+
+            float x = topLeft.x + 10f, xr = max.x - 10f, y = topLeft.y - 18f;
+            _canvas.Text(r.Name.ToUpperInvariant(), new Vector2(x, y), 11f, team, TextAlign.Left, 0.6f);
+            y -= 16f;
+            _canvas.Text(r.Alive ? $"INTEGRITY {r.Integrity * 100f:0}%" : "OUT", new Vector2(x, y), 9f, r.Alive ? NeonPalette.Bright : NeonPalette.Red, TextAlign.Left, 0.3f);
+            y -= 14f;
+            string teamTag = _match.Teams ? (r.Team == 0 ? " · CYAN TEAM" : " · MAGENTA TEAM") : "";
+            _canvas.Text(ChassisTag(r) + " CHASSIS" + teamTag, new Vector2(x, y), 7f, ChassisColor(r.Chassis), TextAlign.Left, 0.3f);
+            if (showOrders)
+            {
+                y -= 14f;
+                _canvas.Text(r.Orders.ToString(), new Vector2(x, y), 6.5f, team, TextAlign.Left, 0.4f);
+            }
+            y -= 10f;
+
+            // The robot, scaled to the room it has (2.25 is the corner panel's scale for ~150 units of picture).
+            float scale = Mathf.Clamp(pictureH / 150f * 2.1f, 0.6f, 2.25f);
+            DrawRobot(r, new Vector2(topLeft.x + width * 0.5f, y - pictureH * 0.5f), 90f, scale, team, true);
+            y -= pictureH + 6f;
+
+            float barW = width - 20f;
+            foreach (PartId id in rows)
+            {
+                PartState p = r.Part(id);
+                Color c = PartColor(p, team);
+                _canvas.Text(PartName(p.Id), new Vector2(x, y), 7.5f, c, TextAlign.Left, 0.3f);
+                _canvas.Text(p.Destroyed ? "X" : $"{p.Health:0}  A{p.Armor:0.#}", new Vector2(xr, y), 7f, c, TextAlign.Right, 0.2f);
+                Vector2 bMin = new Vector2(x, y - 9f), bMax = new Vector2(x + barW, y - 5f);
+                _canvas.Rect(bMin, bMax, 0.8f, NeonPalette.WithAlpha(c, 0.45f * c.a), 0f);
+                if (!p.Destroyed) _canvas.FillRect(bMin, new Vector2(bMin.x + barW * p.Fraction, bMax.y), c);
+                y -= rowH;
+            }
+
+            y -= 4f;
+            _canvas.Text("NRG", new Vector2(x, y), 7.5f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
+            Vector2 eMin = new Vector2(x + 28f, y - 1f), eMax = new Vector2(xr, y + 7f);
+            _canvas.Rect(eMin, eMax, 0.8f, NeonPalette.WithAlpha(NeonPalette.Energy, 0.5f), 0f);
+            _canvas.FillRect(eMin, new Vector2(eMin.x + (eMax.x - eMin.x) * r.Energy / _cfg.MaxEnergy, eMax.y), NeonPalette.Energy);
+            y -= 16f;
+            string status = !r.Alive ? "OUT" : r.Repairing != null ? $"REPAIRING {PartName(r.Repairing.Value)}" : GunStatus(r);
+            _canvas.Text(status, new Vector2(x, y), 7f, r.Repairing != null ? NeonPalette.Amber : NeonPalette.Text, TextAlign.Left, 0.2f);
+            y -= 14f;
+            DrawEnergyModeTag(r, new Vector2(x, y), 7f);
+            y -= 14f;
+            DrawZoneHold(r, new Vector2(x, y), barW, 7f);
         }
 
         private void DrawSchematic(Robot r, Vector2 origin)

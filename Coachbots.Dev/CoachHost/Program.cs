@@ -30,6 +30,7 @@ namespace Coachbots.CoachHost
         private static readonly JsonSerializerOptions Json = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, IncludeFields = true };
         private static BotAuthor _author;
         private static OrderTranslator _orders;
+        private static SalvoGunnerTranslator _gunner;
 
         public static async Task<int> Main()
         {
@@ -145,6 +146,21 @@ namespace Coachbots.CoachHost
                         break;
                     }
 
+                    case "salvo":
+                    {
+                        // SALVO's AI gunner: note = the radio message the game wrote (SalvoRadioText), angle/power = the aim before it.
+                        _gunner ??= new SalvoGunnerTranslator();
+                        SalvoRadioResult g = await _gunner.TranslateAsync(req.Note ?? "", req.Angle, req.Power,
+                            string.IsNullOrEmpty(req.Model) ? "claude-sonnet-5-5" : req.Model, string.IsNullOrEmpty(req.Effort) ? "low" : req.Effort);
+                        Send(new Reply
+                        {
+                            Id = req.Id, Type = "result", Ok = g.Success, Error = g.Error, Text = g.Reply, Angle = g.Angle, Power = g.Power,
+                            Milliseconds = g.Milliseconds, InputTokens = g.InputTokens, OutputTokens = g.OutputTokens,
+                            CacheReadTokens = g.CacheReadTokens, CacheWriteTokens = g.CacheWriteTokens,
+                        });
+                        break;
+                    }
+
                     default:
                         Send(new Reply { Id = req.Id, Type = "result", Ok = false, Error = "Unknown op: " + req.Op });
                         break;
@@ -186,10 +202,14 @@ namespace Coachbots.CoachHost
             public string RepairFirst { get; set; }
             public string Zone { get; set; }
             public string Energy { get; set; }
+            public float Angle { get; set; }
+            public float Power { get; set; }
         }
 
         private sealed class Reply
         {
+            public float Angle { get; set; }
+            public float Power { get; set; }
             public string Id { get; set; }
             public string Type { get; set; }
             public bool Ok { get; set; }

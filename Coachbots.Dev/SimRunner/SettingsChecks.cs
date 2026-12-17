@@ -1,0 +1,88 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Coachbots.Net;
+using Coachbots.Salvo;
+using Coachbots.Settings;
+using Coachbots.Sim;
+
+namespace Coachbots.Dev
+{
+    /// <summary>Game settings as text (settings assets, server files): the format, the slots, and a server using its files.</summary>
+    public static class SettingsChecks
+    {
+        public static void Run(Action<string, bool> check)
+        {
+            Console.WriteLine("== Game settings (text files and the settings in force)");
+            try { Offline(check); }
+            finally { GameSettings.Arena.UseLocal(null, typeof(ArenaConfig)); GameSettings.Salvo.UseLocal(null, typeof(SalvoConfig)); GameSettings.Arena.ClearRemote(); GameSettings.Salvo.ClearRemote(); }
+        }
+
+        private static void Offline(Action<string, bool> check)
+        {
+            // Every setting written out reads back to the same values, for both games.
+            var arena = GameSettings.Bare(() => new ArenaConfig());
+            var salvo = GameSettings.Bare(() => new SalvoConfig());
+            string arenaText = SettingsText.Write(arena, arena, GameSettings.Header(GameSettings.Arena), GameSettings.Arena.PerRoom);
+            string salvoText = SettingsText.Write(salvo, salvo, GameSettings.Header(GameSettings.Salvo), GameSettings.Salvo.PerRoom);
+            var arenaBack = GameSettings.Bare(() => new ArenaConfig());
+            arenaBack.TopSpeed = 1f; arenaBack.MainGun.Damage = 1f; arenaBack.StandardChassis.Name = "x";
+            var problems = new List<string>();
+            SettingsText.Apply(SettingsText.Parse(arenaText, out _), arenaBack, problems, GameSettings.Arena.PerRoom);
+            var salvoBack = GameSettings.Bare(() => new SalvoConfig { Gravity = 1f, PriceNuke = 1 });
+            SettingsText.Apply(SettingsText.Parse(salvoText, out _), salvoBack, problems, GameSettings.Salvo.PerRoom);
+            int arenaCount = SettingsText.Fields(typeof(ArenaConfig), GameSettings.Arena.PerRoom).Count, salvoCount = SettingsText.Fields(typeof(SalvoConfig), GameSettings.Salvo.PerRoom).Count;
+            check($"every setting writes out and reads back unchanged ({arenaCount} arena, {salvoCount} SALVO entries; nested groups included)",
+                problems.Count == 0 && SettingsText.Differences(arenaBack, arena).Count == 0 && SettingsText.Differences(salvoBack, salvo).Count == 0);
+            check("per-room and per-arena choices stay out of the files (cover, spawns, teams, drones; SALVO's rounds)",
+                !arenaText.Contains("\"Cover\"") && !arenaText.Contains("\"Spawn0X\"") && !arenaText.Contains("\"TeamMode\"") && !salvoText.Contains("\"BestOf\"") && arenaText.StartsWith("// Coachbots arena settings."));
+
+            // A hand-edited file: comments, trailing commas, a few lines only, a nested group, mistakes.
+            const string edited = @"// my server
+{
+  ""ShotClockSeconds"": 20, // longer to talk
+  ""Gravity"": 250.5,
+  /* a block comment */
+  ""PriceNuke"": 1_500,
+  ""NoSuchSetting"": 3,
+  ""MaxStack"": ""lots"",
+  ""BestOf"": 5,
+}";
+            problems.Clear();
+            var e = GameSettings.Bare(() => new SalvoConfig());
+            SettingsText.Apply(SettingsText.Parse(edited, out string err), e, problems, GameSettings.Salvo.PerRoom);
+            check($"a hand-edited file applies only its own lines and reports its mistakes ({problems.Count}: {string.Join(" | ", problems)})",
+                err == null && e.ShotClockSeconds == 20f && e.Gravity == 250.5f && e.PriceNuke == 1500 && e.MaxStack == salvo.MaxStack && e.BestOf == 1 && e.StartingMoney == salvo.StartingMoney
+                && problems.Count == 3 && problems.Any(p => p.Contains("unknown setting \"NoSuchSetting\"") && p.StartsWith("line 7"))
+                && problems.Any(p => p.Contains("\"MaxStack\" should be a whole number") || p.Contains("\"MaxStack\" should be a number")) && problems.Any(p => p.Contains("\"BestOf\" is chosen per room")));
+            var nested = GameSettings.Bare(() => new ArenaConfig());
+            SettingsText.Apply(SettingsText.Parse("{ \"MainGun\": { \"Damage\": 99 }, \"DartChassis\": { \"Name\": \"Zip\" } }", out _), nested);
+            check("a nested group takes just the entries given",
+                nested.MainGun.Damage == 99f && nested.MainGun.FireInterval == arena.MainGun.FireInterval && nested.DartChassis.Name == "Zip" && nested.DartChassis.SpeedMultiplier == arena.DartChassis.SpeedMultiplier);
+            SettingsText.Parse("{ \"Gravity\": 3,\n \"Wind\" 4 }", out string broken);
+            check($"an unreadable file says where (\"{broken}\")", broken != null && broken.StartsWith("line 2"));
+            string marked = SettingsText.Write(e, salvo, null, GameSettings.Salvo.PerRoom);
+            check("a value that differs from the default says so in the file", marked.Contains("\"ShotClockSeconds\": 20, // default 15"));
+
+            // The slots: every new settings object takes the settings in force; the server's win while connected.
+            GameSettings.Salvo.UseLocal("{ \"ShotClockSeconds\": 21 }", typeof(SalvoConfig));
+            float local = new SalvoConfig().ShotClockSeconds, bare = GameSettings.Bare(() => new SalvoConfig()).ShotClockSeconds, inRoom = new SalvoConfig { BestOf = 3 }.ShotClockSeconds;
+            GameSettings.Salvo.UseRemote("{ \"ShotClockSeconds\": 9 }", typeof(SalvoConfig));
+            float remote = new SalvoConfig().ShotClockSeconds;
+            GameSettings.Salvo.ClearRemote();
+            float back = new SalvoConfig().ShotClockSeconds;
+            List<string> bad = GameSettings.Salvo.UseLocal("{ oops", typeof(SalvoConfig));
+            float afterBad = new SalvoConfig().ShotClockSeconds;
+            GameSettings.Salvo.UseLocal(null, typeof(SalvoConfig));
+            check($"new settings take the local settings ({local}), the server's while connected ({remote}), then the local again ({back}); an unreadable file falls back to the defaults ({afterBad})",
+                local == 21f && inRoom == 21f && bare == salvo.ShotClockSeconds && remote == 9f && back == 21f && bad.Count == 1 && afterBad == salvo.ShotClockSeconds && new SalvoConfig().ShotClockSeconds == salvo.ShotClockSeconds);
+            GameSettings.Arena.UseLocal("{ \"TopSpeed\": 150, \"Cover\": [] }", typeof(ArenaConfig));
+            ArenaConfig a = MatchSetup.Config(new MatchSettings { Arena = 0 });
+            GameSettings.Arena.UseLocal(null, typeof(ArenaConfig));
+            check("arena matches are built from the settings in force (and the layouts still place the cover)", a.TopSpeed == 150f && a.Cover.Count > 0);
+        }
+
+    }
+}

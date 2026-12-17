@@ -16,8 +16,11 @@
     <Content Remove="data\**" />
     <None Remove="data\**" />
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Sim\**\*.cs" />
+    <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Settings\**\*.cs" />
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Bots\**\*.cs" />
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Net\**\*.cs" />
+    <!-- SALVO rooms: the engine-free SALVO game and its sample computer gunners. -->
+    <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Salvo\**\*.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Coachbots.Api\Coachbots.Api.csproj" />

@@ -20,10 +20,16 @@ namespace Coachbots.Dev
             if (args.Length > 0 && args[0] == "orders") { OrderChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "multi") { MultiChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "net") { NetChecks.Run(Check); return Done(); }
+            if (args.Length > 0 && args[0] == "salvo-net") { NetChecks.RunSalvo(Check); NetChecks.RunSettings(Check); return Done(); }
+            if (args.Length > 0 && args[0] == "updates") { NetChecks.RunUpdates(Check); return Done(); }
+            if (args.Length > 0 && args[0] == "settings") { SettingsChecks.Run(Check); NetChecks.RunSettings(Check); return Done(); }
             if (args.Length > 0 && args[0] == "cover") { CoverChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "measure") { CoverChecks.Measure(Check); return Done(); }
             if (args.Length > 0 && args[0] == "abilities") { AbilityChecks.Run(Check); return Done(); }
             if (args.Length > 0 && args[0] == "tactics") { TacticsChecks.Run(Check); return Done(); }
+            if (args.Length > 0 && args[0] == "salvo") { SalvoChecks.Run(Check); SalvoSeriesChecks.Run(Check); SalvoCrewChecks.Run(Check); SalvoViewerChecks.Run(Check); return Done(); }
+            if (args.Length > 0 && args[0] == "salvo-radio") return SalvoRadio.Run(args);
+            if (args.Length > 0 && args[0] == "salvo-play") { SalvoSeriesChecks.Play(args.Length > 1 && int.TryParse(args[1], out int ps) ? ps : 1, args.Length > 2 && int.TryParse(args[2], out int pb) ? pb : 3); return 0; }
             if (args.Length > 0 && args[0] == "robin-cpu")
             {
                 int cs = args.Length > 1 && int.TryParse(args[1], out int c1) ? c1 : 4;
@@ -49,7 +55,14 @@ namespace Coachbots.Dev
             CoverChecks.Run(Check);
             AbilityChecks.Run(Check);
             TacticsChecks.Run(Check);
+            SalvoChecks.Run(Check);
+            SalvoSeriesChecks.Run(Check);
+            SalvoCrewChecks.Run(Check);
+            SalvoViewerChecks.Run(Check);
+            SettingsChecks.Run(Check);
             NetChecks.Run(Check);
+            NetChecks.RunSettings(Check);
+            NetChecks.RunUpdates(Check);
             if (args.Length > 0 && args[0] == "sandbox") return Done();
 
             int seed = args.Length > 0 && int.TryParse(args[0], out int s) ? s : 1;

@@ -95,12 +95,27 @@ namespace Coachbots.Net
         public static string Validate(RoomConfig c, bool allowFastSpeed)
         {
             if (c == null) return "no settings";
+            if (c.Mode == GameMode.Salvo) return ValidateSalvo(c, allowFastSpeed);
+            if (c.Mode != GameMode.Arena) return "unknown game";
             if (c.Robots < 2 || c.Robots > 4) return "a match needs 2 to 4 robots";
             if (c.Teams && c.Robots != 4) return "2v2 needs 4 robots";
             if (c.Drones < 0 || c.Drones > MaxDrones) return $"drones must be 0-{MaxDrones}";
             if (c.Arena < -1 || c.Arena >= ArenaLayouts.All.Count) return "unknown arena";
             if (!(c.Speed >= 1f && c.Speed <= MaxSpeed) || (!allowFastSpeed && c.Speed != 1f)) return "bad speed";
             if (!(c.RadarMoving > 0.1f && c.RadarMoving < 5f) || !(c.RadarStill > 0.1f && c.RadarStill < 5f)) return "bad radar range";
+            if (c.Name != null && c.Name.Length > 40) return "room name too long";
+            if (Array.IndexOf(OnlineCoaching.BestOfChoices, c.BestOf) < 0) return "best of 1, 3, 5 or 7";
+            return null;
+        }
+
+        /// <summary>SALVO rooms: 2 to 6 cannons; teams (two sides, alternate seats) need an even number from 4. Arena-only settings are ignored.</summary>
+        public const int SalvoMaxSeats = 6;
+
+        private static string ValidateSalvo(RoomConfig c, bool allowFastSpeed)
+        {
+            if (c.Robots < 2 || c.Robots > SalvoMaxSeats) return $"SALVO needs 2 to {SalvoMaxSeats} cannons";
+            if (c.Teams && (c.Robots < 4 || c.Robots % 2 != 0)) return "SALVO teams need 4 or 6 cannons";
+            if (!(c.Speed >= 1f && c.Speed <= MaxSpeed) || (!allowFastSpeed && c.Speed != 1f)) return "bad speed";
             if (c.Name != null && c.Name.Length > 40) return "room name too long";
             if (Array.IndexOf(OnlineCoaching.BestOfChoices, c.BestOf) < 0) return "best of 1, 3, 5 or 7";
             return null;

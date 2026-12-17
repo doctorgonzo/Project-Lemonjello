@@ -106,9 +106,8 @@ namespace Coachbots.Viewer
 
         public static float Measure(string text, float height)
         {
-            if (string.IsNullOrEmpty(text)) return 0f;
-            float scale = height / GlyphHeight;
-            return (text.Length * Advance - (Advance - GlyphWidth)) * scale;
+            // Text is drawn with the game font now (SdfFont); layout measures it the same way.
+            return SdfFont.Measure(text, height);
         }
 
         private static void Build()

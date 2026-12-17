@@ -1,0 +1,86 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0f846ad3755806c4395e14173e65388c, type: 3}
+  m_Name: SALVO Settings
+  m_EditorClassIdentifier: Coachbots.GameSettings::Coachbots.GameSettings.SalvoSettingsAsset
+  Settings:
+    BestOf: 1
+    StartingMoney: 1000
+    MoneyPerDamage: 10
+    MoneyPerKill: 500
+    MoneySurvival: 300
+    PriceHeavy: 600
+    PriceNuke: 2500
+    PriceCluster: 900
+    PriceDirtBall: 400
+    PriceDirtWall: 500
+    PriceLightShield: 700
+    PriceHeavyShield: 1400
+    PriceRepairKit: 800
+    PriceParachute: 300
+    PriceDigout: 250
+    MaxStack: 20
+    ShotClockSeconds: 15
+    TranslationGraceSeconds: 4
+    ShopSeconds: 30
+    AfterVolleySeconds: 1.5
+    GunnerVolleyBudget: 2000000
+    GunnerStartBudget: 2000000
+    GunnerShopBudget: 500000
+    MapWidth: 2400
+    MapHeight: 900
+    TerrainBase: 300
+    TerrainMin: 80
+    TerrainMax: 700
+    HillAmplitude1: 130
+    HillAmplitude2: 70
+    HillAmplitude3: 30
+    HillAmplitude4: 10
+    PadHalfWidth: 20
+    MaxStartSlope: 0.6
+    MinCannons: 2
+    MaxCannons: 6
+    MinCannonSpacing: 300
+    EdgeMargin: 100
+    CannonHealth: 100
+    CannonRadius: 10
+    BarrelLength: 20
+    LightShield: 30
+    HeavyShield: 60
+    FallDamagePerUnit: 0.2
+    FallDamageMax: 30
+    FallIgnoreBelow: 2
+    BuryDepth: 20
+    TickRate: 60
+    Gravity: 300
+    MaxShellSpeed: 850
+    WindMin: -10
+    WindMax: 10
+    WindAccelPerUnit: 4
+    MaxVolleySeconds: 30
+    TurnLimit: 50
+    BasicDamage: 30
+    BasicRadius: 40
+    HeavyRadiusMult: 2
+    HeavyDamageMult: 1.3
+    NukeRadiusMult: 4
+    NukeDamageMult: 2
+    ClusterBomblets: 5
+    BombletDamage: 15
+    BombletRadius: 25
+    ClusterSpread: 30
+    DirtBallRadius: 50
+    WallGap: 22
+    WallWidth: 14
+    WallHeight: 50
+    RepairAmount: 25
+    DigoutRadius: 30

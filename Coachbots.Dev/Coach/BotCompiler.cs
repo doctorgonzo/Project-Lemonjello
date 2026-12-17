@@ -13,7 +13,7 @@ namespace Coachbots.Coach
         public bool Success;
         /// <summary>The compiled bot assembly. Load it with Coachbots.Sim.LoadedBot.Load.</summary>
         public byte[] Assembly;
-        /// <summary>Full name of the class implementing IBot.</summary>
+        /// <summary>Full name of the main class (the one implementing IBot, or the interface asked for).</summary>
         public string BotTypeName;
         /// <summary>Human-readable problems, "line N: message". Empty on success.</summary>
         public List<string> Errors = new List<string>();
@@ -47,7 +47,8 @@ namespace Coachbots.Coach
             }
         }
 
-        public static CompileResult Compile(string source, string assemblyName = null)
+        /// <param name="mainInterface">The interface the one main class must implement: IBot for arena bots, ISalvoGunner for SALVO gunners.</param>
+        public static CompileResult Compile(string source, string assemblyName = null, string mainInterface = "Coachbots.Api.IBot")
         {
             var result = new CompileResult();
             if (string.IsNullOrWhiteSpace(source)) { result.Errors.Add("The code is empty."); return result; }
@@ -67,7 +68,7 @@ namespace Coachbots.Coach
             if (errors.Count == 0) errors.AddRange(SandboxRules.Check(checking, tree));
             if (errors.Count == 0)
             {
-                string botProblem = FindBotType(checking, tree, out string botType);
+                string botProblem = FindBotType(checking, tree, mainInterface, out string botType);
                 if (botProblem != null) result.Errors.Add(botProblem);
                 result.BotTypeName = botType;
             }
@@ -105,17 +106,19 @@ namespace Coachbots.Coach
             return $"line {span.StartLinePosition.Line + 1}: {d.GetMessage()}";
         }
 
-        private static string FindBotType(CSharpCompilation c, SyntaxTree tree, out string typeName)
+        private static string FindBotType(CSharpCompilation c, SyntaxTree tree, string mainInterface, out string typeName)
         {
             typeName = null;
             SemanticModel model = c.GetSemanticModel(tree);
-            INamedTypeSymbol ibot = c.GetTypeByMetadataName("Coachbots.Api.IBot");
+            INamedTypeSymbol ibot = c.GetTypeByMetadataName(mainInterface);
+            string iname = mainInterface.Substring(mainInterface.LastIndexOf('.') + 1);
+            if (ibot == null) return $"Unknown interface {mainInterface}.";
             var bots = tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
                 .Select(cd => model.GetDeclaredSymbol(cd))
                 .Where(t => t != null && !t.IsAbstract && t.AllInterfaces.Contains(ibot, SymbolEqualityComparer.Default))
                 .ToList();
-            if (bots.Count == 0) return "No class implements Coachbots.Api.IBot. The file needs exactly one public, non-abstract bot class.";
-            if (bots.Count > 1) return $"More than one class implements IBot ({string.Join(", ", bots.Select(b => b.Name))}). Keep exactly one.";
+            if (bots.Count == 0) return $"No class implements {mainInterface}. The file needs exactly one public, non-abstract bot class.";
+            if (bots.Count > 1) return $"More than one class implements {iname} ({string.Join(", ", bots.Select(b => b.Name))}). Keep exactly one.";
             INamedTypeSymbol bot = bots[0];
             if (bot.DeclaredAccessibility != Accessibility.Public || (bot.ContainingType != null))
                 return $"The bot class {bot.Name} must be public and not nested inside another class.";

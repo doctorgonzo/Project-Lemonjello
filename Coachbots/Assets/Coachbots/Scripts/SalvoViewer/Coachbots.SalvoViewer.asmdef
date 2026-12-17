@@ -1,0 +1,23 @@
+{
+    "name": "Coachbots.SalvoViewer",
+    "rootNamespace": "Coachbots.SalvoViewer",
+    "references": [
+        "Coachbots.Api",
+        "Coachbots.Salvo",
+        "Coachbots.Salvo.Samples",
+        "Coachbots.Net",
+        "Coachbots.Viewer",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

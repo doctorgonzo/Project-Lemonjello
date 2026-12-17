@@ -1,0 +1,14 @@
+{
+    "name": "Coachbots.Salvo",
+    "rootNamespace": "Coachbots.Salvo",
+    "references": ["Coachbots.Api", "Coachbots.Settings"],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": true
+}

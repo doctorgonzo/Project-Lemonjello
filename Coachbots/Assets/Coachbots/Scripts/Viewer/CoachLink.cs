@@ -18,6 +18,8 @@ namespace Coachbots.Viewer
         // Live orders in force (op "order").
         public string stance, flank, cover, targetPart, pickups, repairFirst, zone, energy;
         public float preferredRange, retreatBelow;
+        // SALVO (op "salvo"): the gunner's aim before the words; the reply carries the new aim.
+        public float angle, power;
     }
 
     [Serializable]
@@ -31,6 +33,7 @@ namespace Coachbots.Viewer
         // Op "order": the new orders, and text = the robot's reply. energy: a preset to switch to, or "keep".
         public string stance, flank, cover, targetPart, pickups, repairFirst, zone, energy;
         public float preferredRange, retreatBelow;
+        public float angle, power;
         public long milliseconds;
     }
 

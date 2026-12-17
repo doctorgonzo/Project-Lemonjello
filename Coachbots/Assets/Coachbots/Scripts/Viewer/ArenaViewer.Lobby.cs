@@ -100,6 +100,12 @@ namespace Coachbots.Viewer
                 if (r.Ok)
                 {
                     SaveSession(r.Token, r.Name);
+                    if (_signInForSalvo)
+                    {
+                        _signInForSalvo = false;
+                        CloseSignIn();
+                        if (SalvoLaunch.OpenOnline(ServerBase, r.Token, r.Name)) return;
+                    }
                     GoLobby(r.Token);
                     return;
                 }

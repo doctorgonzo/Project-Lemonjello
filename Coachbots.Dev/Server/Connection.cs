@@ -31,7 +31,7 @@ namespace Coachbots.Server
         public int Id { get; } = Interlocked.Increment(ref _nextId);
         /// <summary>The signed-in account, or null for a watcher who hasn't signed in.</summary>
         public User User { get; private set; }
-        public Room Room { get; internal set; }
+        public IGameRoom Room { get; internal set; }
 
         /// <summary>The player's address (the real one when behind the tunnel; see HostInfo.ClientIp).</summary>
         public string Ip { get; }
@@ -149,7 +149,7 @@ namespace Coachbots.Server
                 // The session token is never logged, only who it belongs to.
                 if (User != null) _log.LogInformation("Client {Id} from {Ip}: signed in as {User} ({UserId})", Id, Ip, User.Name, User.Id);
                 else _log.LogInformation("Client {Id} from {Ip}: not signed in (watching only)", Id, Ip);
-                Send(Codec.Welcome(Id, User != null, User?.Id, User?.Name));
+                Send(Codec.Welcome(Id, User != null, User?.Id, User?.Name, ServerSettings.ArenaText, ServerSettings.SalvoText));
                 return;
             }
             switch (type)
@@ -185,6 +185,8 @@ namespace Coachbots.Server
                 case MsgType.PressButton: { var b = (Sim.OrderButton)body.ReadByte(); Reply(Room == null ? "not in a room" : Room.PressButton(this, b)); break; }
                 case MsgType.UseAbility: Reply(Room == null ? "not in a room" : Room.UseAbility(this)); break;
                 case MsgType.PickAbility: { var a = (Api.AbilityType)body.ReadByte(); Reply(Room == null ? "not in a room" : Room.PickAbility(this, a)); break; }
+                case MsgType.SalvoPickItem: { var it = (Api.SalvoItem)body.ReadByte(); Reply(Room == null ? "not in a room" : Room.SalvoPickItem(this, it)); break; }
+                case MsgType.SalvoBuy: { var it = (Api.SalvoItem)body.ReadByte(); Reply(Room == null ? "not in a room" : Room.SalvoBuy(this, it)); break; }
                 case MsgType.ListBots:
                     if (User == null) Send(Codec.Error("sign in to see your bots"));
                     else Send(Codec.BotList(_lobby.Library.List(User.Id)));

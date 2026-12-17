@@ -35,7 +35,8 @@ namespace Coachbots.Viewer
             {
                 if (_serverDefault != null) return _serverDefault;
                 TextAsset baked = Resources.Load<TextAsset>(BakedServerResource);
-                if (baked != null && NetClient.TryHttpBase(baked.text, out string b)) return _serverDefault = b;
+                // The first line; a second one is the build's version, for game updates.
+                if (baked != null && NetClient.TryHttpBase(baked.text.Split('\n')[0].Trim(), out string b)) return _serverDefault = b;
                 return _serverDefault = NetClient.TryHttpBase(serverUrl, out string i) ? i : "http://localhost:5280";
             }
         }

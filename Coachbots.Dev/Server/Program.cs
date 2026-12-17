@@ -14,13 +14,15 @@ namespace Coachbots.Server
     {
         /// <summary>
         /// Starts the server on http://localhost:5280 unless --urls says otherwise.
-        /// Flags: --dev-auth (sign in under any name, and rooms may run fast: tests only), --data DIR (accounts file),
+        /// Flags: --dev-auth (sign in under any name, and rooms may run fast: tests only), --data DIR (accounts file), --settings DIR (arena.json and salvo.json, the game settings; default DATA\settings), --updates DIR (game updates the friend build publishes; default DATA\updates),
         /// --public-url URL (the address browsers reach the server at, for sign-in redirects), --fake-orders (with --dev-auth:
         /// a keyword stand-in instead of Claude for live orders, for tests), --orders-per-hour N (with --dev-auth; default 60),
         /// --fake-coach (with --dev-auth: a deterministic stand-in instead of Claude for code rewrites, for tests),
         /// --rewrites-per-hour N, --break-seconds S, --late-seconds S (with --dev-auth; defaults 20, 150, 60).
+        /// SALVO rooms: --fake-orders also swaps the SALVO gunner for a keyword stand-in; with --dev-auth, --salvo-clock S,
+        /// --salvo-grace S, --salvo-shop S, --salvo-pause S (defaults 10, 4, 30, 1.5) and --gunner-orders-per-hour N (300).
         /// Hosting (phase 8; these work with or without --dev-auth): --daily-cap USD (AI spending per day for all players
-        /// together, default 5; 0 or less refuses every order and rewrite), --max-connections N (200),
+        /// together, default 10; 0 or less refuses every order and rewrite), --max-connections N (200),
         /// --max-connections-per-ip N (8), --max-rooms N (50), --rooms-per-user-hour N (20).
         /// With --dev-auth only: --spend-date YYYY-MM-DD (pretend it is that day, to check the budget's day change).
         /// Behind a Cloudflare tunnel the server still listens on http://localhost:5280; give the tunnel's address with
@@ -49,6 +51,8 @@ namespace Coachbots.Server
 
             ILoggerFactory logs = (ILoggerFactory)app.Services.GetService(typeof(ILoggerFactory));
             ILogger hostLog = logs.CreateLogger("Host");
+            // Game settings first: every match, room and default below is built from them.
+            ServerSettings.Load(Path.GetFullPath(builder.Configuration["settings"] ?? Path.Combine(data, "settings")), logs.CreateLogger("Settings"));
             string publicUrl = (builder.Configuration["public-url"] ?? urls.Split(';')[0]).TrimEnd('/');
             if (!Uri.TryCreate(publicUrl, UriKind.Absolute, out Uri pub) || (pub.Scheme != "http" && pub.Scheme != "https") || pub.AbsolutePath != "/" || pub.Query.Length > 0)
                 throw new ArgumentException($"--public-url must be an address like https://play.example.com (got '{publicUrl}')");
@@ -60,7 +64,7 @@ namespace Coachbots.Server
                 if (!int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) || n < 0) throw new ArgumentException($"--{key} must be a whole number, 0 or more (got '{v}')");
                 return n;
             }
-            decimal cap = 5m;
+            decimal cap = 10m;
             string capText = builder.Configuration["daily-cap"];
             if (capText != null && !decimal.TryParse(capText, NumberStyles.Float, CultureInfo.InvariantCulture, out cap))
                 throw new ArgumentException($"--daily-cap must be a number of dollars like 5 or 2.50 (got '{capText}')");
@@ -85,6 +89,16 @@ namespace Coachbots.Server
             {
                 MaxRooms = Whole("max-rooms", 50), RoomsMade = new OrderLimiter(Whole("rooms-per-user-hour", 20)),
             };
+            // SALVO: the fake gunner goes with the fake order translator; timings and the gunner limit change only on test servers.
+            lobby.Gunners = fakeOrders ? new FakeGunners() : new ClaudeGunners();
+            float Secs(string key, float fallback) =>
+                dev && float.TryParse(builder.Configuration[key], NumberStyles.Float, CultureInfo.InvariantCulture, out float v) && v >= 0 ? v : fallback;
+            var salvoSettings = new Coachbots.Salvo.SalvoConfig(); // the settings file's timings; the dev flags win on test servers
+            lobby.SalvoClockSeconds = Secs("salvo-clock", salvoSettings.ShotClockSeconds);
+            lobby.SalvoGraceSeconds = Secs("salvo-grace", salvoSettings.TranslationGraceSeconds);
+            lobby.SalvoShopSeconds = Secs("salvo-shop", salvoSettings.ShopSeconds);
+            lobby.SalvoAfterVolleySeconds = Secs("salvo-pause", salvoSettings.AfterVolleySeconds);
+            if (dev && int.TryParse(builder.Configuration["gunner-orders-per-hour"], out int gph) && gph > 0) lobby.GunnerOrders = new OrderLimiter(gph);
             if (fakeOrders) logs.CreateLogger("Orders").LogWarning("Live orders use the fake keyword translator (tests only).");
             if (fakeCoach) logs.CreateLogger("Coach").LogWarning("Code rewrites use the fake coach (tests only).");
             hostLog.LogInformation("Listening on {Urls}; players reach it at {PublicUrl}. Limits: {MaxConnections} connections ({PerIp} per address), {MaxRooms} rooms, {RoomsPerHour} new rooms per player per hour",
@@ -93,6 +107,7 @@ namespace Coachbots.Server
             app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15) });
             app.MapGet("/", (HttpContext ctx) => ctx.Response.WriteAsync($"Coachbots server · protocol {Net.Codec.ProtocolVersion} · {lobby.RoomCount} rooms"));
             auth.Map(app);
+            GameUpdates.Map(app, Path.GetFullPath(builder.Configuration["updates"] ?? Path.Combine(data, "updates")), logs.CreateLogger("Updates"));
 
             // For whoever runs the server, on this machine only: a request that came through the tunnel (or any proxy) gets
             // the same 404 as a page that doesn't exist. No names, tokens or keys in it. ?gc=1 runs the garbage collector

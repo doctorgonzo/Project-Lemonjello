@@ -86,7 +86,30 @@ namespace Coachbots.Net
             if (!_closed) _out.Add(message);
         }
 
-        public bool TryReceive(out byte[] message) => _in.TryDequeue(out message);
+        public bool TryReceive(out byte[] message)
+        {
+            if (!_in.TryDequeue(out message)) return false;
+            if (message.Length > 0 && message[0] == (byte)MsgType.Welcome) UseServerSettings(message);
+            return true;
+        }
+
+        /// <summary>
+        /// While connected, the game's settings are the server's (sent at Welcome), so what a player sees matches what the
+        /// server runs, and SALVO's replays stay in step. <see cref="Dispose"/> goes back to this machine's own.
+        /// </summary>
+        private static void UseServerSettings(byte[] message)
+        {
+            try
+            {
+                using var r = new BinaryReader(new MemoryStream(message, 1, message.Length - 1));
+                Codec.WelcomeInfo w = Codec.ReadWelcome(r);
+                if (w.Protocol != Codec.ProtocolVersion) return;
+                Settings.GameSettings.Arena.UseRemote(w.ArenaSettings, typeof(Sim.ArenaConfig));
+                Settings.GameSettings.Salvo.UseRemote(w.SalvoSettings, typeof(Salvo.SalvoConfig));
+            }
+            catch (Exception) { // an unreadable Welcome is reported by the game itself
+            }
+        }
 
         /// <summary>Presses an order button for your own robot (mid-match). Refusals come back as OrderReply; success as OrdersState.</summary>
         public void SendPressButton(Sim.OrderButton b) => Send(Codec.PressButton(b));
@@ -155,6 +178,8 @@ namespace Coachbots.Net
             _closed = true;
             _cts.Cancel();
             _out.CompleteAdding();
+            Settings.GameSettings.Arena.ClearRemote();
+            Settings.GameSettings.Salvo.ClearRemote();
         }
     }
 

@@ -12,7 +12,7 @@ namespace Coachbots.Server
     public sealed class Lobby
     {
         private const string IdLetters = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // no I or O
-        private readonly ConcurrentDictionary<string, Room> _rooms = new ConcurrentDictionary<string, Room>();
+        private readonly ConcurrentDictionary<string, IGameRoom> _rooms = new ConcurrentDictionary<string, IGameRoom>();
         private readonly Random _rng = new Random();
         private readonly ILogger _log;
 
@@ -41,6 +41,16 @@ namespace Coachbots.Server
         /// <summary>Rooms open at once, and rooms one player may create per hour (my calls: 50 and 20).</summary>
         public int MaxRooms { get; set; } = 50;
         public OrderLimiter RoomsMade { get; set; } = new OrderLimiter(20);
+        /// <summary>SALVO gunners: turns players' words into aim (Claude, or a fake for tests).</summary>
+        public Coachbots.Salvo.ISalvoTranslator Gunners { get; set; } = new FakeGunners();
+        /// <summary>SALVO gunner orders per player per hour, across all rooms (my call: 300, about one per volley for an hour of play).</summary>
+        public OrderLimiter GunnerOrders { get; set; } = new OrderLimiter(300);
+        /// <summary>SALVO timings in seconds: the shot clock and grace (design: 10 and 4), the shop before each round and the pause after
+        /// a volley lands (my calls: 30 and 1.5). Shorter only on test servers.</summary>
+        public float SalvoClockSeconds { get; set; } = 15f;
+        public float SalvoGraceSeconds { get; set; } = 4f;
+        public float SalvoShopSeconds { get; set; } = 30f;
+        public float SalvoAfterVolleySeconds { get; set; } = 1.5f;
         public const string NoMoreRooms = "the server has no space for another room right now: join one from the list, or try again in a few minutes";
 
         public Lobby(ILogger log, bool testMode, IOrderService orders, OrderLimiter limiter, ICoachService coach, BotLibrary library,
@@ -121,7 +131,7 @@ namespace Coachbots.Server
             if (owner.User == null) return "sign in to create a room";
             string bad = MatchSetup.Validate(config, TestMode);
             if (bad != null) return bad;
-            Room room;
+            IGameRoom room;
             lock (_rng)
             {
                 // The room the creator is leaving frees a place only if it would close; plainest is to count it as open.
@@ -142,7 +152,7 @@ namespace Coachbots.Server
                 string id;
                 do id = new string(Enumerable.Range(0, 4).Select(_ => IdLetters[_rng.Next(IdLetters.Length)]).ToArray());
                 while (_rooms.ContainsKey(id));
-                room = new Room(id, config, this, _log);
+                room = config.Mode == GameMode.Salvo ? new SalvoRoom(id, config, this, _log) : (IGameRoom)new Room(id, config, this, _log);
                 _rooms[id] = room;
             }
             _log.LogInformation("Room {Id} created by {User}", room.Id, owner.User.Name);
@@ -152,7 +162,7 @@ namespace Coachbots.Server
 
         public bool Watch(Connection c, string id)
         {
-            if (!_rooms.TryGetValue((id ?? "").ToUpperInvariant(), out Room room) || room.Closed) return false;
+            if (!_rooms.TryGetValue((id ?? "").ToUpperInvariant(), out IGameRoom room) || room.Closed) return false;
             if (c.Room == room) return true;
             Leave(c);
             room.Add(c);
@@ -161,7 +171,7 @@ namespace Coachbots.Server
 
         public void Leave(Connection c) => c.Room?.Remove(c);
 
-        internal void Close(Room room)
+        internal void Close(IGameRoom room)
         {
             if (_rooms.TryRemove(room.Id, out _)) _log.LogInformation("Room {Id} closed", room.Id);
         }

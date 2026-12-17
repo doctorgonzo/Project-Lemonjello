@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using Coachbots.Viewer;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -67,7 +68,9 @@ namespace Coachbots.EditorTools
             so.ApplyModifiedPropertiesWithoutUndo();
 
             EditorSceneManager.SaveScene(scene, ScenePath);
-            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+            // The arena first; other scenes (SALVO) stay in the list.
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) }
+                .Concat(System.Linq.Enumerable.Where(EditorBuildSettings.scenes, s => s.path != ScenePath)).ToArray();
             AssetDatabase.SaveAssets();
             Debug.Log("[Coachbots] Arena scene built at " + ScenePath);
         }

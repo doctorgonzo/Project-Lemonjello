@@ -26,17 +26,33 @@ namespace Coachbots.Viewer
         private float _scale = 1f;
         private readonly Stack<(Vector2, float, float, float)> _stack = new Stack<(Vector2, float, float, float)>();
 
+        // Text goes into its own mesh (the font atlas), drawn by the text camera after bloom so letters stay sharp.
+        private readonly Mesh _textMesh;
+        private readonly List<Vector3> _textVerts = new List<Vector3>(16384);
+        private readonly List<Color> _textColors = new List<Color>(16384);
+        private readonly List<Vector4> _textUvs = new List<Vector4>(16384);
+        private readonly List<int> _textTris = new List<int>(24576);
+
         public Mesh Mesh => _mesh;
+        public Mesh TextMesh => _textMesh;
+
+        /// <summary>World units per screen pixel and the world position of a pixel corner, set each frame by the viewer
+        /// so unrotated text lands on whole pixels. 0 = no snapping.</summary>
+        public float PixelSize;
+        public Vector2 PixelOrigin;
 
         public NeonCanvas()
         {
             _mesh = new Mesh { name = "NeonCanvas", indexFormat = IndexFormat.UInt32 };
             _mesh.MarkDynamic();
+            _textMesh = new Mesh { name = "NeonText", indexFormat = IndexFormat.UInt32 };
+            _textMesh.MarkDynamic();
         }
 
         public void Begin()
         {
             _verts.Clear(); _colors.Clear(); _tris.Clear();
+            _textVerts.Clear(); _textColors.Clear(); _textUvs.Clear(); _textTris.Clear();
             _stack.Clear();
             ResetTransform();
         }
@@ -48,6 +64,12 @@ namespace Coachbots.Viewer
             _mesh.SetColors(_colors);
             _mesh.SetTriangles(_tris, 0, false);
             _mesh.bounds = new Bounds(Vector3.zero, new Vector3(100000f, 100000f, 10f));
+            _textMesh.Clear();
+            _textMesh.SetVertices(_textVerts);
+            _textMesh.SetColors(_textColors);
+            _textMesh.SetUVs(0, _textUvs);
+            _textMesh.SetTriangles(_textTris, 0, false);
+            _textMesh.bounds = new Bounds(Vector3.zero, new Vector3(100000f, 100000f, 10f));
         }
 
         // ------------------------------------------------------------ transform
@@ -212,33 +234,69 @@ namespace Coachbots.Viewer
 
         // ------------------------------------------------------------ text
 
-        /// <summary>Draws text with the vector stroke font. Position is the baseline at the alignment point.</summary>
+        /// <summary>
+        /// Draws a line of text in the game font. Position is the baseline at the alignment point; height is the cap
+        /// height. Glow is a faint halo (0 = none). Weight is kept for older call sites and no longer changes anything.
+        /// </summary>
         public void Text(string text, Vector2 pos, float height, Color color, TextAlign align = TextAlign.Left, float glow = 0.6f, float weight = 0.13f)
         {
-            if (string.IsNullOrEmpty(text)) return;
-            float scale = height / StrokeFont.GlyphHeight;
-            float width = StrokeFont.Measure(text, height);
+            if (string.IsNullOrEmpty(text) || height <= 0f) return;
+            float scale = height / SdfFont.CapHeight;
+            float width = SdfFont.Measure(text, height);
             float x = align == TextAlign.Left ? pos.x : align == TextAlign.Center ? pos.x - width * 0.5f : pos.x - width;
-            float stroke = Mathf.Max(0.8f, height * weight);
+            if (Fade < 1f) color.a *= Fade;
+            if (color.a <= 0.001f) return;
+
+            // Snap the start of unrotated, unscaled text to a whole pixel so glyph edges line up with the screen.
+            Vector2 shift = Vector2.zero;
+            if (PixelSize > 0f && _sin == 0f && _cos == 1f)
+            {
+                Vector2 w0 = Apply(new Vector2(x, pos.y));
+                Vector2 snapped = new Vector2(
+                    Mathf.Round((w0.x - PixelOrigin.x) / PixelSize) * PixelSize + PixelOrigin.x,
+                    Mathf.Round((w0.y - PixelOrigin.y) / PixelSize) * PixelSize + PixelOrigin.y);
+                shift = snapped - w0;
+            }
+
+            float pad = SdfFont.Padding;
             foreach (char ch in text)
             {
-                Vector2[][] g = StrokeFont.Glyph(ch);
-                if (g != null)
+                if (!SdfFont.TryGet(ch, out SdfFont.GlyphInfo g)) continue;
+                if (g.Width > 0f && ch != ' ')
                 {
-                    foreach (Vector2[] poly in g)
-                    {
-                        if (poly.Length == 1)
-                        {
-                            Vector2 p = new Vector2(x, pos.y) + poly[0] * scale;
-                            Line(p, p + new Vector2(0.01f, 0f), stroke, color, glow);
-                            continue;
-                        }
-                        for (int i = 0; i < poly.Length - 1; i++)
-                            Line(new Vector2(x, pos.y) + poly[i] * scale, new Vector2(x, pos.y) + poly[i + 1] * scale, stroke, color, glow);
-                    }
+                    float x0 = x + (g.BearingX - pad) * scale, x1 = x0 + (g.Width + 2f * pad) * scale;
+                    float y1 = pos.y + (g.BearingY + pad) * scale, y0 = y1 - (g.Height + 2f * pad) * scale;
+                    Rect uv = g.Uv;
+                    int i = _textVerts.Count;
+                    _textVerts.Add(Apply(new Vector2(x0, y0)) + shift);
+                    _textVerts.Add(Apply(new Vector2(x1, y0)) + shift);
+                    _textVerts.Add(Apply(new Vector2(x1, y1)) + shift);
+                    _textVerts.Add(Apply(new Vector2(x0, y1)) + shift);
+                    _textUvs.Add(new Vector4(uv.xMin, uv.yMin, glow, 0f));
+                    _textUvs.Add(new Vector4(uv.xMax, uv.yMin, glow, 0f));
+                    _textUvs.Add(new Vector4(uv.xMax, uv.yMax, glow, 0f));
+                    _textUvs.Add(new Vector4(uv.xMin, uv.yMax, glow, 0f));
+                    _textColors.Add(color); _textColors.Add(color); _textColors.Add(color); _textColors.Add(color);
+                    _textTris.Add(i); _textTris.Add(i + 1); _textTris.Add(i + 2);
+                    _textTris.Add(i); _textTris.Add(i + 2); _textTris.Add(i + 3);
                 }
-                x += StrokeFont.Advance * scale;
+                x += g.Advance * scale;
             }
+        }
+
+        /// <summary>
+        /// A solid, alpha-blended panel drawn in the text layer (after bloom), so it really hides what's behind it,
+        /// unlike FillRect, which adds light. It covers text drawn before it this frame and sits under text drawn after.
+        /// </summary>
+        public void Backdrop(Vector2 min, Vector2 max, Color color)
+        {
+            if (Fade < 1f) color.a *= Fade;
+            int i = _textVerts.Count;
+            _textVerts.Add(Apply(min)); _textVerts.Add(Apply(new Vector2(max.x, min.y)));
+            _textVerts.Add(Apply(max)); _textVerts.Add(Apply(new Vector2(min.x, max.y)));
+            for (int k = 0; k < 4; k++) { _textUvs.Add(new Vector4(0f, 0f, 0f, 1f)); _textColors.Add(color); }
+            _textTris.Add(i); _textTris.Add(i + 1); _textTris.Add(i + 2);
+            _textTris.Add(i); _textTris.Add(i + 2); _textTris.Add(i + 3);
         }
 
         public static Vector2 Dir(float deg)

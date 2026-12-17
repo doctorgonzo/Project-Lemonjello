@@ -72,6 +72,9 @@ namespace Coachbots.Sim
     [Serializable]
     public class ArenaConfig
     {
+        /// <summary>The code's defaults below, then the settings in force (Unity's Arena Settings asset, the server's settings file, or the connected server's): see GameSettings.</summary>
+        public ArenaConfig() { Coachbots.Settings.GameSettings.Arena.ApplyTo(this); }
+
         // --- Match ---
         public int TickRate = 60;
         public float MaxMatchSeconds = 120f;

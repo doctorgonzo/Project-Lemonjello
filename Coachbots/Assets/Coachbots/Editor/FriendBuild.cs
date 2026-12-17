@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Globalization;
+using System.Security.Cryptography;
 using System.Linq;
 using Coachbots.Net;
 using Coachbots.Viewer;
@@ -20,6 +22,7 @@ namespace Coachbots.BuildTools
     /// <para>From a terminal (with the editor closed):
     /// <c>Unity.exe -batchmode -quit -projectPath Coachbots -executeMethod Coachbots.BuildTools.FriendBuild.BuildFromCommandLine -serverUrl https://play.example.com</c></para>
     /// </summary>
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public sealed class FriendBuild : EditorWindow
     {
         private const string LastUrlPref = "Coachbots.FriendBuild.ServerUrl";
@@ -81,7 +84,8 @@ namespace Coachbots.BuildTools
             if (error == null)
             {
                 EditorUtility.DisplayDialog("Friend build", "Built for " + address + ".\n\nSend friends this one file:\n" + ZipPath
-                    + "\n\nThey extract it and run Coachbots.exe in the Coachbots folder.", "Show file");
+                    + "\n\nThey extract it and run Coachbots.exe in the Coachbots folder."
+                    + (LastPublished > 0 ? "\n\nAlso published as update " + LastPublished + " on this machine's server: games that already have an updating version offer it on their title screen." : ""), "Show file");
                 EditorUtility.RevealInFinder(ZipPath);
             }
             else EditorUtility.DisplayDialog("Friend build failed", error, "OK");
@@ -98,10 +102,61 @@ namespace Coachbots.BuildTools
             string error = given == null ? "Give the server address: -serverUrl https://play.example.com"
                 : !NetClient.TryHttpBase(given, out string address) ? "Not a server address: " + given
                 : Build(address, out _);
-            if (error == null) Debug.Log("Friend build: done. Send " + ZipPath);
+            if (error == null) Debug.Log("Friend build: done. Send " + ZipPath + (LastPublished > 0 ? "; published as update " + LastPublished : ""));
             else Debug.LogError("Friend build failed: " + error);
             if (Application.isBatchMode) EditorApplication.Exit(error == null ? 0 : 1);
             else if (error != null) throw new InvalidOperationException(error);
+        }
+
+        private const string ReadmeTemplate = "Assets/Coachbots/Editor/FriendReadme.txt";
+
+        /// <summary>The friends' README (Editor/FriendReadme.txt, edit it freely) with the server address filled in and Windows line endings.</summary>
+        private static string Readme(string address)
+        {
+            string text = File.Exists(ReadmeTemplate) ? File.ReadAllText(ReadmeTemplate) : "Run Coachbots.exe in the Coachbots folder.\n";
+            return text.Replace("{SERVER}", address).Replace("\r\n", "\n").Replace("\n", "\r\n");
+        }
+
+        /// <summary>This machine's game server's update folder (Coachbots.Dev/Server/data/updates): players' games update from it.</summary>
+        public static string UpdatesFolder => Path.GetFullPath(Path.Combine(ProjectFolder, "..", "Coachbots.Dev", "Server", "data", "updates"));
+
+        /// <summary>The version the last build published as an update, or 0.</summary>
+        public static long LastPublished { get; private set; }
+
+        /// <summary>
+        /// Puts the zip just built in the server's update folder as Coachbots-VERSION.zip, then writes latest.json naming it
+        /// (last, so a game never reads a latest.json whose zip isn't complete yet). Keeps the previous zip too, for anyone
+        /// halfway through downloading it; older ones are deleted. Returns the version, or 0 with the problem.
+        /// </summary>
+        private static long Publish(long version, out string problem)
+        {
+            problem = null;
+            try
+            {
+                string dir = UpdatesFolder;
+                Directory.CreateDirectory(dir);
+                string file = $"{BuildName}-{version}.zip";
+                string target = Path.Combine(dir, file);
+                File.Copy(ZipPath, target + ".tmp", true);
+                if (File.Exists(target)) File.Delete(target);
+                File.Move(target + ".tmp", target);
+                string sha;
+                using (var hash = SHA256.Create())
+                using (FileStream f = File.OpenRead(target))
+                    sha = string.Concat(hash.ComputeHash(f).Select(b => b.ToString("x2")));
+                long size = new FileInfo(target).Length;
+                string json = "{\n  \"version\": " + version + ",\n  \"file\": \"" + file + "\",\n  \"sha256\": \"" + sha + "\",\n  \"size\": " + size + "\n}\n";
+                string latest = Path.Combine(dir, "latest.json");
+                File.WriteAllText(latest + ".tmp", json);
+                if (File.Exists(latest)) File.Delete(latest);
+                File.Move(latest + ".tmp", latest);
+                foreach (string old in Directory.GetFiles(dir, BuildName + "-*.zip")
+                             .OrderByDescending(p => long.TryParse(Path.GetFileNameWithoutExtension(p).Substring(BuildName.Length + 1), out long v) ? v : 0L)
+                             .Skip(2))
+                    File.Delete(old);
+                return version;
+            }
+            catch (Exception e) { problem = e.Message; return 0; }
         }
 
         /// <summary>Bakes the address in, builds the Windows player, and puts the project back as it was. Returns what went wrong, or null.</summary>
@@ -122,7 +177,9 @@ namespace Coachbots.BuildTools
             try
             {
                 if (!hadFolder) AssetDatabase.CreateFolder(Path.GetDirectoryName(ResourcesFolder).Replace('\\', '/'), Path.GetFileName(ResourcesFolder));
-                File.WriteAllText(AssetPath, address + "\n");
+                // The second line is this build's version, for game updates (designer 2026-12-17): the UTC time of the build.
+                long version = long.Parse(DateTime.UtcNow.ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+                File.WriteAllText(AssetPath, address + "\n" + version + "\n");
                 AssetDatabase.ImportAsset(AssetPath, ImportAssetOptions.ForceUpdate);
 
                 // Start from an empty folder, so nothing from an older build ends up in the zip.
@@ -155,6 +212,11 @@ namespace Coachbots.BuildTools
                 try
                 {
                     Directory.Move(OutputFolder, Path.Combine(staging, BuildName));
+                    // README.txt at the top of the zip, beside the game folder, so it's the first thing friends see (designer
+                    // 2026-12-17), and a copy beside the game so it stays with it.
+                    string readme = Readme(address);
+                    File.WriteAllText(Path.Combine(staging, "README.txt"), readme);
+                    File.WriteAllText(Path.Combine(staging, BuildName, "README.txt"), readme);
                     if (File.Exists(ZipPath)) File.Delete(ZipPath);
                     ZipFile.CreateFromDirectory(staging, ZipPath, System.IO.Compression.CompressionLevel.Optimal, false);
                 }
@@ -164,6 +226,8 @@ namespace Coachbots.BuildTools
                     if (Directory.Exists(moved) && !Directory.Exists(OutputFolder)) Directory.Move(moved, OutputFolder);
                     if (Directory.Exists(staging)) Directory.Delete(staging, true);
                 }
+                LastPublished = Publish(version, out string publishProblem);
+                if (publishProblem != null) Debug.LogWarning("Friend build: built, but not published as an update: " + publishProblem);
                 return null;
             }
             catch (Exception e) { return e.Message; }

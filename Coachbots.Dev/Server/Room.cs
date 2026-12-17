@@ -27,7 +27,7 @@ namespace Coachbots.Server
     /// player's library and fights from the next round. Seats are locked from series start to series end. After each round,
     /// the code changes that fought in it are revealed to the room.
     /// </summary>
-    public sealed class Room
+    public sealed class Room : IGameRoom
     {
         public const int TicksPerFrame = 3;
         private const int MaxSeats = 4;
@@ -362,6 +362,7 @@ namespace Coachbots.Server
             lock (_lock)
             {
                 if (c.User == null || c.User.Id != _hostUserId) return "only the host can change the room";
+                if (config.Mode != GameMode.Arena) return "the game is chosen when the room is made";
                 if (_state != 0) return Locked();
                 for (int i = config.Robots; i < MaxSeats; i++) _seats[i].Clear(); // people in removed seats become watchers
                 foreach (Seat s in _seats) { s.Ready = false; s.Rematch = false; }  // new rules: everyone confirms again
@@ -1196,5 +1197,8 @@ namespace Coachbots.Server
         }
 
         public bool Closed { get { lock (_lock) return _closed; } }
+
+        public string SalvoPickItem(Connection c, SalvoItem item) => "this room plays the arena, not SALVO";
+        public string SalvoBuy(Connection c, SalvoItem item) => "this room plays the arena, not SALVO";
     }
 }

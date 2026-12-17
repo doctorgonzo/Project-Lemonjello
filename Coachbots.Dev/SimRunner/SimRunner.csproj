@@ -11,8 +11,13 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Sim\**\*.cs" />
+    <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Settings\**\*.cs" />
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Bots\**\*.cs" />
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Net\**\*.cs" />
+    <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Salvo\**\*.cs" />
+    <!-- The SALVO screens' engine-free game models (the local game and what both modes share). -->
+    <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\SalvoViewer\SalvoGame.cs" />
+    <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\SalvoViewer\SalvoLocalGame.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- The API comes from its own assembly, as in Unity, so sandbox-compiled bots bind to the same types. -->

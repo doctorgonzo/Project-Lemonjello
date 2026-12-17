@@ -82,6 +82,25 @@ Check it from any browser: `https://play.example.com/` should answer `Coachbots 
 
 To stop hosting, press Ctrl-C in both terminals. Your PC must stay awake while friends play.
 
+## Game settings
+
+Every number the two games use (damage, speeds, prices, money, SALVO's shot clock, and so on) is in two text files on the server:
+
+- `Coachbots.Dev\Server\data\settings\arena.json`
+- `Coachbots.Dev\Server\data\settings\salvo.json`
+
+The server writes them the first time it starts, with every setting at its default. To change one, edit the file in any text editor, save it, and restart the server (Ctrl+C, then `.\run-public.ps1` again). Every game on that server uses the new numbers, and players' games follow the server's settings while they're connected, whatever their own settings are.
+
+- Lines starting with `//` are notes. A changed value is marked `// default ...` the next time Unity writes the file.
+- Delete a line to go back to that setting's default; delete the file to go back to all of them.
+- A typo or a wrong kind of value (text where a number goes) is reported in the server's log at start, and that line is skipped.
+- Things each room or arena picks for itself aren't in the files: the arena's size, cover and spawn points (they come with each arena layout), teams, drones, see-through cover, and SALVO's number of rounds.
+- A different folder: `--settings D:\my-settings` when starting the server.
+
+**In Unity:** the same settings are the assets `Arena Settings` and `SALVO Settings` in `Assets/Coachbots/Resources/Settings`. Local play uses them as soon as you press Play. Any change in their Inspector also rewrites the server's files above, ready for the next restart. If you edited a file by hand, **Import the server's file** in the Inspector brings it into the asset (otherwise the next change in Unity writes over it).
+
+**Friends hosting their own server** edit their own copies of these files; nobody needs Unity for it.
+
 ## Giving friends the game
 
 In Unity: **Coachbots → Build Friend Build (Windows)...**, enter `https://play.example.com`, and build. It makes one file to send: `Coachbots/Builds/Coachbots.zip` (about 40 MB). Friends extract it and run `Coachbots.exe` in the `Coachbots` folder inside; Windows may show a "protected your PC" prompt for an unsigned game (**More info → Run anyway**).
@@ -90,9 +109,19 @@ The address is baked into the build, and friends can change it on the PLAY ONLIN
 
 Single-player coaching in a friend build is off, because it uses your local developer setup. Online coaching works.
 
+### Updates (no more re-sending the zip)
+
+Every friend build is also published as an update on your server: it goes into `Coachbots.Dev\Server\data\updates` (the zip as `Coachbots-<version>.zip` plus `latest.json`; the version is the build's UTC time, like `202612171615`). No server restart needed. Any friend's game that has the updater shows **NEW VERSION · UPDATE (U)** on its title screen; one click downloads it (checked against its SHA-256), the game closes, swaps in the new files and starts again. Only the game's own files are replaced; their bots, sign-in and settings live elsewhere and stay.
+
+- Games built before 2026-12-17 (16:00) don't have the updater: send those friends one zip by hand, the last time.
+- The update comes from the server the game is set to (your tunnel), about 40 MB per friend per update.
+- The folder keeps the latest two zips (anyone halfway through a download can finish).
+- If the game's folder can't be written to (say it's in Program Files), the title says so: move the folder, e.g. to the Desktop.
+- A different folder: `--updates D:\my-updates` when starting the server. To stop offering an update, delete `latest.json`.
+
 ## What it costs you
 
-- **AI calls** are on your Anthropic key. Each player gets about 60 live orders and 20 rewrites an hour. The server also stops all AI calls for the day once the total reaches **$5** (change it with `-DailyCap`).
+- **AI calls** are on your Anthropic key. Each player gets about 60 live orders and 20 rewrites an hour. The server also stops all AI calls for the day once the total reaches **$10** (change it with `-DailyCap`).
 - **Checking spend:** open `http://localhost:5280/admin/status` on the hosting PC. It only answers locally, never through the tunnel.
 - **Logs:** daily files under `Coachbots.Dev\Server\data\logs\`.
 - **Cloudflare:** the tunnel is free; the domain is the only cost.

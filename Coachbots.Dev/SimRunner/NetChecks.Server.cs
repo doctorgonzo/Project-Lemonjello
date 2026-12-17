@@ -52,7 +52,11 @@ namespace Coachbots.Dev
                     await HostingChecks(c, server, auth, oauth);
                 }),
                 ("live orders", (c, server, oauth, auth) => OrderChecks(c, server.WsUrl, auth)),
-                ("rematch", (c, server, oauth, auth) => RematchChecks(c, server.WsUrl, auth)),
+                ("rematch and SALVO rooms", async (c, server, oauth, auth) =>
+                {
+                    await RematchChecks(c, server.WsUrl, auth);
+                    await SalvoNetChecks(c, server, oauth, auth);
+                }),
                 // Player decisions run after the buttons on the same server: a fifth server at once crowds the real-time checks.
                 ("buttons, abilities and player decisions", async (c, server, oauth, auth) =>
                 {
@@ -873,7 +877,7 @@ namespace Coachbots.Dev
             /// rooms from one machine, and make many (fake) AI calls; the limits themselves are checked on servers of their own.
             /// </summary>
             public static string SharedFlags =>
-                $"--dev-auth --fake-orders --orders-per-hour {TestOrdersPerHour} {CoachFlags} --daily-cap 1000 --max-connections-per-ip 150 --rooms-per-user-hour 500";
+                $"--dev-auth --fake-orders --orders-per-hour {TestOrdersPerHour} {CoachFlags} --daily-cap 1000 --max-connections-per-ip 150 --rooms-per-user-hour 500 {SalvoFlags}";
 
             public static ServerProcess Start(FakeOAuth oauth, string dataDir, out string why, string flags = null, string publicUrl = null)
             {

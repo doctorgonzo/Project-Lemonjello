@@ -36,6 +36,8 @@ namespace Coachbots.Net
         PressButton = 20, // byte OrderButton: an instant button for your own robot, mid-match (free; order fields share the order cooldown; energy, repair, mine and drone buttons have their own limits)
         UseAbility = 21,  // fire your robot's one-shot ability, mid-match
         PickAbility = 22, // byte AbilityType: your seat's ability for the next match (room waiting or series break)
+        SalvoPickItem = 23, // byte SalvoItem: SALVO weapon picker for your next shot (hidden from others until the volley fires)
+        SalvoBuy = 24,    // byte SalvoItem: buy one in the SALVO shop (between rounds)
 
         // server -> client
         Welcome = 101,    // int clientId, int protocol, bool signedIn, string userId, string name
@@ -55,6 +57,10 @@ namespace Coachbots.Net
         RoundReveal = 115,// RoundRevealInfo, to everyone after each series round: the code changes that fought in it
         BotCode = 116,    // BotCodeInfo
         OrdersState = 117,// OrdersStateInfo, to one player: their robot's orders in force, energy routing, cooldowns, mines and drone (after a press or typed order, and on rejoining)
+        SalvoRound = 118, // SalvoRoundStartInfo, to everyone: a SALVO round began (seed and setups rebuild its match)
+        SalvoVolley = 119,// SalvoVolleyInfo, to everyone: the orders of a volley that just fired (words and replies revealed), and the state hash after it
+        SalvoState = 120, // SalvoStateInfo, to everyone: SALVO phase, clock, money, items and wins (on every change)
+        SalvoRadio = 121, // SalvoRadioInfo, to one player: their gunner's answer, aim and weapon
     }
 
     /// <summary>
@@ -311,7 +317,11 @@ namespace Coachbots.Net
         public bool Teams;
         public int Drones;
         public string HostName = "";
+        public GameMode Mode = GameMode.Arena;
     }
+
+    /// <summary>Which game a room plays.</summary>
+    public enum GameMode : byte { Arena = 0, Salvo = 1 }
 
     /// <summary>A room's rules, set by its host. Turned into <see cref="MatchSettings"/> when a match starts.</summary>
     public sealed class RoomConfig
@@ -329,6 +339,8 @@ namespace Coachbots.Net
         public float Speed = 1f;
         /// <summary>Rounds in the series: 1 (a single match), 3, 5 or 7. Coaching breaks come between rounds.</summary>
         public int BestOf = 1;
+        /// <summary>The game the room plays, fixed when the room is made. SALVO rooms seat 2 to 6 cannons.</summary>
+        public GameMode Mode = GameMode.Arena;
 
         public RoomConfig Clone() => (RoomConfig)MemberwiseClone();
     }
@@ -606,7 +618,7 @@ namespace Coachbots.Net
     /// </summary>
     public static class Codec
     {
-        public const int ProtocolVersion = 6;
+        public const int ProtocolVersion = 8; // 8: Welcome carries the server's game settings
         /// <summary>Largest message a client may send; anything bigger is refused (bot uploads are the big ones).</summary>
         public const int MaxClientMessage = 320 * 1024;
 
@@ -805,9 +817,10 @@ namespace Coachbots.Net
             return list;
         }
 
-        public static byte[] Welcome(int clientId, bool signedIn, string userId, string name) => Build(MsgType.Welcome, w =>
+        public static byte[] Welcome(int clientId, bool signedIn, string userId, string name, string arenaSettings = "", string salvoSettings = "") => Build(MsgType.Welcome, w =>
         {
             w.Write(clientId); w.Write(ProtocolVersion); w.Write(signedIn); WriteString(w, userId); WriteString(w, name);
+            WriteString(w, arenaSettings); WriteString(w, salvoSettings);
         });
         public static byte[] Error(string text) => Build(MsgType.Error, w => WriteString(w, text));
         public static byte[] RoomState(RoomStateInfo r) => Build(MsgType.RoomState, w => Write(w, r));
@@ -883,35 +896,41 @@ namespace Coachbots.Net
             return s;
         }
 
-        public sealed class WelcomeInfo { public int ClientId, Protocol; public bool SignedIn; public string UserId, Name; }
+        public sealed class WelcomeInfo { public int ClientId, Protocol; public bool SignedIn; public string UserId, Name, ArenaSettings = "", SalvoSettings = ""; }
 
-        public static WelcomeInfo ReadWelcome(BinaryReader r) => new WelcomeInfo
+        /// <summary>The longest settings text a Welcome may carry (every arena setting is about 6,000 characters).</summary>
+        public const int MaxSettingsText = 65536;
+
+        public static WelcomeInfo ReadWelcome(BinaryReader r)
         {
-            ClientId = r.ReadInt32(), Protocol = r.ReadInt32(), SignedIn = r.ReadBoolean(), UserId = ReadString(r), Name = ReadString(r),
-        };
+            var i = new WelcomeInfo { ClientId = r.ReadInt32(), Protocol = r.ReadInt32(), SignedIn = r.ReadBoolean(), UserId = ReadString(r), Name = ReadString(r) };
+            // Older servers stop here (a protocol mismatch the game reports anyway).
+            if (i.Protocol >= 8 && r.BaseStream.Position < r.BaseStream.Length) { i.ArenaSettings = ReadString(r, MaxSettingsText) ?? ""; i.SalvoSettings = ReadString(r, MaxSettingsText) ?? ""; }
+            return i;
+        }
 
         public static void Write(BinaryWriter w, RoomInfo i)
         {
             WriteString(w, i.Id); WriteString(w, i.Name); w.Write(i.State); w.Write(i.Robots); w.Write(i.Humans); w.Write(i.Watchers);
-            w.Write(i.Teams); w.Write(i.Drones); WriteString(w, i.HostName);
+            w.Write(i.Teams); w.Write(i.Drones); WriteString(w, i.HostName); w.Write((byte)i.Mode);
         }
 
         public static RoomInfo ReadRoom(BinaryReader r) => new RoomInfo
         {
             Id = ReadString(r), Name = ReadString(r), State = r.ReadByte(), Robots = r.ReadInt32(), Humans = r.ReadInt32(), Watchers = r.ReadInt32(),
-            Teams = r.ReadBoolean(), Drones = r.ReadInt32(), HostName = ReadString(r) ?? "",
+            Teams = r.ReadBoolean(), Drones = r.ReadInt32(), HostName = ReadString(r) ?? "", Mode = (GameMode)r.ReadByte(),
         };
 
         public static void Write(BinaryWriter w, RoomConfig c)
         {
             WriteString(w, c.Name); w.Write(c.Robots); w.Write(c.Teams); w.Write(c.Arena); w.Write(c.Drones);
-            w.Write(c.RadarThroughCover); w.Write(c.RadarMoving); w.Write(c.RadarStill); w.Write(c.Speed); w.Write(c.BestOf);
+            w.Write(c.RadarThroughCover); w.Write(c.RadarMoving); w.Write(c.RadarStill); w.Write(c.Speed); w.Write(c.BestOf); w.Write((byte)c.Mode);
         }
 
         public static RoomConfig ReadConfig(BinaryReader r) => new RoomConfig
         {
             Name = ReadString(r, 64) ?? "", Robots = r.ReadInt32(), Teams = r.ReadBoolean(), Arena = r.ReadInt32(), Drones = r.ReadInt32(),
-            RadarThroughCover = r.ReadBoolean(), RadarMoving = r.ReadSingle(), RadarStill = r.ReadSingle(), Speed = r.ReadSingle(), BestOf = r.ReadInt32(),
+            RadarThroughCover = r.ReadBoolean(), RadarMoving = r.ReadSingle(), RadarStill = r.ReadSingle(), Speed = r.ReadSingle(), BestOf = r.ReadInt32(), Mode = (GameMode)r.ReadByte(),
         };
 
         public static void Write(BinaryWriter w, RoomStateInfo s)
