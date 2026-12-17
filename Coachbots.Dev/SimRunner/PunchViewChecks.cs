@@ -72,17 +72,16 @@ namespace Coachbots.Dev
 
         private static void Fights(Action<string, bool> check)
         {
-            int frames = 0, headOnScreen = 0, clear = 0, sorted = 0, finite = 0, maxItems = 0;
+            int frames = 0, headOnScreen = 0, clear = 0, sorted = 0, finite = 0, maxItems = 0, cameraOut = 0, apart = 0, clinchBlocked = 0, clinchFrames = 0;
             float minHeight = float.MaxValue;
             bool same = true, tellRose = true;
             var list = new DrawList();
-            foreach (int seed in new[] { 3, 17, 42 })
+            foreach (int seed in new[] { 3, 17, 42, 99 })
             {
-                var orders = new[]
-                {
-                    new PunchOrders { Aggression = Aggression.Pressure },
-                    new PunchOrders { Target = Target.Body, Guard = Guard.High },
-                };
+                var orders = seed == 99
+                    // Backed onto the ropes all fight: the camera has nowhere to go behind.
+                    ? new[] { new PunchOrders { Aggression = Aggression.Survive, Guard = Guard.High }, new PunchOrders { Aggression = Aggression.Pressure, Range = RangePref.Inside } }
+                    : new[] { new PunchOrders { Aggression = Aggression.Pressure }, new PunchOrders { Target = Target.Body, Guard = Guard.High } };
                 var watched = new PunchMatch(new PunchConfig(), seed, orders[0], orders[1]);
                 var plain = new PunchMatch(new PunchConfig(), seed, orders[0], orders[1]);
                 var rigs = new[] { new WireRig(0), new WireRig(1) };
@@ -103,10 +102,18 @@ namespace Coachbots.Dev
                     frames++;
                     maxItems = Math.Max(maxItems, list.Items.Count);
                     if (list.Points.All(p => float.IsFinite(p.X) && float.IsFinite(p.Y))) finite++;
+                    V3 cp = scene.Camera.Position;
+                    float ring = watched.Config.RingSize;
+                    if (cp.X < -71f || cp.X > ring + 71f || cp.Z < -71f || cp.Z > ring + 71f) cameraOut++;
                     if (scene.OpponentHeadVisible && MathF.Abs(scene.OpponentHead.X) < 900f && MathF.Abs(scene.OpponentHead.Y) < 520f) headOnScreen++;
                     if (!watched.Fighters[1].Down) minHeight = MathF.Min(minHeight, scene.OpponentHeight);
                     float dx = scene.OpponentHead.X - scene.PlayerHead.X, dy = scene.OpponentHead.Y - scene.PlayerHead.Y;
-                    if (MathF.Sqrt(dx * dx + dy * dy) > 110f) clear++;
+                    // In a clinch (or with one down) the heads really are together; judge the ghost when they're apart.
+                    bool together = watched.Fighters[0].State == FighterState.Clinch || watched.Fighters[1].State == FighterState.Clinch
+                                    || watched.Fighters[0].Down || watched.Fighters[1].Down;
+                    bool isClear = MathF.Sqrt(dx * dx + dy * dy) > 110f;
+                    if (together) { clinchFrames++; if (!isClear) clinchBlocked++; }
+                    else { apart++; if (isClear) clear++; }
                     // The opponent's faces (the filled ones) come back to front.
                     float last = float.MaxValue; bool ok = true;
                     foreach (DrawItem it in list.Items) if (it.Kind == DrawKind.Polygon && it.Fill.A > 0f) { if (it.Depth > last + 1e-3f) { ok = false; break; } last = it.Depth; }
@@ -120,7 +127,8 @@ namespace Coachbots.Dev
             check($"punch view: the opponent's faces are drawn back to front ({sorted}/{frames} frames)", sorted == frames);
             check($"punch view: the opponent's head stays on screen from behind the fighter ({headOnScreen * 100f / frames:0.0}% of frames)", headOnScreen >= frames * 0.98f);
             check($"punch view: the opponent stays big ({minHeight:0} px tall at the smallest, standing)", minHeight >= 300f);
-            check($"punch view: the player's ghost doesn't sit on the opponent's head ({clear * 100f / frames:0.0}% of frames clear)", clear >= frames * 0.95f);
+            check($"punch view: the player's ghost doesn't sit on the opponent's head ({clear * 100f / apart:0.0}% of frames clear while apart; {clinchBlocked}/{clinchFrames} clinch or knockdown frames overlap)", clear >= apart * 0.95f);
+            check($"punch view: the camera never leaves the ring for the seats ({cameraOut} frames out)", cameraOut == 0);
             check($"punch view: a punch's tell only builds through its wind-up", tellRose);
             check($"punch view: frames stay cheap ({maxItems} draw items at most)", maxItems < 4000);
         }

@@ -130,6 +130,13 @@ Code: `Scripts/PunchWire` (engine-free: camera, skeleton with two-bone IK, 26 po
 - Number keys 1-9 pick game plans for your fighter (stand-ins for spoken orders); the rival's corner picks a random plan each round. Space pauses, F speeds up, C switches camera (behind / side / overhead), T toggles a title fight, N starts a new one.
 - Rough edges left for later phases: the HUD is a bare readout (phase 3), the crowd is static apart from a bob with the noise level (reactive crowd in phase 8), and every fighter shares one body.
 
+### Phase 3 status (2026-12-17): done, pending the designer's look
+Code: `Scripts/Punch/PunchReport.cs` (engine-free: per-round and whole-fight lines read from the event log, orders-card chips, cooldown, result headline, injuries in words) and `Scripts/PunchViewer/PunchViewer.Hud.cs` (layout only). Checks: SimRunner `punch-hud` section (the screens' numbers match the sim's own counters over 30 fights; rounds add up to the fight; every order shows on the card; the cooldown ring matches what the fighter accepts; the headline names the winner and how).
+- **In the fight:** each fighter's name, health and gas bars, a dot per knockdown, and a small face-and-torso diagram (eyes, cheeks and ribs lit amber to red by damage). Round, clock (red in the last 10 s) and the judges' running cards. The orders card shows your standing orders as chips (guard and aggression always, the rest only when they differ from the default), flashes when new orders take effect, and has the cooldown ring beside it ("GO" when the corner can be heard). "HEARD: ..." shows in the half-second before the fighter changes.
+- **Screens:** an intro (names slide in, rounds, "ROUND 1 · FIGHT!"; Enter skips), a ROUND N banner, a "DOWN!" call with the count, a between-rounds card (the round's score and who won it, both fighters' numbers, the biggest shot, injuries, a 12 s countdown; Enter starts early), and a result screen (headline, scorecards by round, fight totals).
+- **Camera fix:** with your fighter's back to the ropes, the camera swings round over the ring instead of sitting in the seats (checked: it never leaves the ring), and spectators right on the lens aren't drawn.
+- **RNG fix:** Punch!'s seeds are now mixed before use. Before, seed k+1 was seed k's fight one random draw later, so nearby seeds gave near-identical fights. The arena and SALVO RNGs have the same flaw; left alone because fixing them changes every existing replay and the live server's fights (designer's call).
+
 ## Risks
 - **Shouted speech** trips up recognition. The keyword fallback and the on-screen "HEARD" line keep it honest.
 - **Translator latency** (about 1 s). The keyword path applies common orders instantly while the AI refines them.

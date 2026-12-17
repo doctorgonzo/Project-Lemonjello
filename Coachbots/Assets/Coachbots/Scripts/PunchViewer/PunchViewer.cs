@@ -21,14 +21,14 @@ namespace Coachbots.PunchViewer
     /// Canvas units are screen pixels at 1080p with (0, 0) at the centre of the screen.
     /// </summary>
     [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
-    public sealed class PunchViewer : MonoBehaviour
+    public sealed partial class PunchViewer : MonoBehaviour
     {
         [SerializeField] private Material flatMaterial;
         [SerializeField] private float bloomIntensity = 0.9f;
         [SerializeField] private float bloomThreshold = 0.5f;
 
         private const int TextLayer = 5; // Unity's built-in "UI" layer
-        private const float BreakSeconds = 4f;
+        private const float BreakSeconds = 12f, IntroSeconds = 4.5f;
 
         private Camera _cam, _textCam;
         private NeonCanvas _canvas;
@@ -41,7 +41,7 @@ namespace Coachbots.PunchViewer
         private readonly System.Random _rng = new System.Random();
         private int _seed = 1, _plan, _opponentPlan, _eventsSeen;
         private bool _title, _paused;
-        private float _accumulator, _speed = 1f, _breakLeft, _excitement;
+        private float _accumulator, _speed = 1f, _breakLeft, _excitement, _introLeft, _cardFlash, _roundBanner;
         private string _note = "";
         private float _noteUntil;
 
@@ -106,7 +106,7 @@ namespace Coachbots.PunchViewer
 
             _scene.Style = new WireStyle
             {
-                Background = C(NeonPalette.Background), Ropes = C(NeonPalette.Border), Crowd = C(NeonPalette.Scale(NeonPalette.Border, 0.32f)),
+                Background = C(NeonPalette.Background.linear), Ropes = C(NeonPalette.Border), Crowd = C(NeonPalette.Scale(NeonPalette.Border, 0.32f)),
                 Floor = C(NeonPalette.GridMajor).Scaled(1.6f), Fighters = new[] { C(NeonPalette.Teams[0]), C(NeonPalette.Teams[1]) },
                 Tell = C(NeonPalette.Amber), Hurt = C(NeonPalette.Red), Flash = C(NeonPalette.Bright),
             };
@@ -138,7 +138,7 @@ namespace Coachbots.PunchViewer
             _opponentPlan = _rng.Next(Plans.Length);
             _match = new PunchMatch(new PunchConfig(), _seed, Plans[_plan].orders, Plans[_opponentPlan].orders, _title, "YOU", "RIVAL");
             _rigs = new[] { new WireRig(0), new WireRig(1) };
-            _accumulator = 0f; _eventsSeen = 0; _excitement = 0.2f; _breakLeft = BreakSeconds;
+            _accumulator = 0f; _eventsSeen = 0; _excitement = 0.2f; _breakLeft = BreakSeconds; _introLeft = IntroSeconds; _cardFlash = 0f; _roundBanner = 0f;
         }
 
         // ============================================================ loop
@@ -165,6 +165,13 @@ namespace Coachbots.PunchViewer
         private void Advance(float dt)
         {
             if (_match.IsOver) return;
+            if (_introLeft > 0f)
+            {
+                _introLeft -= dt;
+                if (_introLeft <= 0f) _roundBanner = 1.6f;
+                return;
+            }
+            _roundBanner = Mathf.Max(0f, _roundBanner - dt);
             if (_match.Phase == PunchPhase.BetweenRounds)
             {
                 _breakLeft -= dt;
@@ -175,6 +182,7 @@ namespace Coachbots.PunchViewer
                     _match.GiveOrders(1, Plans[_opponentPlan].orders, out _);
                     _match.StartNextRound();
                     _breakLeft = BreakSeconds;
+                    _roundBanner = 1.6f;
                 }
                 return;
             }
@@ -194,11 +202,13 @@ namespace Coachbots.PunchViewer
             for (; _eventsSeen < _match.Events.Count; _eventsSeen++)
             {
                 PunchEvent e = _match.Events[_eventsSeen];
+                if (e.Type == PunchEventType.OrdersApplied && e.Fighter == 0) _cardFlash = 1f;
                 if (e.Type == PunchEventType.Landed) _excitement += 0.05f + e.Value * 0.04f;
                 else if (e.Type == PunchEventType.Knockdown) _excitement = 1.2f;
                 else if (e.Type == PunchEventType.KnockOut || e.Type == PunchEventType.TechnicalKnockOut) _excitement = 1.5f;
             }
             _excitement = Mathf.Max(0.15f, _excitement * Mathf.Exp(-dt * 0.9f));
+            _cardFlash = Mathf.Max(0f, _cardFlash - Time.unscaledDeltaTime * 1.4f);
         }
 
         private void HandleKeys()
@@ -209,10 +219,16 @@ namespace Coachbots.PunchViewer
             {
                 KeyControl key = k[(Key)((int)Key.Digit1 + i)];
                 if (!key.wasPressedThisFrame) continue;
-                if (_match.GiveOrders(0, Plans[i].orders, out string why)) { _plan = i; Note("ORDERS: " + Plans[i].name); }
+                if (_match.GiveOrders(0, Plans[i].orders, out string why)) { _plan = i; _heard = Plans[i].name; if (_match.Phase != PunchPhase.Fighting) _cardFlash = 1f; }
                 else Note("CAN'T YET: " + why.ToUpperInvariant());
             }
             if (k.spaceKey.wasPressedThisFrame) _paused = !_paused;
+            if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)
+            {
+                // Skip the intro, or cut the break short.
+                if (_introLeft > 0f) _introLeft = 0.01f;
+                else if (_match.Phase == PunchPhase.BetweenRounds) _breakLeft = Mathf.Min(_breakLeft, 0.01f);
+            }
             if (k.fKey.wasPressedThisFrame) { _speed = _speed >= 4f ? 1f : _speed * 2f; Note($"SPEED x{_speed:0}"); }
             if (k.cKey.wasPressedThisFrame) { _scene.Mode = (CameraMode)(((int)_scene.Mode + 1) % 3); Note("CAMERA: " + _scene.Mode.ToString().ToUpperInvariant()); }
             if (k.tKey.wasPressedThisFrame) { _title = !_title; NewFight(); Note(_title ? "TITLE FIGHT: 5 ROUNDS" : "3 ROUNDS"); }
@@ -251,56 +267,5 @@ namespace Coachbots.PunchViewer
         }
 
         private static Vector2 V(P2 p) => new Vector2(p.X, p.Y);
-
-        /// <summary>A bare readout until the real HUD (phase 3): clock, both fighters' health and stamina, the plan, the keys.</summary>
-        private void DrawHud()
-        {
-            float halfW = 540f * _cam.aspect;
-            PunchConfig cfg = _match.Config;
-            int left = Mathf.Max(0, cfg.RoundTicks - _match.RoundTick) / cfg.TickRate;
-            string clock = _match.Phase == PunchPhase.BetweenRounds ? $"BETWEEN ROUNDS  ·  {Mathf.CeilToInt(_breakLeft)}" : $"ROUND {_match.Round}/{_match.RoundsTotal}  ·  {left / 60}:{left % 60:00}";
-            _canvas.Text("PUNCH!", new Vector2(0f, 500f), 22f, NeonPalette.Amber, TextAlign.Center, 1f);
-            _canvas.Text(clock, new Vector2(0f, 468f), 13f, NeonPalette.Bright, TextAlign.Center, 0.4f);
-
-            Bars(_match.Fighters[0], new Vector2(-halfW + 40f, 490f), NeonPalette.Teams[0], TextAlign.Left);
-            Bars(_match.Fighters[1], new Vector2(halfW - 40f, 490f), NeonPalette.Teams[1], TextAlign.Right);
-
-            _canvas.Text("YOUR PLAN: " + Plans[_plan].name, new Vector2(-halfW + 40f, -440f), 12f, NeonPalette.Teams[0], TextAlign.Left, 0.4f);
-            _canvas.Text("RIVAL'S PLAN: " + Plans[_opponentPlan].name, new Vector2(halfW - 40f, -440f), 12f, NeonPalette.Teams[1], TextAlign.Right, 0.4f);
-            string keys = "";
-            for (int i = 0; i < Plans.Length; i++) keys += (i > 0 ? "   " : "") + (i + 1) + " " + Plans[i].name;
-            _canvas.Text(keys, new Vector2(0f, -480f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
-            _canvas.Text($"SPACE PAUSE  ·  F SPEED x{_speed:0}  ·  C CAMERA  ·  T TITLE FIGHT  ·  N NEW FIGHT  ·  ESC BACK", new Vector2(0f, -505f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
-
-            if (_paused) _canvas.Text("PAUSED", new Vector2(0f, 380f), 26f, NeonPalette.Bright, TextAlign.Center, 0.8f);
-            if (Time.unscaledTime < _noteUntil) _canvas.Text(_note, new Vector2(0f, 420f), 14f, NeonPalette.Amber, TextAlign.Center, 0.5f);
-            PunchFighter down = _match.Fighters[0].Down ? _match.Fighters[0] : _match.Fighters[1].Down ? _match.Fighters[1] : null;
-            if (down != null) _canvas.Text(down.Count.ToString(), new Vector2(0f, 300f), 64f, NeonPalette.Red, TextAlign.Center, 1.2f);
-            if (_match.IsOver)
-            {
-                _canvas.Backdrop(new Vector2(-420f, 180f), new Vector2(420f, 300f), NeonPalette.PanelFill);
-                _canvas.Text(_match.Result.Reason.ToUpperInvariant(), new Vector2(0f, 250f), 20f, NeonPalette.Bright, TextAlign.Center, 0.8f);
-                _canvas.Text("N  NEW FIGHT", new Vector2(0f, 205f), 11f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
-            }
-        }
-
-        private void Bars(PunchFighter f, Vector2 at, Color colour, TextAlign align)
-        {
-            PunchConfig cfg = _match.Config;
-            const float w = 300f;
-            float dir = align == TextAlign.Left ? 1f : -1f;
-            _canvas.Text(f.Name, at, 14f, colour, align, 0.5f);
-            void Bar(float y, float frac, Color c)
-            {
-                Vector2 a = at + new Vector2(0f, y), b = a + new Vector2(dir * w, 10f);
-                Vector2 min = Vector2.Min(a, b), max = Vector2.Max(a, b);
-                _canvas.Rect(min, max, 1.2f, NeonPalette.Scale(c, 0.5f), 0.2f);
-                float filled = w * Mathf.Clamp01(frac);
-                Vector2 fa = a, fb = a + new Vector2(dir * filled, 10f);
-                if (filled > 1f) _canvas.FillRect(Vector2.Min(fa, fb), Vector2.Max(fa, fb), NeonPalette.WithAlpha(c, 0.85f));
-            }
-            Bar(-28f, f.Health / cfg.MaxHealth, colour);
-            Bar(-46f, f.Stamina / cfg.MaxStamina, NeonPalette.Energy);
-        }
     }
 }

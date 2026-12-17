@@ -117,6 +117,8 @@ namespace Coachbots.PunchWire
                 {
                     V3 mid = V3.Lerp(me.Position, them.Position, 0.5f);
                     pos = mid + right * 430f + V3.Up * 180f;
+                    // From whichever side stays over the ring.
+                    if (!InRing(pos, ring)) pos = mid - right * 430f + V3.Up * 180f;
                     target = mid + V3.Up * 115f;
                     fov = 44f;
                     break;
@@ -131,7 +133,22 @@ namespace Coachbots.PunchWire
                 }
                 default:
                     // Behind and a little to the right of the player's fighter, above its head, looking at the opponent.
+                    // With its back to the ropes that spot is out in the seats: swing round the fighter, a step at a time
+                    // either way, to the first spot still over the ring (the view turns to the side rather than
+                    // looking through the crowd), and as a last resort pull in to the ring's edge.
                     pos = me.Position - d * 215f + right * 96f + V3.Up * 262f;
+                    for (int step = 1; step <= 6 && !InRing(pos, ring); step++)
+                    {
+                        foreach (float sign in Signs)
+                        {
+                            float a = sign * step * 0.26f;
+                            float ca = MathF.Cos(a), sa = MathF.Sin(a);
+                            V3 dd = new V3(d.X * ca - d.Z * sa, 0f, d.X * sa + d.Z * ca), rr = new V3(dd.Z, 0f, -dd.X);
+                            V3 p = me.Position - dd * 205f + rr * 135f + V3.Up * 270f;
+                            if (InRing(p, ring)) { pos = p; break; }
+                        }
+                    }
+                    if (!InRing(pos, ring)) pos = new V3(Math.Clamp(pos.X, -CameraMargin, ring + CameraMargin), pos.Y, Math.Clamp(pos.Z, -CameraMargin, ring + CameraMargin));
                     target = V3.Lerp(me.Position, them.Position, 0.9f) + V3.Up * 138f;
                     fov = 52f;
                     break;
@@ -146,6 +163,14 @@ namespace Coachbots.PunchWire
             Camera.FovDegrees = fov;
             Camera.Update();
         }
+
+        private static readonly float[] Signs = { 1f, -1f };
+
+        /// <summary>How far past the ropes the camera may go: over the apron, short of the first row.</summary>
+        private const float CameraMargin = 70f;
+
+        private static bool InRing(V3 p, float ring) =>
+            p.X >= -CameraMargin && p.X <= ring + CameraMargin && p.Z >= -CameraMargin && p.Z <= ring + CameraMargin;
 
         // ============================================================ ring and crowd
 
@@ -191,7 +216,7 @@ namespace Coachbots.PunchWire
                         float bob = MathF.Abs(MathF.Sin(_time * (5f + (i % 3)) + phase)) * Excitement * 9f;
                         V3 head = p + V3.Up * (rise + 66f + bob), sh = p + V3.Up * (rise + 46f + bob * 0.6f);
                         if (!Camera.Project(head, out P2 hs, out float depth)) continue;
-                        if (depth > 2600f) continue;
+                        if (depth > 2600f || depth < 380f) continue; // none right on the lens
                         float fade = Math.Clamp(0.8f - depth / 2500f, 0.25f, 0.6f) * (0.65f + 0.35f * ((i * 7 + row * 3) % 5) / 4f);
                         Rgba c = Style.Crowd.Scaled(fade);
                         float r = Camera.ScreenSize(9f, depth);

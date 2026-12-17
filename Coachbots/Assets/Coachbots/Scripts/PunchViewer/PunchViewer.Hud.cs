@@ -1,0 +1,317 @@
+using System.Collections.Generic;
+using Coachbots.Punch;
+using Coachbots.Viewer;
+using UnityEngine;
+
+namespace Coachbots.PunchViewer
+{
+    /// <summary>
+    /// Punch!'s HUD and screens (phase 3): both fighters' health and gas with a face-and-torso damage diagram, the round
+    /// clock, the orders card with its cooldown ring, and the intro, between-rounds and result screens. The numbers come
+    /// from <see cref="PunchReport"/> (checked in SimRunner); this file only lays them out.
+    /// Canvas units: 1080 tall, (0, 0) at the centre, text positioned by its baseline.
+    /// </summary>
+    public sealed partial class PunchViewer
+    {
+        private const float BarW = 320f;
+        private readonly List<string> _chips = new List<string>(8);
+        private string _heard = "";
+
+        private float HalfW => 540f * _cam.aspect;
+
+        private void DrawHud()
+        {
+            if (_introLeft > 0f) { DrawIntro(); return; }
+            DrawTop();
+            DrawOrdersCard();
+            DrawCentreMessages();
+            if (_match.IsOver) DrawResult();
+            else if (_match.Phase == PunchPhase.BetweenRounds) DrawBreak();
+            DrawHelp();
+        }
+
+        // ============================================================ top: fighters and clock
+
+        private void DrawTop()
+        {
+            PunchConfig cfg = _match.Config;
+            float halfW = HalfW;
+            FighterBlock(_match.Fighters[0], new Vector2(-halfW + 40f, 498f), NeonPalette.Teams[0], true);
+            FighterBlock(_match.Fighters[1], new Vector2(halfW - 40f, 498f), NeonPalette.Teams[1], false);
+
+            int left = Mathf.Max(0, cfg.RoundTicks - _match.RoundTick) / cfg.TickRate;
+            bool fighting = _match.Phase == PunchPhase.Fighting;
+            string clock = fighting ? $"{left / 60}:{left % 60:00}" : _match.IsOver ? "FINAL" : "BREAK";
+            Color clockColour = fighting && left <= 10 ? NeonPalette.Red : NeonPalette.Bright;
+            _canvas.Text($"ROUND {_match.Round} OF {_match.RoundsTotal}" + (_match.Title ? "  ·  TITLE" : ""), new Vector2(0f, 506f), 11f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+            _canvas.Text(clock, new Vector2(0f, 462f), 34f, clockColour, TextAlign.Center, 0.7f);
+            // The judges' running totals, once a round has been scored.
+            if (_match.RoundScores.Count > 0)
+            {
+                int p0 = 0, p1 = 0;
+                foreach (int[] c in _match.RoundScores) { p0 += c[0]; p1 += c[1]; }
+                _canvas.Text($"CARDS {p0}-{p1}", new Vector2(0f, 438f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            }
+        }
+
+        /// <summary>Name, health, gas, knockdowns and the damage diagram, anchored at a top corner.</summary>
+        private void FighterBlock(PunchFighter f, Vector2 at, Color team, bool leftSide)
+        {
+            PunchConfig cfg = _match.Config;
+            TextAlign align = leftSide ? TextAlign.Left : TextAlign.Right;
+            float dir = leftSide ? 1f : -1f;
+            _canvas.Text(f.Name, at, 16f, team, align, 0.6f);
+            if (f.Stats.Knockdowns > 0)
+            {
+                // A dot per time down.
+                float nameW = SdfFont.Measure(f.Name, 16f);
+                for (int i = 0; i < f.Stats.Knockdowns; i++)
+                    _canvas.FillCircle(at + new Vector2(dir * (nameW + 16f + i * 14f), 7f), 4.5f, NeonPalette.Red, 10);
+            }
+
+            float hp = Mathf.Clamp01(f.Health / cfg.MaxHealth), gas = Mathf.Clamp01(f.Stamina / cfg.MaxStamina);
+            Bar(at + new Vector2(0f, -30f), dir, 14f, hp, hp < 0.3f ? NeonPalette.Red : team, "HEALTH");
+            Bar(at + new Vector2(0f, -54f), dir, 9f, gas, gas < 0.25f ? NeonPalette.Amber : NeonPalette.Energy, "GAS");
+
+            Diagram(f, at + new Vector2(dir * (BarW + 80f), -26f), team);
+            if (f.PendingOrders == null && f.Index == 1 && !_match.IsOver)
+                _canvas.Text("THEIR PLAN: " + Plans[_opponentPlan].name, at + new Vector2(0f, -82f), 9f, NeonPalette.Scale(team, 0.8f), align, 0.15f);
+        }
+
+        private void Bar(Vector2 from, float dir, float h, float frac, Color c, string label)
+        {
+            Vector2 a = from, b = from + new Vector2(dir * BarW, h);
+            _canvas.FillRect(Vector2.Min(a, b), Vector2.Max(a, b), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.8f));
+            _canvas.Rect(Vector2.Min(a, b), Vector2.Max(a, b), 1.2f, NeonPalette.Scale(c, 0.45f), 0.2f);
+            float filled = BarW * frac;
+            if (filled > 1f)
+            {
+                Vector2 fb = from + new Vector2(dir * filled, h);
+                _canvas.FillRect(Vector2.Min(from, fb), Vector2.Max(from, fb), NeonPalette.WithAlpha(c, 0.85f));
+            }
+            _canvas.Text(label, from + new Vector2(dir * (BarW + 8f), h * 0.5f - 3.5f), 7f, NeonPalette.TextDim, dir > 0f ? TextAlign.Left : TextAlign.Right, 0f);
+        }
+
+        /// <summary>
+        /// A small face and torso facing the viewer (so the fighter's left side is on the screen's right), each eye,
+        /// cheek and rib panel lit by how hurt it is.
+        /// </summary>
+        private void Diagram(PunchFighter f, Vector2 at, Color team)
+        {
+            _canvas.PushTransform(at, 0f, 1.25f);
+            DiagramAt(f, Vector2.zero, team);
+            _canvas.PopTransform();
+        }
+
+        private void DiagramAt(PunchFighter f, Vector2 c, Color team)
+        {
+            Color line = NeonPalette.Scale(team, 0.55f);
+            Vector2 head = c + new Vector2(0f, 14f);
+            var pts = new List<Vector2>(8);
+            for (int i = 0; i < 8; i++)
+            {
+                float a = (i + 0.5f) * Mathf.PI / 4f;
+                pts.Add(head + new Vector2(Mathf.Cos(a) * 16f, Mathf.Sin(a) * 19f));
+            }
+            _canvas.Polyline(pts, true, 1.3f, line, 0.2f);
+            for (int side = 0; side < 2; side++)
+            {
+                // Fighter's left (side 0) on the screen's right.
+                float x = side == 0 ? 1f : -1f;
+                Color eye = Hurt(f.Eye[side], team), cheek = Hurt(f.Cheek[side], team), ribs = Hurt(f.Ribs[side], team);
+                float shut = Mathf.Lerp(3f, 0.6f, f.Eye[side]);
+                _canvas.FillRect(head + new Vector2(x * 7f - 4f, 3f - shut * 0.5f), head + new Vector2(x * 7f + 4f, 3f + shut * 0.5f), eye);
+                _canvas.FillPolygon(new[] { head + new Vector2(x * 4f, -3f), head + new Vector2(x * 12f, -2f), head + new Vector2(x * 10f, -9f), head + new Vector2(x * 4f, -9f) }, cheek);
+                _canvas.FillRect(c + new Vector2(x > 0f ? 2f : -15f, -36f), c + new Vector2(x > 0f ? 15f : -2f, -16f), ribs);
+            }
+            _canvas.Rect(c + new Vector2(-17f, -40f), c + new Vector2(17f, -6f), 1.3f, line, 0.2f);
+        }
+
+        /// <summary>Unhurt: a faint team tint; then amber; red at the worst.</summary>
+        private static Color Hurt(float v, Color team)
+        {
+            if (v < 0.04f) return NeonPalette.WithAlpha(NeonPalette.Scale(team, 0.3f), 0.6f);
+            return v < 0.5f ? Color.Lerp(NeonPalette.Scale(NeonPalette.Amber, 0.6f), NeonPalette.Amber, v * 2f)
+                            : Color.Lerp(NeonPalette.Amber, NeonPalette.Red, (v - 0.5f) * 2f);
+        }
+
+        // ============================================================ bottom: the orders card
+
+        private void DrawOrdersCard()
+        {
+            PunchFighter me = _match.Fighters[0];
+            _chips.Clear();
+            _chips.AddRange(PunchReport.OrderChips(me.Orders));
+            const float h = 12f, padX = 12f, gap = 8f, y = -410f;
+            float total = 0f;
+            foreach (string c in _chips) total += SdfFont.Measure(c, h) + padX * 2f + gap;
+            total -= gap;
+            float x = -total * 0.5f + 26f;
+            Color edge = Color.Lerp(NeonPalette.Scale(NeonPalette.Teams[0], 0.55f), NeonPalette.Amber, _cardFlash);
+            _canvas.Text("YOUR ORDERS", new Vector2(x, y + 30f), 8f, NeonPalette.TextDim, TextAlign.Left, 0f);
+            foreach (string c in _chips)
+            {
+                float w = SdfFont.Measure(c, h) + padX * 2f;
+                Vector2 min = new Vector2(x, y - 9f), max = new Vector2(x + w, y + h + 9f);
+                _canvas.FillRect(min, max, NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.85f));
+                _canvas.Rect(min, max, 1.5f + _cardFlash, edge, 0.3f + _cardFlash);
+                _canvas.Text(c, new Vector2(x + padX, y), h, Color.Lerp(NeonPalette.Bright, NeonPalette.Amber, _cardFlash * 0.6f), TextAlign.Left, 0.3f);
+                x += w + gap;
+            }
+
+            // The cooldown ring, left of the card: empty while the corner can't be heard, a full ring when it can.
+            float cd = PunchReport.CooldownLeft(_match, 0);
+            Vector2 ring = new Vector2(-total * 0.5f - 8f, y + h * 0.5f);
+            float frac = 1f - cd / _match.Config.OrderCooldownSeconds;
+            _canvas.Circle(ring, 17f, 1.2f, NeonPalette.Scale(NeonPalette.Teams[0], 0.35f), 0.1f, 28);
+            if (cd <= 0f) _canvas.Circle(ring, 17f, 2.6f, NeonPalette.Energy, 0.6f, 28);
+            else _canvas.Arc(ring, 17f, 90f, 90f - 360f * frac, 2.6f, NeonPalette.Amber, 0.5f, 28);
+            _canvas.Text(cd <= 0f ? "GO" : cd.ToString("0.0"), ring + new Vector2(0f, -4f), 8f, cd <= 0f ? NeonPalette.Energy : NeonPalette.Amber, TextAlign.Center, 0.2f);
+
+            // Heard but not yet in effect (the half-second before the fighter changes).
+            if (me.PendingOrders != null)
+                _canvas.Text("HEARD: " + _heard, new Vector2(0f, y + 48f), 12f, NeonPalette.Amber, TextAlign.Center, 0.4f);
+        }
+
+        // ============================================================ centre messages
+
+        private void DrawCentreMessages()
+        {
+            if (_paused) _canvas.Text("PAUSED", new Vector2(0f, 330f), 30f, NeonPalette.Bright, TextAlign.Center, 0.8f);
+            if (Time.unscaledTime < _noteUntil) _canvas.Text(_note, new Vector2(0f, 390f), 14f, NeonPalette.Amber, TextAlign.Center, 0.5f);
+            if (_roundBanner > 0f && _match.Phase == PunchPhase.Fighting)
+            {
+                float a = Mathf.Clamp01(_roundBanner / 0.5f);
+                _canvas.Text($"ROUND {_match.Round}", new Vector2(0f, 250f), 48f, NeonPalette.WithAlpha(NeonPalette.Bright, a), TextAlign.Center, 1f);
+                if (_match.Round == _match.RoundsTotal) _canvas.Text("FINAL ROUND", new Vector2(0f, 212f), 14f, NeonPalette.WithAlpha(NeonPalette.Amber, a), TextAlign.Center, 0.5f);
+            }
+            PunchFighter down = _match.Fighters[0].Down ? _match.Fighters[0] : _match.Fighters[1].Down ? _match.Fighters[1] : null;
+            if (down != null && !_match.IsOver)
+            {
+                _canvas.Text(down.Index == 0 ? "YOU'RE DOWN!" : "HE'S DOWN!", new Vector2(0f, 370f), 20f, NeonPalette.Red, TextAlign.Center, 0.8f);
+                if (down.Count > 0) _canvas.Text(down.Count.ToString(), new Vector2(0f, 270f), 80f, NeonPalette.Red, TextAlign.Center, 1.2f);
+            }
+        }
+
+        private void DrawHelp()
+        {
+            string keys = "";
+            for (int i = 0; i < Plans.Length; i++) keys += (i > 0 ? "   " : "") + (i + 1) + " " + Plans[i].name;
+            _canvas.Text(keys, new Vector2(0f, -478f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            string phase = _match.Phase == PunchPhase.BetweenRounds && !_match.IsOver ? "  ·  ENTER NEXT ROUND" : "";
+            _canvas.Text($"SPACE PAUSE  ·  F SPEED x{_speed:0}  ·  C CAMERA  ·  T TITLE FIGHT  ·  N NEW FIGHT  ·  ESC BACK{phase}", new Vector2(0f, -503f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+        }
+
+        // ============================================================ screens
+
+        private void Shade(float alpha) =>
+            _canvas.FillRect(new Vector2(-HalfW - 10f, -560f), new Vector2(HalfW + 10f, 560f), NeonPalette.WithAlpha(NeonPalette.Background.linear, alpha));
+
+        private void DrawIntro()
+        {
+            float t = IntroSeconds - _introLeft;
+            Shade(0.72f);
+            _canvas.Text("PUNCH!", new Vector2(0f, 250f), 72f, NeonPalette.Amber, TextAlign.Center, 1.4f);
+            _canvas.Text(_match.Title ? "TITLE FIGHT  ·  5 ROUNDS" : $"{_match.RoundsTotal} ROUNDS", new Vector2(0f, 200f), 14f, NeonPalette.Text, TextAlign.Center, 0.3f);
+            float slide = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.7f));
+            _canvas.Text(_match.Fighters[0].Name, new Vector2(Mathf.Lerp(-900f, -60f, slide), 60f), 44f, NeonPalette.Teams[0], TextAlign.Right, 1f);
+            _canvas.Text("VS", new Vector2(0f, 64f), 18f, NeonPalette.TextDim, TextAlign.Center, 0.3f);
+            _canvas.Text(_match.Fighters[1].Name, new Vector2(Mathf.Lerp(900f, 60f, slide), 60f), 44f, NeonPalette.Teams[1], TextAlign.Left, 1f);
+            _canvas.Text("YOUR CORNER", new Vector2(-60f, 30f), 9f, NeonPalette.TextDim, TextAlign.Right, 0f);
+            _canvas.Text("THEIR CORNER: " + Plans[_opponentPlan].name, new Vector2(60f, 30f), 9f, NeonPalette.TextDim, TextAlign.Left, 0f);
+            if (_introLeft < 1.4f)
+            {
+                float a = Mathf.Clamp01((1.4f - _introLeft) / 0.3f);
+                _canvas.Text("ROUND 1", new Vector2(0f, -90f), 40f, NeonPalette.WithAlpha(NeonPalette.Bright, a), TextAlign.Center, 1f);
+                _canvas.Text("FIGHT!", new Vector2(0f, -140f), 22f, NeonPalette.WithAlpha(NeonPalette.Red, a), TextAlign.Center, 0.9f);
+            }
+            _canvas.Text("ENTER TO SKIP", new Vector2(0f, -480f), 9f, NeonPalette.TextDim, TextAlign.Center, 0f);
+        }
+
+        private void DrawBreak()
+        {
+            int round = _match.Round;
+            Shade(0.45f);
+            Panel(new Vector2(-470f, -150f), new Vector2(470f, 330f));
+            _canvas.Text($"END OF ROUND {round}", new Vector2(0f, 280f), 24f, NeonPalette.Bright, TextAlign.Center, 0.8f);
+            if (_match.RoundScores.Count >= round)
+            {
+                int[] card = _match.RoundScores[round - 1];
+                string who = card[0] > card[1] ? _match.Fighters[0].Name + "'S ROUND" : card[1] > card[0] ? _match.Fighters[1].Name + "'S ROUND" : "EVEN ROUND";
+                _canvas.Text($"JUDGES: {card[0]}-{card[1]}  ·  {who}", new Vector2(0f, 248f), 13f, card[0] >= card[1] ? NeonPalette.Teams[0] : NeonPalette.Teams[1], TextAlign.Center, 0.4f);
+            }
+            FighterLine[] lines = PunchReport.Lines(_match.Events, round);
+            Columns(lines, 190f);
+            if (PunchReport.BiggestShot(_match.Events, round, out PunchEvent big))
+                _canvas.Text($"BIGGEST SHOT: {_match.Fighters[big.Fighter].Name}'S {PunchReport.PunchName(big.Punch)}", new Vector2(0f, -20f), 12f, NeonPalette.Amber, TextAlign.Center, 0.4f);
+            _canvas.Text($"ROUND {round + 1} IN {Mathf.CeilToInt(_breakLeft)}", new Vector2(0f, -80f), 20f, NeonPalette.Bright, TextAlign.Center, 0.6f);
+            _canvas.Text("NUMBER KEYS: NEW ORDERS FOR NEXT ROUND (NO WAIT IN THE CORNER)  ·  ENTER TO START", new Vector2(0f, -118f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+        }
+
+        private void DrawResult()
+        {
+            PunchResult r = _match.Result;
+            Shade(0.55f);
+            Panel(new Vector2(-500f, -200f), new Vector2(500f, 330f));
+            Color wc = r.Winner < 0 ? NeonPalette.Bright : NeonPalette.Teams[r.Winner];
+            _canvas.Text(PunchReport.Headline(_match), new Vector2(0f, 270f), 34f, wc, TextAlign.Center, 1.1f);
+            _canvas.Text(PunchReport.HeadlineDetail(_match), new Vector2(0f, 236f), 13f, NeonPalette.Text, TextAlign.Center, 0.3f);
+
+            // Scorecards: a column per round scored.
+            int n = _match.RoundScores.Count;
+            if (n > 0)
+            {
+                float colW = 64f, x0 = -(n + 1) * colW * 0.5f + colW * 0.5f + 60f;
+                float y = 196f;
+                for (int i = 0; i <= n; i++)
+                    _canvas.Text(i < n ? $"R{i + 1}" : "TOTAL", new Vector2(x0 + i * colW, y), 9f, NeonPalette.TextDim, TextAlign.Center, 0f);
+                for (int f = 0; f < 2; f++)
+                {
+                    float fy = y - 24f - f * 22f;
+                    _canvas.Text(_match.Fighters[f].Name, new Vector2(x0 - colW * 0.7f, fy), 11f, NeonPalette.Teams[f], TextAlign.Right, 0.2f);
+                    for (int i = 0; i < n; i++)
+                        _canvas.Text(_match.RoundScores[i][f].ToString(), new Vector2(x0 + i * colW, fy), 11f, NeonPalette.Bright, TextAlign.Center, 0.1f);
+                    _canvas.Text(r.Points[f].ToString(), new Vector2(x0 + n * colW, fy), 11f, NeonPalette.Amber, TextAlign.Center, 0.2f);
+                }
+            }
+            FighterLine[] all = PunchReport.Lines(_match.Events);
+            Columns(all, n > 0 ? 100f : 180f);
+            _canvas.Text("N  NEW FIGHT   ·   T  TITLE FIGHT   ·   ESC  BACK", new Vector2(0f, -170f), 11f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+        }
+
+        private void Panel(Vector2 min, Vector2 max)
+        {
+            _canvas.FillRect(min, max, NeonPalette.WithAlpha(NeonPalette.PanelFill.linear, 1f));
+            _canvas.Rect(min, max, 2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.9f), 0.8f);
+        }
+
+        /// <summary>Two columns of stats (one per fighter) with the injuries under each, starting at y.</summary>
+        private void Columns(FighterLine[] lines, float y)
+        {
+            for (int f = 0; f < 2; f++)
+            {
+                FighterLine l = lines[f];
+                float x = f == 0 ? -230f : 230f;
+                Color team = NeonPalette.Teams[f];
+                _canvas.Text(_match.Fighters[f].Name, new Vector2(x, y), 16f, team, TextAlign.Center, 0.5f);
+                var rows = new List<(string k, string v)>
+                {
+                    ("LANDED", $"{l.Landed} / {l.Thrown}  ({l.Accuracy:P0})"),
+                    ("HEAD · BODY", $"{l.HeadLanded} · {l.BodyLanded}"),
+                    ("DAMAGE", l.Damage.ToString("0")),
+                    ("COUNTERS", l.Counters.ToString()),
+                    ("BLOCKED · SLIPPED", $"{l.Blocked} · {l.Evaded}"),
+                };
+                if (l.KnockdownsScored > 0) rows.Add(("KNOCKDOWNS", l.KnockdownsScored.ToString()));
+                float ry = y - 34f;
+                foreach (var (k, v) in rows)
+                {
+                    _canvas.Text(k, new Vector2(x - 12f, ry), 10f, NeonPalette.TextDim, TextAlign.Right, 0f);
+                    _canvas.Text(v, new Vector2(x + 12f, ry), 11f, NeonPalette.Bright, TextAlign.Left, 0.1f);
+                    ry -= 22f;
+                }
+                _canvas.Text(PunchReport.Injuries(_match.Fighters[f]), new Vector2(x, ry - 8f), 9f, NeonPalette.Amber, TextAlign.Center, 0.2f);
+            }
+        }
+    }
+}

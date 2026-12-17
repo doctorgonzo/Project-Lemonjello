@@ -1,0 +1,191 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace Coachbots.Punch
+{
+    /// <summary>One fighter's numbers over a stretch of the fight (a round, or all of it), counted from the event log.</summary>
+    public sealed class FighterLine
+    {
+        public int Thrown, Landed, HeadLanded, BodyLanded, Blocked, Evaded, Counters, KnockdownsScored, Clinches;
+        public float Damage;
+        public readonly int[] ThrownByType = new int[7];
+
+        /// <summary>Landed as a share of thrown, 0-1.</summary>
+        public float Accuracy => Thrown > 0 ? (float)Landed / Thrown : 0f;
+    }
+
+    /// <summary>
+    /// Reads the fight's event log into the numbers the screens show: per-round lines for the between-rounds card and
+    /// the result screen, and the orders card text. Engine-free so SimRunner checks it against the sim's own totals.
+    /// </summary>
+    public static class PunchReport
+    {
+        /// <summary>Both fighters' lines for one round (1-based), or the whole fight when round is 0.</summary>
+        public static FighterLine[] Lines(IReadOnlyList<PunchEvent> events, int round = 0)
+        {
+            var lines = new[] { new FighterLine(), new FighterLine() };
+            foreach (PunchEvent e in events)
+            {
+                if (round > 0 && e.Round != round) continue;
+                if (e.Fighter < 0 || e.Fighter > 1) continue;
+                FighterLine me = lines[e.Fighter], them = lines[1 - e.Fighter];
+                switch (e.Type)
+                {
+                    case PunchEventType.Thrown:
+                        me.Thrown++; me.ThrownByType[(int)e.Punch]++;
+                        break;
+                    case PunchEventType.Landed:
+                        me.Landed++; me.Damage += e.Value;
+                        if (IsBody(e.Punch)) me.BodyLanded++; else me.HeadLanded++;
+                        break;
+                    case PunchEventType.Countered: me.Counters++; break;
+                    // Defence events name the defender.
+                    case PunchEventType.Blocked: me.Blocked++; break;
+                    case PunchEventType.Slipped:
+                    case PunchEventType.Ducked:
+                    case PunchEventType.SteppedBack: me.Evaded++; break;
+                    // A knockdown names the fighter who went down.
+                    case PunchEventType.Knockdown: them.KnockdownsScored++; break;
+                    case PunchEventType.Clinch: me.Clinches++; break;
+                }
+            }
+            return lines;
+        }
+
+        public static bool IsBody(PunchType t) => t == PunchType.LeadBodyHook || t == PunchType.RearBodyHook;
+
+        public static string PunchName(PunchType t) => t switch
+        {
+            PunchType.Jab => "JAB",
+            PunchType.Cross => "RIGHT HAND",
+            PunchType.LeadHook => "LEFT HOOK",
+            PunchType.RearHook => "RIGHT HOOK",
+            PunchType.Uppercut => "UPPERCUT",
+            PunchType.LeadBodyHook => "LEFT TO THE BODY",
+            PunchType.RearBodyHook => "RIGHT TO THE BODY",
+            _ => t.ToString().ToUpperInvariant(),
+        };
+
+        /// <summary>
+        /// The orders card's chips, in reading order: guard and aggression always; the rest only when they differ from
+        /// the default, so a glance shows what the corner actually asked for.
+        /// </summary>
+        public static List<string> OrderChips(PunchOrders o)
+        {
+            var chips = new List<string>
+            {
+                "GUARD " + (o.Guard == Guard.High ? "HIGH" : o.Guard == Guard.Low ? "LOW" : "NORMAL"),
+                o.Aggression switch
+                {
+                    Aggression.Survive => "SURVIVE",
+                    Aggression.Patient => "PATIENT",
+                    Aggression.Pressure => "PRESSURE",
+                    Aggression.AllOut => "ALL OUT",
+                    _ => "STEADY",
+                },
+            };
+            switch (o.Target)
+            {
+                case Target.Head: chips.Add("HEAD"); break;
+                case Target.Body: chips.Add("BODY"); break;
+                case Target.LeftSide: chips.Add("HIS LEFT SIDE"); break;
+                case Target.RightSide: chips.Add("HIS RIGHT SIDE"); break;
+            }
+            if (o.Range == RangePref.Inside) chips.Add("INSIDE");
+            else if (o.Range == RangePref.Outside) chips.Add("OUTSIDE");
+            if (o.Tempo == Tempo.Busy) chips.Add("BUSY");
+            else if (o.Tempo == Tempo.Slow) chips.Add("SLOW");
+            string focus = FocusName(o.Focus);
+            if (focus != null) chips.Add(focus);
+            if (o.GetUpAtCount > 0) chips.Add($"UP AT {o.GetUpAtCount}");
+            return chips;
+        }
+
+        public static string FocusName(Focus f) => f switch
+        {
+            Focus.CounterRight => "COUNTER THE RIGHT",
+            Focus.WorkJab => "WORK THE JAB",
+            Focus.GoForKO => "GO FOR THE KO",
+            Focus.ClinchWhenHurt => "CLINCH WHEN HURT",
+            Focus.CircleLeft => "CIRCLE LEFT",
+            Focus.CircleRight => "CIRCLE RIGHT",
+            Focus.StayOffRopes => "OFF THE ROPES",
+            Focus.ProtectLeft => "PROTECT LEFT",
+            Focus.ProtectRight => "PROTECT RIGHT",
+            _ => null,
+        };
+
+        public static string OrdersCard(PunchOrders o) => string.Join("  ·  ", OrderChips(o));
+
+        /// <summary>Seconds until the corner can be heard again (0 when it can), from the fighter's last order.</summary>
+        public static float CooldownLeft(PunchMatch m, int fighter)
+        {
+            if (m.Phase != PunchPhase.Fighting) return 0f;
+            PunchConfig c = m.Config;
+            float left = c.OrderCooldownSeconds - (m.Tick - m.Fighters[fighter].LastOrderTick) / (float)c.TickRate;
+            return Math.Max(0f, left);
+        }
+
+        /// <summary>How the fight ended, in the result screen's words.</summary>
+        public static string Headline(PunchMatch m)
+        {
+            PunchResult r = m.Result;
+            if (r == null) return "";
+            if (r.Winner < 0) return "DRAW";
+            string w = m.Fighters[r.Winner].Name.ToUpperInvariant();
+            return r.Ending switch
+            {
+                FightEnding.KnockOut => $"{w} WINS BY KNOCKOUT",
+                FightEnding.TechnicalKnockOut => $"{w} WINS BY TKO",
+                _ => $"{w} WINS ON POINTS",
+            };
+        }
+
+        /// <summary>Round and time of the ending, like "ROUND 2 · 1:47"; for decisions, the scorecard total.</summary>
+        public static string HeadlineDetail(PunchMatch m)
+        {
+            PunchResult r = m.Result;
+            if (r == null) return "";
+            if (r.Ending == FightEnding.Decision || r.Ending == FightEnding.Draw)
+                return $"AFTER {m.RoundsTotal} ROUNDS  ·  {r.Points[0]}-{r.Points[1]}";
+            int secs = m.RoundTick / m.Config.TickRate;
+            return $"ROUND {r.Round}  ·  {secs / 60}:{secs % 60:00}";
+        }
+
+        /// <summary>The single biggest landed shot of a round (or the fight), for the between-rounds card.</summary>
+        public static bool BiggestShot(IReadOnlyList<PunchEvent> events, int round, out PunchEvent best)
+        {
+            best = default;
+            bool any = false;
+            foreach (PunchEvent e in events)
+            {
+                if (e.Type != PunchEventType.Landed || (round > 0 && e.Round != round)) continue;
+                if (!any || e.Value > best.Value) { best = e; any = true; }
+            }
+            return any;
+        }
+
+        /// <summary>A one-line description of a fighter's damage, worst first: "LEFT EYE SWELLING · RIGHT RIBS BRUISED".</summary>
+        public static string Injuries(PunchFighter f)
+        {
+            var parts = new List<(float v, string s)>();
+            void Add(float v, string what)
+            {
+                if (v < 0.25f) return;
+                string how = v >= 0.75f ? (what.EndsWith("EYE") ? "SHUT" : what.EndsWith("RIBS") ? "CRACKED" : "CUT") :
+                             v >= 0.5f ? (what.EndsWith("EYE") ? "CLOSING" : what.EndsWith("RIBS") ? "HURT" : "SWOLLEN") :
+                             (what.EndsWith("EYE") ? "SWELLING" : what.EndsWith("RIBS") ? "BRUISED" : "MARKED");
+                parts.Add((v, what + " " + how));
+            }
+            Add(f.Eye[0], "LEFT EYE"); Add(f.Eye[1], "RIGHT EYE");
+            Add(f.Cheek[0], "LEFT CHEEK"); Add(f.Cheek[1], "RIGHT CHEEK");
+            Add(f.Ribs[0], "LEFT RIBS"); Add(f.Ribs[1], "RIGHT RIBS");
+            if (parts.Count == 0) return "NO REAL DAMAGE";
+            parts.Sort((a, b) => b.v.CompareTo(a.v));
+            var sb = new StringBuilder();
+            for (int i = 0; i < parts.Count && i < 3; i++) sb.Append(i > 0 ? "  ·  " : "").Append(parts[i].s);
+            return sb.ToString();
+        }
+    }
+}
