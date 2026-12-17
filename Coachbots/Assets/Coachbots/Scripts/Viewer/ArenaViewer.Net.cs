@@ -489,7 +489,8 @@ namespace Coachbots.Viewer
             if (!Online) return;
             string s = $"ROOM {_mirror.Start.RoomId}  ·  ON THE SERVER{OnlineSeriesTag}";
             if (_net == null || _net.Closed) s = (_net?.Failure ?? "disconnected").ToUpperInvariant() + "  ·  ESC BACK";
-            _canvas.Text(s, new Vector2(12f, _cfg.ArenaHeight + TopStripHeight - 14f), 8f, _net == null || _net.Closed ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Left, 0.1f);
+            // Bottom right, over the controls line (the top strip's left end is the first robot's name).
+            _canvas.Text(s, new Vector2(w - 12f, 28f), 8f, _net == null || _net.Closed ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Right, 0.1f);
         }
 
         // ============================================================ screens: shared plumbing

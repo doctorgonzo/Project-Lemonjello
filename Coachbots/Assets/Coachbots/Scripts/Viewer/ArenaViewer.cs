@@ -293,7 +293,9 @@ namespace Coachbots.Viewer
             float plain = Mathf.Max(h * 0.5f, w * 0.5f / aspect);
             // On a wide screen the robot panels move into columns beside the arena, filling the side bands.
             float withColumns = Mathf.Max(h * 0.5f, (w + ColumnWidth * 2f) * 0.5f / aspect);
-            bool columns = _match != null && !_inSetup && !_coachOpen && _screen == NetScreen.None && plain / withColumns >= ColumnMinScale;
+            // Local matches, and online ones while the match itself is on screen (not the room or its coaching screens).
+            bool matchShown = _screen == NetScreen.None ? !_inSetup : _screen == NetScreen.Room && Online && !_roomScreenOverMatch;
+            bool columns = _match != null && matchShown && !_coachOpen && plain / withColumns >= ColumnMinScale;
             if (columns != _sideColumns) { _sideColumns = columns; SetPanelObstacles(); }
             _cam.orthographicSize = columns ? withColumns : plain;
             _cam.transform.position = new Vector3(_cfg.ArenaWidth * 0.5f, (_cfg.ArenaHeight + TopStripHeight - bar) * 0.5f, -10f);
