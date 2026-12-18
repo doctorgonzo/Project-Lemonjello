@@ -24,7 +24,7 @@ PLAYING ONLINE
   online screens.
 
 
-THE TWO GAMES
+THE THREE GAMES
   ARENA  - robot tanks fight on their own. You coach them: write
            or rewrite their code in plain words, and give live
            orders mid-match.
@@ -46,11 +46,62 @@ THE TWO GAMES
            basic orders.
 
 
+  PUNCH! - boxing (PUNCH! on the title). You're the corner, and
+           your voice is the controller: hold V (or hold the TALK
+           button) and shout an order like "work the body" or
+           "tie him up". Between rounds, talk to your fighter on
+           the stool. You can also watch fights and bet on them
+           with play chips. The chips are not money and can't be
+           bought or cashed out.
+
+           Voice orders use Windows' own speech recognition. If
+           the game says voice is off, turn it on in Windows:
+           Settings > Privacy & security > Speech > Online speech
+           recognition. With that on, Windows sends what you say
+           to Microsoft to turn it into text.
+
+           Online, watchers of your fight can hear your voice
+           while you hold the talk button. You can turn that off
+           in the game's settings.
+
+
+MICROPHONE AND SPEAKERS
+  The game listens and plays through Windows' default devices.
+  OPTIONS on the title has MICROPHONE and SPEAKERS rows to switch
+  them. That changes the default for your whole PC, not only for
+  this game.
+
 UPDATES
   When there's a new version, the title screen shows
   NEW VERSION - UPDATE. Click it (or press U): the game downloads
   it, closes, and starts again updated. Your bots and sign-in stay.
 
+
+WHAT'S IN THIS FOLDER
+  Everything here is needed to run the game. Nothing is installed
+  anywhere else on your PC.
+
+  Coachbots.exe            the game
+  Coachbots_Data           the game's code, screens and sounds
+  UnityPlayer.dll,         the Unity engine (Unity Technologies)
+  MonoBleedingEdge,        and the parts it needs to run the game
+  D3D12, dstorage*.dll,    and draw it
+  concrt140.dll
+  UnityCrashHandler64.exe  Unity's crash reporter: it writes a
+                           crash log to your PC if the game dies
+
+  Inside the game:
+  - The text is the Chakra Petch font, used under the SIL Open
+    Font License.
+  - All voices, music and sound effects are made by the game's
+    own code as it runs. There are no recordings.
+  - No speech or AI model ships with the game. Speech is turned
+    into text by Windows; the AI that reads your orders runs on
+    the game server.
+
+  What the game saves on your PC: your settings, sign-in, play
+  chips and bots, under your Windows user account. Updates replace
+  only this folder.
 
 IF SOMETHING'S WRONG
   "Can't reach the server": the server may be off. Try again
