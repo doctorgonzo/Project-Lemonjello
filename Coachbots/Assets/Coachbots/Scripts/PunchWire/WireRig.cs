@@ -30,7 +30,57 @@ namespace Coachbots.PunchWire
         private bool _started;
         private float _hurt, _hitPower, _defenseWeight, _downTime, _time;
         /// <summary>Knocked back by a punch: a shove away from the other fighter that springs back.</summary>
-        private V3 _knock;
+        private V3 _knock, _knockGoal;
+        /// <summary>The other fighter's rig: what a punch is aimed at. Null: punches play their set poses.</summary>
+        public WireRig Other;
+        // Reaching for the target: the step in toward it, where the punch arrived, and how long the glove stays there.
+        private float _lunge, _lungeTarget, _stick;
+        private V3 _contact;
+        private bool _snap, _striking, _stickLanded, _stickHead;
+        private Side _stickHand;
+
+        /// <summary>
+        /// How far apart two fighters are drawn for a distance in the sim. The sim's ranges (95 inside, 195 outside)
+        /// are further than an arm reaches, so punches used to stop well short of the man they hit (designer 2026-12-18:
+        /// "the punches still don't really look like they're connecting"). The picture closes the gap; the fight doesn't change.
+        /// </summary>
+        public static float Shown(float distance) => distance <= 70f ? distance * 62f / 70f : 62f + 0.42f * (distance - 70f);
+
+        /// <summary>The spot on the other man a landed punch is touching, as he is right now.</summary>
+        private V3 OnHim() => Other.World[(int)(_stickHead ? Joint.Head : Joint.Chest)] + Other.Forward * (_stickHead ? 8f : 10f) + (_stickHead ? V3.Zero : V3.Up * -10f);
+
+        /// <summary>
+        /// Call on both rigs after both have updated: a glove that has just landed is put on the other man where he
+        /// ended up this frame, so it stays on him as he's moved by it whichever of the two was updated first.
+        /// </summary>
+        public void Connect()
+        {
+            if (_stick <= 0f || !_stickLanded || Other == null) return;
+            _contact = OnHim();
+            WirePose pose = Pose;
+            Aim(ref pose, _stickHand, _contact, 1f);
+            Pose = pose; _lunge = _lungeTarget;
+            Solve();
+        }
+
+        /// <summary>Where a punch to this zone is thrown: the other man's head or body as he stands, wherever he then moves it.</summary>
+        private V3 Spot(Zone zone) => Other.Position + Other._knock + V3.Up * (zone == Zone.Head ? 170f : 128f) + Other.Forward * (zone == Zone.Head ? 7f : 9f);
+
+        /// <summary>Sends this hand's glove to a spot in the ring (by <paramref name="weight"/>), stepping in as far as the arm falls short.</summary>
+        private void Aim(ref WirePose pose, Side hand, V3 spot, float weight)
+        {
+            const float reach = 60f; // of 64: the elbow keeps a little bend
+            bool left = hand == Side.Left;
+            V3 sl = WireSkeleton.Shoulder(pose, left), r = Right;
+            V3 d = spot - (Position + _knock + r * sl.X + V3.Up * sl.Y + Forward * sl.Z);
+            V3 v = new V3(V3.Dot(d, r), d.Y, V3.Dot(d, Forward));
+            float off = v.X * v.X + v.Y * v.Y;
+            float step = Math.Clamp(off >= reach * reach ? v.Z : v.Z - MathF.Sqrt(reach * reach - off), 0f, 80f);
+            V3 glove = new V3(v.X, v.Y, v.Z - step);
+            if (left) pose.GloveL = V3.Lerp(pose.GloveL, glove, weight); else pose.GloveR = V3.Lerp(pose.GloveR, glove, weight);
+            _lungeTarget = step * weight;
+            _striking = true;
+        }
         private Zone _hurtZone;
         private Side _hurtSide;
         private Defense _shownDefense;
@@ -123,7 +173,11 @@ namespace Coachbots.PunchWire
 
             // Footwork: slide toward the sim's spot (a step back is instant in the sim, so it glides here).
             V3 target = new V3(f.Position.X, 0f, f.Position.Y);
-            V3 face = new V3(o.Position.X - f.Position.X, 0f, o.Position.Y - f.Position.Y).Normalized;
+            V3 between = new V3(o.Position.X - f.Position.X, 0f, o.Position.Y - f.Position.Y);
+            V3 face = between.Normalized;
+            // Drawn closer together than the sim has them (see Shown), about the point halfway between.
+            float apart = between.Length;
+            target = target + face * ((apart - Shown(apart)) * 0.5f);
             if (!_started) { Position = target; Forward = face; }
             else
             {
@@ -131,13 +185,26 @@ namespace Coachbots.PunchWire
                 Forward = V3.Lerp(Forward, face, 1f - MathF.Exp(-dt * 10f)).Normalized;
             }
 
+            _lungeTarget = 0f; _striking = false;
+            if (_stick > 0f && !_snap) _stick -= dt;
             WirePose want = TargetPose(m, f, dt, tickFraction);
-            float rate = f.State == FighterState.WindUp ? 45f : 26f;
-            Pose = _started ? WirePose.Lerp(Pose, want, 1f - MathF.Exp(-dt * rate)) : want;
+            float rate = _striking ? 90f : f.State == FighterState.WindUp ? 45f : 26f;
+            if (_snap || !_started)
+            {
+                // The frame it arrives: the glove is there, not on its way.
+                Pose = want; _lunge = _lungeTarget; _snap = false;
+            }
+            else
+            {
+                Pose = WirePose.Lerp(Pose, want, 1f - MathF.Exp(-dt * rate));
+                _lunge += (_lungeTarget - _lunge) * (1f - MathF.Exp(-dt * (_lungeTarget > _lunge ? 60f : 9f)));
+            }
             _started = true;
 
             _hurt *= MathF.Exp(-dt * 4.5f);
-            _knock = _knock * MathF.Exp(-dt * 8f);
+            // The shove arrives over a few frames (so the glove is seen on him first), then springs back.
+            _knock = V3.Lerp(_knock, _knockGoal, 1f - MathF.Exp(-dt * 28f));
+            _knockGoal = _knockGoal * MathF.Exp(-dt * 7f);
             Flash *= MathF.Exp(-dt * 7f);
             GloveFlash *= MathF.Exp(-dt * 6f);
             Solve();
@@ -172,7 +239,9 @@ namespace Coachbots.PunchWire
             }
             Pose = WirePose.Lerp(Pose, want, 1f - MathF.Exp(-dt * 7f));
             _hurt *= MathF.Exp(-dt * 4.5f);
-            _knock = _knock * MathF.Exp(-dt * 8f);
+            // The shove arrives over a few frames (so the glove is seen on him first), then springs back.
+            _knock = V3.Lerp(_knock, _knockGoal, 1f - MathF.Exp(-dt * 28f));
+            _knockGoal = _knockGoal * MathF.Exp(-dt * 7f);
             Flash *= MathF.Exp(-dt * 7f);
             Solve();
         }
@@ -185,7 +254,7 @@ namespace Coachbots.PunchWire
             for (int i = 0; i < Local.Length; i++)
             {
                 V3 l = Local[i];
-                World[i] = Position + _knock + r * l.X + V3.Up * l.Y + Forward * l.Z;
+                World[i] = Position + _knock + r * l.X + V3.Up * l.Y + Forward * (l.Z + _lunge);
             }
         }
 
@@ -205,10 +274,30 @@ namespace Coachbots.PunchWire
                         _hurtZone = m.Config.Punch(e.Punch).Zone;
                         _hurt = _hurtZone == Zone.Head ? 1f : 0.7f;
                         _hurtSide = e.Side;
-                        _knock = Forward * -((4f + 15f * _hitPower) * WireScene.Juice);
+                        _knockGoal = Forward * -((5f + 18f * _hitPower) * WireScene.Juice);
                         Flash = 1f;
                         FlashZone = m.Config.Punch(e.Punch).Zone;
                         break;
+                    case PunchEventType.Landed when e.Fighter == Index && Other != null:
+                    {
+                        // It landed: the glove goes to where he actually is, and stays on him a moment.
+                        bool head = m.Config.Punch(e.Punch).Zone == Zone.Head;
+                        _stickLanded = true; _stickHead = head; _stickHand = m.Config.Punch(e.Punch).Hand;
+                        _contact = OnHim();
+                        _stick = 0.1f; _snap = true;
+                        GloveFlash = MathF.Max(GloveFlash, 0.4f + 0.6f * Math.Clamp(e.Value / 4f, 0f, 1f));
+                        break;
+                    }
+                    case PunchEventType.Blocked when byOpponent && Other != null:
+                    case PunchEventType.Parried when byOpponent && Other != null:
+                    {
+                        // On the gloves: it stops at whichever of his is nearer.
+                        V3 mine = World[(int)(m.Config.Punch(e.Punch).Hand == Side.Left ? Joint.GloveL : Joint.GloveR)];
+                        V3 gl = Other.World[(int)Joint.GloveL], gr = Other.World[(int)Joint.GloveR];
+                        _contact = (V3.Distance(mine, gl) < V3.Distance(mine, gr) ? gl : gr) + Other.Forward * 7f;
+                        _stick = 0.07f; _snap = true; _stickLanded = false;
+                        break;
+                    }
                     case PunchEventType.Landed when e.Fighter == Index:
                         GloveFlash = MathF.Max(GloveFlash, 0.4f + 0.6f * Math.Clamp(e.Value / 4f, 0f, 1f));
                         break;
@@ -253,6 +342,8 @@ namespace Coachbots.PunchWire
                 float p = Math.Clamp((total - f.StateTicks + tickFraction) / total, 0f, 1f);
                 WirePose tell = WirePoses.Tell(f.Punch.Type), outPose = WirePoses.Out(f.Punch.Type);
                 pose = p < 0.72f ? WirePose.Lerp(guard, tell, Ease(p / 0.72f)) : WirePose.Lerp(tell, outPose, Ease((p - 0.72f) / 0.28f));
+                // Thrown at the man, not at the air in front of the shoulder.
+                if (Other != null && p >= 0.72f) Aim(ref pose, f.Punch.Hand, Spot(f.Punch.Zone), Ease((p - 0.72f) / 0.28f));
                 Tell = p;
                 TellHand = f.Punch.Hand;
                 if (f.PunchIsHaymaker)
@@ -279,7 +370,12 @@ namespace Coachbots.PunchWire
             {
                 float total = Math.Max(1, f.StateTotal);
                 float q = Math.Clamp((total - f.StateTicks + tickFraction) / total, 0f, 1f);
-                pose = WirePose.Lerp(WirePoses.Out(f.Punch.Type), guard, Ease(q));
+                if (_stick > 0f && Other != null)
+                {
+                    pose = WirePoses.Out(f.Punch.Type);
+                    Aim(ref pose, f.Punch.Hand, _contact, 1f);
+                }
+                else pose = WirePose.Lerp(WirePoses.Out(f.Punch.Type), guard, Ease(q));
             }
             else
             {

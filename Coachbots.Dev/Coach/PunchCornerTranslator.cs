@@ -19,6 +19,8 @@ namespace Coachbots.Coach
         public string Head;
         /// <summary>Phase 10: how dirty (clean, sneaky, dirty), the foul to go for, and what the coach told the ref (empty: nothing).</summary>
         public string Dirty, Foul, Complain, Showboat;
+        /// <summary>Combinations: mixed, singles or combos, and a called combination as punch names ("jab cross").</summary>
+        public string Combo, Pattern;
         /// <summary>The fighter's one-sentence reading of the coach (its think-out-loud step; logged, not used).</summary>
         public string Read;
         /// <summary>Between rounds only: what the fighter answers out loud, and the same words as phonemes for its voice.</summary>
@@ -122,11 +124,12 @@ namespace Coachbots.Coach
             {
                 if (!root.TryGetProperty(key, out JsonElement v) || v.ValueKind != JsonValueKind.String) return null;
                 string s = v.GetString().Trim();
-                return s.Length > 32 ? s.Substring(0, 32) : s;
+                return s.Length > 64 ? s.Substring(0, 64) : s;
             }
             into.Guard = Str("guard"); into.Aggression = Str("aggression"); into.Target = Str("target");
             into.Range = Str("range"); into.Tempo = Str("tempo"); into.Focus = Str("focus"); into.Reply = Str("reply"); into.Head = Str("head");
             into.Dirty = Str("dirty"); into.Foul = Str("foul"); into.Complain = Str("complain"); into.Showboat = Str("showboat");
+            into.Combo = Str("combo"); into.Pattern = Str("pattern");
             string Long(string key, int max)
             {
                 if (!root.TryGetProperty(key, out JsonElement v) || v.ValueKind != JsonValueKind.String) return null;

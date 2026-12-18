@@ -92,6 +92,8 @@ namespace Coachbots.Punch
         /// <summary>The current punch is a haymaker; no haymaker before this tick.</summary>
         public bool PunchIsHaymaker;
         public int HaymakerReadyAt;
+        /// <summary>A combination in progress: punches still to come after this one, and which punch of it this is (0 = the first).</summary>
+        public int ComboLeft, ComboStep;
         /// <summary>Stunned (phase 9): ticks left, and how long it was set to last (the view's wobble). Recent head damage, fading.</summary>
         public int StunTicks, StunTotal, StunImmuneUntil;
         public float Burst;

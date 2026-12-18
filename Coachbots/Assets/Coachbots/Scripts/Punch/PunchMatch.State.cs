@@ -58,6 +58,7 @@ namespace Coachbots.Punch
             // The fight totals the sim itself reads (2026-12-17): stuns taken make the next one easier, and damage dealt
             // settles a fight that's level on the cards. Without them a loaded copy drifted from the original.
             foreach (PunchFighter f in _f) { w.Write(f.Stats.StunsTaken); w.Write(f.Stats.DamageDealtHead); w.Write(f.Stats.DamageDealtBody); }
+            foreach (PunchFighter f in _f) { w.Write(f.ComboLeft); w.Write(f.ComboStep); } // combinations (2026-12-18)
         }
 
         /// <summary>Loads a state <see cref="WriteState"/> wrote (from the same fight: same seed, fighters and rules).</summary>
@@ -117,6 +118,7 @@ namespace Coachbots.Punch
             Crowd.Read(r);
             foreach (PunchFighter f in _f) { f.Showboating = r.ReadBoolean(); f.NextShowboatAt = r.ReadInt32(); }
             foreach (PunchFighter f in _f) { f.Stats.StunsTaken = r.ReadInt32(); f.Stats.DamageDealtHead = r.ReadSingle(); f.Stats.DamageDealtBody = r.ReadSingle(); }
+            foreach (PunchFighter f in _f) { f.ComboLeft = Math.Clamp(r.ReadInt32(), 0, PunchOrders.MaxPattern); f.ComboStep = Math.Clamp(r.ReadInt32(), 0, PunchOrders.MaxPattern); }
             Crowd.SkipTo(_events.Count);
         }
 
@@ -125,6 +127,7 @@ namespace Coachbots.Punch
             w.Write((byte)o.Guard); w.Write((byte)o.Aggression); w.Write((byte)o.Target); w.Write((byte)o.Range);
             w.Write((byte)o.Tempo); w.Write((byte)o.Focus); w.Write(o.GetUpAtCount); w.Write((byte)o.Head);
             w.Write((byte)o.Dirty); w.Write((byte)o.Foul); w.Write((byte)o.Complain); w.Write(o.Showboat);
+            w.Write((byte)o.Combo); w.Write(o.Pattern);
         }
 
         private static PunchOrders ReadOrders(BinaryReader r) => new PunchOrders
@@ -135,6 +138,7 @@ namespace Coachbots.Punch
             Head = (HeadMove)Math.Min(r.ReadByte(), (byte)HeadMove.Weave),
             Dirty = (DirtyLevel)Math.Min(r.ReadByte(), (byte)DirtyLevel.Dirty), Foul = (FoulKind)Math.Min(r.ReadByte(), (byte)FoulKind.Any),
             Complain = (FoulKind)Math.Min(r.ReadByte(), (byte)FoulKind.Any), Showboat = r.ReadBoolean(),
+            Combo = (ComboStyle)Math.Min(r.ReadByte(), (byte)ComboStyle.Combos), Pattern = PunchOrders.CleanPattern(r.ReadInt32()),
         };
     }
 }

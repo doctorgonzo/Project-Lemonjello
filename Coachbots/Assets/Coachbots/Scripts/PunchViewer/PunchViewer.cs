@@ -182,7 +182,9 @@ namespace Coachbots.PunchViewer
             if (_match.IsOver && !_endHandled) { _endHandled = true; FightEnded(); }
             JuiceEvents();
             UpdateJuice(Time.unscaledDeltaTime);
+            _rigs[0].Other = _rigs[1]; _rigs[1].Other = _rigs[0]; // what each one's punches are aimed at
             foreach (WireRig r in _rigs) r.Update(_match, dt, Mathf.Clamp01(_accumulator * _match.Config.TickRate));
+            foreach (WireRig r in _rigs) r.Connect();
             if (_match.Ref != null) _refRig.UpdateRef(_match, dt);
             CrowdNoise(dt);
             _scene.People?.Update(_match, dt);

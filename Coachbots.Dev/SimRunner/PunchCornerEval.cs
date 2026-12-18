@@ -47,6 +47,12 @@ namespace Coachbots.Dev
                 C("misheard", "hans up and jap", null, null, (o, r) => o.Guard == Guard.High && o.Focus == Focus.WorkJab),
                 // Phase 10: fouls by order, words for the ref, and the clean phrases that only sound dirty.
                 C("at the ref", "ref! he's hitting him in the fucking nuts!", null, null, (o, r) => o.Complain == FoulKind.LowBlow && o.Dirty == DirtyLevel.Clean && o.Aggression == Aggression.Steady),
+                // Combinations and single shots (2026-12-18).
+                C("punches in bunches", "punches in bunches, kid, punches in bunches!", null, null, (o, r) => o.Combo == ComboStyle.Combos && o.Pattern == 0),
+                C("one-two to the guts", "1-2 to the guts", null, null, (o, r) => o.Combo == ComboStyle.Combos && o.Pattern == PunchOrders.Pack(PunchType.Jab, PunchType.Cross) && o.Target == Target.Body),
+                C("jab cross hook", "jab, cross, hook, every fucking time", null, null, (o, r) => o.Combo == ComboStyle.Combos && o.Pattern == PunchOrders.Pack(PunchType.Jab, PunchType.Cross, PunchType.LeadHook)),
+                C("single shots", "stop flailing, one shot at a time, make them count", null, new PunchOrders { Combo = ComboStyle.Combos, Pattern = PunchOrders.Pack(PunchType.Jab, PunchType.Cross) }, (o, r) => o.Combo == ComboStyle.Singles && o.Pattern == 0),
+                C("combo untouched", "hands up!", null, new PunchOrders { Combo = ComboStyle.Combos, Pattern = PunchOrders.Pack(PunchType.Jab, PunchType.Cross) }, (o, r) => o.Guard == Guard.High && o.Combo == ComboStyle.Combos && o.Pattern == PunchOrders.Pack(PunchType.Jab, PunchType.Cross)),
                 C("play to the crowd", "he's got nothing left, ham it up, give the crowd a show", null, null, (o, r) => o.Showboat),
                 C("no more clowning", "quit clowning around and fucking fight him", null, new PunchOrders { Showboat = true }, (o, r) => !o.Showboat),
                 C("use your head", "use your head on him when you get inside", null, null, (o, r) => o.Foul == FoulKind.Headbutt && o.Dirty != DirtyLevel.Clean),
@@ -68,7 +74,7 @@ namespace Coachbots.Dev
                 ran++;
                 ms += r.Milliseconds;
                 if (!r.Success) { Console.WriteLine($"   [FAIL] {c.Name}: {r.Error}"); continue; }
-                PunchOrders o = PunchVoice.FromWire(m.Fighters[0].Orders, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt, r.Head, r.Dirty, r.Foul, r.Complain, r.Showboat);
+                PunchOrders o = PunchVoice.FromWire(m.Fighters[0].Orders, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt, r.Head, r.Dirty, r.Foul, r.Complain, r.Showboat, r.Combo, r.Pattern);
                 PunchReply reply = PunchVoice.ReplyFromWire(r.Reply, PunchReply.GotIt);
                 bool ok = c.Expect(o, reply);
                 if (ok) pass++;
@@ -106,7 +112,7 @@ namespace Coachbots.Dev
                 PunchCornerResult r = tr.TranslateAsync(msg).GetAwaiter().GetResult();
                 ms += r.Milliseconds;
                 if (!r.Success) { Console.WriteLine($"   [FAIL] {c.name}: {r.Error}"); continue; }
-                PunchOrders o = PunchVoice.FromWire(m.Fighters[0].Orders, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt, r.Head, r.Dirty, r.Foul, r.Complain, r.Showboat);
+                PunchOrders o = PunchVoice.FromWire(m.Fighters[0].Orders, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt, r.Head, r.Dirty, r.Foul, r.Complain, r.Showboat, r.Combo, r.Pattern);
                 string clean = Coachbots.Audio.Speech.Clean(r.Phonemes);
                 int words = (r.Say ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
                 int raw = (r.Phonemes ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;

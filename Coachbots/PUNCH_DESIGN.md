@@ -543,3 +543,35 @@ four offered effects were picked, at the "punchy" setting (felt on every clean s
 - **Then 40% more of everything** (designer, same day: "about 40% juicier ... and i mean everything"): one dial,
   `WireScene.Juice = 1.4`, scales the freezes, shake, bursts, slow motion, punch-in, flash and reactions, so the
   figures above are the 1.0 values. The camera now also tightens on any big landed punch, not only the special ones.
+
+## Punches that connect (2026-12-18)
+
+The designer: "the punches still don't really look like they're connecting... it's not a juice problem, it's an animation thing". It was: the fixed punch poses reached 64 cm and the fighters stood 95 to 195 cm apart, so a landed glove stopped about 86 cm short of the man it hit (measured: 0% of landed punches within a glove's width).
+
+- The view draws the fighters closer than the sim has them (`WireRig.Shown`), and the puncher steps in with the punch.
+- In the last part of the wind-up the glove is aimed at the real spot on the other fighter (head or body), and once both figures have moved for the frame the landed glove is put on that spot again (`WireRig.Connect`).
+- The glove stays on the spot for a tenth of a second (less on a block) before it comes back.
+- The camera sits a little closer and higher to suit the closer fighters.
+
+Measured by `SimRunner punch-view` (three fights at 60 fps): 100% of landed punches within a glove's width, mean 10.5 cm; 99% of blocked punches on a glove.
+
+## Combinations and single shots (2026-12-18)
+
+The designer: "we need a way to tell the bots to throw combos or single punches. 'punches in bunches', '1-2 to the guts' stuff like that should produce workable results".
+
+A new order, `Combo`, and a called combination, `Pattern` (up to four punches):
+
+- **Mixed** (the default): one punch at a time, as before.
+- **Single shots**: each lands 15% harder; he throws about 40% less often.
+- **In bunches**: two to four punches with a third of the usual pause between them. From the second punch on the other man is 22% less likely to react. Each carries 10% less, he starts fewer attacks, and the last punch leaves him open 25% longer. A haymaker only comes as the last punch.
+- **A called combination** ("one-two", "jab, cross, hook", "double jab, right hand", boxing numbers 1 to 6): thrown in that order every time. Each punch carries 20% less and, being the same every time, gets no bonus against his reactions.
+- The target still decides head or body. There is no body jab or body cross in the sim, so a called combination with target body throws the same hands as body hooks: "one-two to the guts" is left to the body, right to the body.
+- A combination stops when he is stunned, floored, tied up, out of range or out of gas (unless told to go all out).
+
+Words: the keyword parser reads runs of punches by number or name before its other rules, plus "punches in bunches", "put your punches together", "one at a time", "pick your shots" and the like. Both AI prompts have the two fields and the gym talk for them. Two new replies: "Punches in bunches." and "One at a time."
+
+Balance (`SimRunner punch-combos`, 120 fights each): against mixed, bunches win 49%, single shots 57%, the one-two 59%, jab-cross-hook 53%; bunches beat single shots 43%. A one-two to the body does about as well as plain body work (28% against 30%), which was already the slower road.
+
+Orders and the saved state carry both fields: protocol 14.
+
+Not done: the computer corners never order combinations or single shots.

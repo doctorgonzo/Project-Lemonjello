@@ -31,8 +31,8 @@ namespace Coachbots.Dev
             for (int k = 0; k < 3; k++)
                 for (int o = 0; o < board.Odds[k].Length; o++)
                     boardSame &= b2.Odds[k][o] == board.Odds[k][o] && b2.Prob[k][o] == board.Prob[k][o] && b2.Labels[k][o] == board.Labels[k][o] && b2.Counts[k][o] == board.Counts[k][o];
-            check("protocol 13: a board, a flash question and a watcher's book read back as written",
-                Codec.ProtocolVersion == 13 && boardSame && b2.Sims == 40
+            check("protocol 14: a board, a flash question and a watcher's book read back as written",
+                Codec.ProtocolVersion == 14 && boardSame && b2.Sims == 40
                 && q2.Kind == FlashKind.TenPlus && q2.Fighter == 1 && q2.LockTick == 1300 && q2.Options[1] == "NO" && q2.Pays[0] == 60 && q2.Answer == 1 && q2.Result == -1
                 && PunchWallet.Load(bk2.Wallet).Chips == 777 && bk2.Bets.Count == 1 && bk2.Bets[0].Payout == 225 && bk2.Bets[0].Label == "GOES THE DISTANCE" && bk2.Refused && bk2.Paid == 5);
 

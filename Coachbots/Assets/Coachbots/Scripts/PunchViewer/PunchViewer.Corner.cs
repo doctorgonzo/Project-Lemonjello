@@ -170,7 +170,7 @@ namespace Coachbots.PunchViewer
                 FighterSays(_breakKeywords ? _breakKeywordReply : PunchReply.SayAgain);
                 return;
             }
-            PunchOrders ai = PunchVoice.FromWire(_breakBasis ?? _match.Fighters[_me].Orders, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt, r.headMove, r.dirty, r.foul, r.complain);
+            PunchOrders ai = PunchVoice.FromWire(_breakBasis ?? _match.Fighters[_me].Orders, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt, r.headMove, r.dirty, r.foul, r.complain, combo: r.combo, pattern: r.pattern);
             if (_match.GiveOrders(_me, ai, out _)) _cardFlash = 1f;
             string say = string.IsNullOrWhiteSpace(r.say) ? PunchVoice.ReplyText(PunchReply.GotIt) : r.say.Trim();
             if (say.Length > 120) say = say.Substring(0, 120);

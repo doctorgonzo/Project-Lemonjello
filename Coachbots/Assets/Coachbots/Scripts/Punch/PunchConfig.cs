@@ -169,6 +169,26 @@ namespace Coachbots.Punch
         // --- Haymakers (designer, 2026-12-17) ---
         /// <summary>Base chance a punch is thrown as a haymaker (orders and the moment scale it).</summary>
         public float HaymakerChance = 0.04f;
+
+        // Combinations and single shots (2026-12-18).
+        /// <summary>Punches in a bunch when no set combination was called.</summary>
+        public int ComboMin = 2, ComboMax = 4;
+        /// <summary>Between the punches of a combination, the recovery is this much of the punch's own.</summary>
+        public float ComboRecover = 0.32f;
+        /// <summary>After the last punch of one he's over-committed: his recovery is this much longer.</summary>
+        public float ComboEndRecover = 1.25f;
+        /// <summary>Each punch of a combination carries less than a set single shot.</summary>
+        public float ComboDamage = 0.9f;
+        /// <summary>The same, for a called combination: drilled and quick, with less on each punch.</summary>
+        public float PatternDamage = 0.8f;
+        /// <summary>The second punch on, the other man's chance to react is multiplied by this: they come too fast.</summary>
+        public float ComboReact = 0.78f;
+        /// <summary>The same, for a called combination: thrown over and over, he reads it like any other punch.</summary>
+        public float PatternReact = 1f;
+        /// <summary>How often he starts one, against his usual rate of single punches.</summary>
+        public float ComboStartRate = 0.55f;
+        /// <summary>Single shots: a good deal harder, and a good deal fewer.</summary>
+        public float SinglesDamage = 1.15f, SinglesRate = 0.6f, SinglesRecover = 1f;
         public float HaymakerDamage = 1.6f;
         public float HaymakerStamina = 1.8f;
         public float HaymakerWindUp = 1.3f;

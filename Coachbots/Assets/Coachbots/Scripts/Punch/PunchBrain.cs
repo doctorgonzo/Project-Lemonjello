@@ -56,6 +56,8 @@ namespace Coachbots.Punch
             if (WaitsOn(d.Orders.Focus, type)) c += _cfg.CounterFocusReact; // watching for that one
             if (d.Orders.Focus == Focus.Parry) c += 0.05f;
             if (HeadOf(d) == HeadMove.Weave) c += 0.05f;
+            // The second and third come too fast to read, unless it's the same called combination every time: that he's seen before.
+            if (a.ComboStep > 0) c *= a.Orders.Combo == ComboStyle.Combos && a.Orders.Pattern != 0 ? _cfg.PatternReact : _cfg.ComboReact;
             if (d.Stunned) c *= _cfg.StunReactFactor;
             return c;
         }
@@ -64,8 +66,10 @@ namespace Coachbots.Punch
 
         private void TryPunch(PunchFighter f, PunchFighter o)
         {
-            if (o.Down || o.State == FighterState.Clinch) return;
+            if (o.Down || o.State == FighterState.Clinch) { f.ComboLeft = 0; f.ComboStep = 0; return; }
             float dist = CVec.Distance(f.Position, o.Position);
+            if (f.ComboLeft > 0) { ContinueCombo(f, o, dist); return; }
+            f.ComboStep = 0;
             bool counterReady = f.CounterReadyUntil >= Tick;
 
             PunchSpec p;
@@ -88,6 +92,8 @@ namespace Coachbots.Punch
                 if (HeadOf(f) == HeadMove.Weave) rate *= _cfg.WeavePunchRate;
                 if (f.Orders.Head == HeadMove.Still) rate *= _cfg.StillPunchRate;
                 if (f.Stunned && f.Orders.Aggression != Aggression.AllOut) rate *= _cfg.StunPunchRate; // unless told to fire back
+                if (f.Orders.Combo == ComboStyle.Combos) rate *= _cfg.ComboStartRate;   // fewer starts, more punches each
+                else if (f.Orders.Combo == ComboStyle.Singles) rate *= _cfg.SinglesRate;
                 if (!_rng.Chance(rate * _cfg.Dt)) return;
                 p = ChoosePunch(f, o, dist);
                 if (p == null) return;
@@ -95,8 +101,50 @@ namespace Coachbots.Punch
                 float reserve = Reserve(f.Orders.Aggression) * (f.Orders.Tempo == Tempo.Busy ? 0.5f : f.Orders.Tempo == Tempo.Slow ? 1.3f : 1f);
                 if (f.Orders.Aggression != Aggression.AllOut && f.Stamina - p.Stamina < reserve) return;
             }
+            int more = 0;
+            if (!counter && f.Orders.Combo == ComboStyle.Combos && !f.Stunned)
+            {
+                // Punches in bunches: the combination he was told, or two to four of his own choosing.
+                int n = f.Orders.PatternLength;
+                if (n >= 2) p = PatternPunch(f, 0);
+                else n = _cfg.ComboMin + (int)(_rng.NextFloat() * (_cfg.ComboMax - _cfg.ComboMin + 1));
+                more = Math.Clamp(n, 2, PunchOrders.MaxPattern) - 1;
+            }
             if (dist > p.Reach + f.Style.Reach + p.Lunge * 0.8f) return;
-            Throw(f, o, p, counter, !counter && WantsHaymaker(f, o, p));
+            f.ComboLeft = more;
+            // The big one comes at the end of a combination, not the start.
+            Throw(f, o, p, counter, !counter && more == 0 && WantsHaymaker(f, o, p));
+        }
+
+        /// <summary>A punch of the called combination. Told to work the body, the same hands go downstairs ("one-two to
+        /// the guts": left to the body, right to the body); told to go upstairs, body hooks come up to the head.</summary>
+        private PunchSpec PatternPunch(PunchFighter f, int step)
+        {
+            PunchType t = f.Orders.PatternAt(step);
+            if (f.Orders.Target == Target.Body)
+            {
+                if (t == PunchType.Jab || t == PunchType.LeadHook) t = PunchType.LeadBodyHook;
+                else if (t == PunchType.Cross || t == PunchType.RearHook) t = PunchType.RearBodyHook;
+            }
+            else if (f.Orders.Target == Target.Head)
+            {
+                if (t == PunchType.LeadBodyHook) t = PunchType.LeadHook;
+                else if (t == PunchType.RearBodyHook) t = PunchType.RearHook;
+            }
+            return _cfg.Punch(t);
+        }
+
+        /// <summary>The next punch of a combination, straight off the last: no waiting, no second thoughts. It stops if
+        /// he's hurt, out of range, or has nothing left to throw it with.</summary>
+        private void ContinueCombo(PunchFighter f, PunchFighter o, float dist)
+        {
+            int step = f.ComboStep + 1;
+            PunchSpec p = f.Orders.Combo == ComboStyle.Combos && step < f.Orders.PatternLength ? PatternPunch(f, step) : ChoosePunch(f, o, dist);
+            bool spent = f.Orders.Aggression != Aggression.AllOut && p != null && f.Stamina < p.Stamina;
+            if (p == null || f.Stunned || spent || dist > p.Reach + f.Style.Reach + p.Lunge * 0.8f) { f.ComboLeft = 0; f.ComboStep = 0; return; }
+            f.ComboLeft--;
+            f.ComboStep = step;
+            Throw(f, o, p, false, f.ComboLeft == 0 && WantsHaymaker(f, o, p));
         }
 
         /// <summary>The counter that fits the opening: over the top off a slip or a parry, hooks and uppercuts coming up from under one.</summary>
@@ -198,6 +246,8 @@ namespace Coachbots.Punch
             float damage = f.Style.Power;
             if (f.Stamina < p.Stamina) { windUp *= _cfg.EmptyWindUpMultiplier; damage *= _cfg.EmptyDamageMultiplier; } // nothing left: arm punches
             if (counter) windUp *= _cfg.CounterWindUpMultiplier;
+            else if (f.ComboLeft > 0 || f.ComboStep > 0) damage *= f.Orders.Combo == ComboStyle.Combos && f.Orders.Pattern != 0 ? _cfg.PatternDamage : _cfg.ComboDamage;
+            else if (f.Orders.Combo == ComboStyle.Singles) damage *= _cfg.SinglesDamage;
             float cost = p.Stamina;
             if (haymaker)
             {

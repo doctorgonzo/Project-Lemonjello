@@ -278,6 +278,8 @@ namespace Coachbots.Punch
 
             // Phase 12: showboating, ordered, out of range, now and then: hands down for a moment, waving him in. He's in
             // the recover state while he does it, so a shot that catches him counts as a counter.
+            // Hurt, down or tied up, a combination is over.
+            if (f.Stunned || f.Down || f.State == FighterState.Clinch) { f.ComboLeft = 0; f.ComboStep = 0; }
             if (f.Showboating && f.State != FighterState.Recover) f.Showboating = false;
             if (f.Orders.Showboat && f.State == FighterState.Idle && f.Defense == Defense.None && !f.Stunned && Tick >= f.NextShowboatAt
                 && CVec.Distance(f.Position, o.Position) > _cfg.StartDistance * 0.55f)
@@ -404,7 +406,11 @@ namespace Coachbots.Punch
             FoulKind foul = a.PunchFoul;
             a.PunchIsCounter = false; a.PunchIsHaymaker = false; a.PunchFoul = FoulKind.None;
             a.State = FighterState.Recover;
-            a.StateTicks = a.StateTotal = p.RecoverTicks;
+            int recover = p.RecoverTicks;
+            if (a.ComboLeft > 0) recover = Math.Max(2, (int)MathF.Round(recover * _cfg.ComboRecover));          // the next one's already coming
+            else if (a.ComboStep > 0) recover = (int)MathF.Round(recover * _cfg.ComboEndRecover);               // the last of a bunch: over-committed
+            else if (a.Orders.Combo == ComboStyle.Singles && !counterShot) recover = Math.Max(2, (int)MathF.Round(recover * _cfg.SinglesRecover));
+            a.StateTicks = a.StateTotal = recover;
             if (d.Down || d.State == FighterState.Clinch) return;
 
             float dist = CVec.Distance(a.Position, d.Position);
@@ -500,7 +506,7 @@ namespace Coachbots.Punch
                 if (d.State == FighterState.WindUp)
                 {
                     // Caught mid-punch: the punch is lost.
-                    d.State = FighterState.Recover; d.StateTicks = d.StateTotal = 8; d.PunchIsCounter = false;
+                    d.State = FighterState.Recover; d.StateTicks = d.StateTotal = 8; d.PunchIsCounter = false; d.ComboLeft = 0; d.ComboStep = 0;
                     Add(PunchEventType.Interrupted, d.Index, d.Punch.Type);
                 }
             }
@@ -726,6 +732,7 @@ namespace Coachbots.Punch
                 f.KnockdownsThisRound = 0; f.RoundDamageDealt = 0f;
                 f.State = FighterState.Idle; f.Defense = Defense.None; f.CounterReadyUntil = -1; f.PunchIsCounter = false; f.PunchIsHaymaker = false;
                 f.StunTicks = 0; f.Burst = 0f; f.HaymakerReadyAt = 0; f.StunImmuneUntil = 0; // saved by the bell
+                f.ComboLeft = 0; f.ComboStep = 0;
                 f.PunchFoul = FoulKind.None; f.NextFoulAt = 0; f.PointsOffThisRound = 0; f.ClinchesThisRound = 0; f.StunShots = 0;
                 for (int s = 0; s < 2; s++)
                 {

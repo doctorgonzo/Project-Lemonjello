@@ -87,6 +87,8 @@ namespace Coachbots.PunchViewer
             [PunchReply.Clean] = "K IY1 P IH NG _ IH T _ K L IY1 N",
             [PunchReply.RefOnMe] = "R EH1 F S _ AA1 N _ M IY _ _ K OW1 CH",
             [PunchReply.TellHim] = "T EH1 L _ HH IH M _ _ K OW1 CH",
+            [PunchReply.Combos] = "P AH1 N CH IH Z _ IH N _ B AH1 N CH IH Z",
+            [PunchReply.Singles] = "W AH1 N _ AE T _ AH _ T AY1 M",
             [PunchReply.Plant] = "P L AE1 N T IH NG _ M AY _ F IY1 T",
             [PunchReply.CounterJab] = "W EY1 T IH NG _ AA N DH AH _ JH AE1 B",
             [PunchReply.CounterHook] = "W EY1 T IH NG _ AA N DH AH _ HH UH1 K",
@@ -378,7 +380,7 @@ namespace Coachbots.PunchViewer
             }
             PunchFighter me = _match.Fighters[_me];
             PunchOrders basis = me.PendingOrders ?? me.Orders;
-            PunchOrders ai = PunchVoice.FromWire(_aiBasis ?? basis, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt, r.headMove, r.dirty, r.foul, r.complain, r.showboat);
+            PunchOrders ai = PunchVoice.FromWire(_aiBasis ?? basis, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt, r.headMove, r.dirty, r.foul, r.complain, r.showboat, r.combo, r.pattern);
             PunchReply said = PunchVoice.ReplyFromWire(r.replyId, PunchReply.GotIt);
             if (_keywordComplained) ai.Complain = FoulKind.None; // the ref heard it already
             if (_keywordUnderstood)
@@ -406,7 +408,7 @@ namespace Coachbots.PunchViewer
 
         private static bool Same(PunchOrders a, PunchOrders b) =>
             a.Guard == b.Guard && a.Aggression == b.Aggression && a.Target == b.Target && a.Range == b.Range && a.Tempo == b.Tempo && a.Head == b.Head
-            && a.Focus == b.Focus && a.GetUpAtCount == b.GetUpAtCount && a.Dirty == b.Dirty && a.Foul == b.Foul && a.Complain == b.Complain && a.Showboat == b.Showboat;
+            && a.Focus == b.Focus && a.GetUpAtCount == b.GetUpAtCount && a.Dirty == b.Dirty && a.Foul == b.Foul && a.Complain == b.Complain && a.Showboat == b.Showboat && a.Combo == b.Combo && a.Pattern == b.Pattern;
 
         private void Reply(PunchReply r)
         {

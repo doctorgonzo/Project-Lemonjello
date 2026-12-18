@@ -72,7 +72,7 @@ namespace Coachbots.Server
                 Success = true, Guard = Coachbots.Punch.PunchVoice.Wire(o.Guard), Aggression = Coachbots.Punch.PunchVoice.Wire(o.Aggression),
                 Target = Coachbots.Punch.PunchVoice.Wire(o.Target), Range = Coachbots.Punch.PunchVoice.Wire(o.Range), Tempo = Coachbots.Punch.PunchVoice.Wire(o.Tempo),
                 Focus = Coachbots.Punch.PunchVoice.Wire(o.Focus), Head = Coachbots.Punch.PunchVoice.Wire(o.Head), GetUpAt = -1,
-                Dirty = Coachbots.Punch.PunchVoice.Wire(o.Dirty), Foul = Coachbots.Punch.PunchVoice.Wire(o.Foul), Complain = Coachbots.Punch.PunchVoice.Wire(o.Complain), Showboat = o.Showboat ? "on" : "", Reply = Coachbots.Punch.PunchVoice.Wire(reply),
+                Dirty = Coachbots.Punch.PunchVoice.Wire(o.Dirty), Foul = Coachbots.Punch.PunchVoice.Wire(o.Foul), Complain = Coachbots.Punch.PunchVoice.Wire(o.Complain), Showboat = o.Showboat ? "on" : "", Combo = Coachbots.Punch.PunchVoice.Wire(o.Combo), Pattern = Coachbots.Punch.PunchVoice.PatternWire(o.Pattern), Reply = Coachbots.Punch.PunchVoice.Wire(reply),
                 Say = between ? "Got it, coach." : null, Phonemes = between ? "G AA1 T _ IH1 T _ K OW1 CH" : null,
                 Model = AiPricing.FallbackModel, Milliseconds = sw.ElapsedMilliseconds,
             };
@@ -380,7 +380,7 @@ namespace Coachbots.Server
             return new Reply
             {
                 Id = req.Id, Type = "result", Ok = c.Success, Error = c.Success ? null : c.Error ?? "the fighter didn't answer",
-                Guard = c.Guard, Aggression = c.Aggression, PunchTarget = c.Target, Range = c.Range, Tempo = c.Tempo, Focus = c.Focus, HeadMove = c.Head, Dirty = c.Dirty, Foul = c.Foul, Complain = c.Complain, Showboat = c.Showboat,
+                Guard = c.Guard, Aggression = c.Aggression, PunchTarget = c.Target, Range = c.Range, Tempo = c.Tempo, Focus = c.Focus, HeadMove = c.Head, Dirty = c.Dirty, Foul = c.Foul, Complain = c.Complain, Showboat = c.Showboat, Combo = c.Combo, Pattern = c.Pattern,
                 GetUpAt = c.GetUpAt, ReplyId = c.Reply, Say = c.Say, SayPhonemes = c.Phonemes, Milliseconds = c.Milliseconds,
                 InputTokens = c.InputTokens, OutputTokens = c.OutputTokens, CacheReadTokens = c.CacheReadTokens, CacheWriteTokens = c.CacheWriteTokens,
             };
@@ -516,6 +516,8 @@ namespace Coachbots.Server
             public string Foul { get; set; }
             public string Complain { get; set; }
             public string Showboat { get; set; }
+            public string Combo { get; set; }
+            public string Pattern { get; set; }
             public string Focus { get; set; }
             public int GetUpAt { get; set; } = -1;
             public string ReplyId { get; set; }

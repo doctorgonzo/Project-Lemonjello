@@ -156,6 +156,7 @@ namespace Coachbots.Net
             w.Write((byte)o.Tempo); w.Write((byte)o.Focus); w.Write(o.GetUpAtCount); w.Write((byte)o.Head);
             w.Write((byte)o.Dirty); w.Write((byte)o.Foul); w.Write((byte)o.Complain); // protocol 11 (phase 10)
             w.Write(o.Showboat); // protocol 12 (phase 12)
+            w.Write((byte)o.Combo); w.Write(o.Pattern); // protocol 14 (combinations)
         }
 
         private static PunchOrders ReadOrdersBody(BinaryReader r)
@@ -173,6 +174,9 @@ namespace Coachbots.Net
             o.Foul = foul <= (byte)FoulKind.Any && foul != 0 ? (FoulKind)foul : FoulKind.Any;
             o.Complain = complain <= (byte)FoulKind.Any ? (FoulKind)complain : FoulKind.None;
             o.Showboat = r.ReadBoolean(); // protocol 12 (phase 12)
+            byte combo = r.ReadByte(); // protocol 14 (combinations)
+            o.Combo = combo <= (byte)ComboStyle.Combos ? (ComboStyle)combo : ComboStyle.Mixed;
+            o.Pattern = PunchOrders.CleanPattern(r.ReadInt32());
             return o;
         }
 

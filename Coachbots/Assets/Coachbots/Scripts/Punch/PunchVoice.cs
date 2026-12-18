@@ -17,6 +17,8 @@ namespace Coachbots.Punch
         Parry, Weave, Plant, CounterJab, CounterHook, CounterAny, LegsGone, Dazed, FireBack, GetOut,
         // Phase 10.
         GoingLow, UseHead, Rabbit, HoldHit, LateShots, FightDirty, Sneaky, Clean, RefOnMe, TellHim,
+        // Combinations (2026-12-18).
+        Combos, Singles,
     }
 
     /// <summary>
@@ -45,7 +47,60 @@ namespace Coachbots.Punch
             "take_the_eight", "getting_up", "too_tired", "cant_see", "ribs",
             "parry", "weave", "plant", "counter_jab", "counter_hook", "counter_any", "legs_gone", "dazed", "fire_back", "get_out",
             "going_low", "use_head", "rabbit", "hold_hit", "late_shots", "fight_dirty", "sneaky", "clean", "ref_on_me", "tell_him",
+            "combos", "singles",
         };
+        public static readonly string[] Combos = { "mixed", "singles", "combos" };
+        /// <summary>The punches of a set combination, in PunchType order.</summary>
+        public static readonly string[] PunchNames = { "jab", "cross", "lead_hook", "rear_hook", "uppercut", "lead_body_hook", "rear_body_hook" };
+
+        public static string Wire(ComboStyle c) => Combos[(int)c];
+
+        /// <summary>A set combination as the AI reads and writes it: "jab cross lead_hook", or "" for none.</summary>
+        public static string PatternWire(int packed)
+        {
+            var sb = new StringBuilder();
+            for (int i = 0; i < PunchOrders.MaxPattern; i++)
+            {
+                int code = (packed >> (i * 4)) & 15;
+                if (code < 1 || code > PunchNames.Length) break;
+                if (sb.Length > 0) sb.Append(' ');
+                sb.Append(PunchNames[code - 1]);
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// A combination from the AI's words: punch names or boxing numbers (1 jab, 2 cross, 3 lead hook, 4 rear hook,
+        /// 5 and 6 uppercuts), split by spaces, commas or dashes. -1 when it isn't one (keep what he has), 0 for "none".
+        /// </summary>
+        public static int PatternFromWire(string value)
+        {
+            if (value == null) return -1;
+            string v = value.Trim().ToLowerInvariant();
+            if (v == "none" || v == "off") return 0;
+            if (v.Length == 0) return -1;
+            var punches = new List<PunchType>();
+            foreach (string raw in v.Split(new[] { ' ', ',', '-', '>', '/', '+' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                PunchType t;
+                switch (raw)
+                {
+                    case "1": t = PunchType.Jab; break;
+                    case "2": case "right": case "right_hand": case "straight": t = PunchType.Cross; break;
+                    case "3": case "hook": case "left_hook": t = PunchType.LeadHook; break;
+                    case "4": case "right_hook": t = PunchType.RearHook; break;
+                    case "5": case "6": t = PunchType.Uppercut; break;
+                    default:
+                        int i = Array.IndexOf(PunchNames, raw);
+                        if (i < 0) return -1;
+                        t = (PunchType)i;
+                        break;
+                }
+                if (punches.Count < PunchOrders.MaxPattern) punches.Add(t);
+            }
+            return punches.Count >= 2 ? PunchOrders.Pack(punches.ToArray()) : -1;
+        }
+
 
         public static string Wire(Guard g) => Guards[(int)g];
         public static string Wire(Aggression a) => Aggressions[(int)a];
@@ -71,7 +126,7 @@ namespace Coachbots.Punch
         /// </summary>
         /// <param name="complain">What the coach told the ref (phase 10): a foul name, or empty for nothing. Never kept from the current orders.</param>
         public static PunchOrders FromWire(PunchOrders current, string guard, string aggression, string target, string range, string tempo, string focus, int getUpAt, string head = null,
-            string dirty = null, string foul = null, string complain = null, string showboat = null)
+            string dirty = null, string foul = null, string complain = null, string showboat = null, string combo = null, string pattern = null)
         {
             PunchOrders o = (current ?? new PunchOrders()).Clone();
             int i;
@@ -87,6 +142,11 @@ namespace Coachbots.Punch
             o.Complain = (i = Find(Fouls, complain)) > 0 ? (FoulKind)i : FoulKind.None;
             if (getUpAt >= 0) o.GetUpAtCount = Math.Min(getUpAt, 9);
             if (showboat == "on") o.Showboat = true; else if (showboat == "off") o.Showboat = false;
+            // Combinations: a set one means in bunches; singles or mixed drops it.
+            if ((i = Find(Combos, combo)) >= 0) { o.Combo = (ComboStyle)i; if (o.Combo != ComboStyle.Combos) o.Pattern = 0; }
+            int pat = PatternFromWire(pattern);
+            if (pat > 0 && (i < 0 || o.Combo == ComboStyle.Combos)) { o.Pattern = pat; o.Combo = ComboStyle.Combos; }
+            else if (pat == 0) o.Pattern = 0;
             return o;
         }
 
@@ -147,6 +207,8 @@ namespace Coachbots.Punch
             PunchReply.Clean => "Keeping it clean.",
             PunchReply.RefOnMe => "Ref's on me, coach.",
             PunchReply.TellHim => "Tell him, coach!",
+            PunchReply.Combos => "Punches in bunches.",
+            PunchReply.Singles => "One at a time.",
             _ => "Got it.",
         };
 
@@ -179,7 +241,7 @@ namespace Coachbots.Punch
             sb.Append("\n");
             sb.Append($"Opponent: health {Pct(o.Health / c.MaxHealth)}, gas {Pct(o.Stamina / c.MaxStamina)}{(o.Down ? ", KNOCKED DOWN" : o.Stunned ? ", STUNNED (hurt, wobbling)" : "")}\n");
             sb.Append($"Current plan: {{\"guard\": \"{Wire(p.Guard)}\", \"aggression\": \"{Wire(p.Aggression)}\", \"target\": \"{Wire(p.Target)}\", ");
-            sb.Append($"\"range\": \"{Wire(p.Range)}\", \"tempo\": \"{Wire(p.Tempo)}\", \"focus\": \"{Wire(p.Focus)}\", \"head\": \"{Wire(p.Head)}\", \"dirty\": \"{Wire(p.Dirty)}\", \"foul\": \"{Wire(p.Foul)}\", \"getUpAt\": {p.GetUpAtCount}}}\n");
+            sb.Append($"\"range\": \"{Wire(p.Range)}\", \"tempo\": \"{Wire(p.Tempo)}\", \"focus\": \"{Wire(p.Focus)}\", \"head\": \"{Wire(p.Head)}\", \"combo\": \"{Wire(p.Combo)}\", \"pattern\": \"{PatternWire(p.Pattern)}\", \"dirty\": \"{Wire(p.Dirty)}\", \"foul\": \"{Wire(p.Foul)}\", \"getUpAt\": {p.GetUpAtCount}}}\n");
             sb.Append(RefLine(m, fighter)).Append('\n');
             if (!string.IsNullOrEmpty(cornerNote)) sb.Append(cornerNote.Trim()).Append('\n');
             sb.Append($"\nThe coach shouts: \"{w.Replace('"', '\'')}\"");
@@ -232,7 +294,7 @@ namespace Coachbots.Punch
               "he's going to the body", "hes going to the body", "he's working the body", "hes working the body", "he's going downstairs", "hes going downstairs", "watch the body"),
             R(PunchReply.HandsUp, 8, o => o.Guard = Guard.High,
               "he's head hunting", "hes head hunting", "he's going upstairs", "hes going upstairs", "watch the hook", "watch the right hand", "watch his right hand"),
-            R(PunchReply.Steady, 8, o => { var d = new PunchOrders(); o.Guard = d.Guard; o.Aggression = d.Aggression; o.Target = d.Target; o.Range = d.Range; o.Tempo = d.Tempo; o.Focus = d.Focus; o.Head = d.Head; o.Dirty = d.Dirty; o.Foul = d.Foul; },
+            R(PunchReply.Steady, 8, o => { var d = new PunchOrders(); o.Guard = d.Guard; o.Aggression = d.Aggression; o.Target = d.Target; o.Range = d.Range; o.Tempo = d.Tempo; o.Focus = d.Focus; o.Head = d.Head; o.Dirty = d.Dirty; o.Foul = d.Foul; o.Combo = d.Combo; o.Pattern = d.Pattern; },
               "back to basics", "back to the plan", "reset", "start over", "do your thing", "box your fight"),
 
             // Getting up from a knockdown.
@@ -269,7 +331,7 @@ namespace Coachbots.Punch
             R(PunchReply.Inside, 6, o => o.Range = RangePref.Inside, "in the pocket", "stay in the pocket", "get in the pocket"),
             R(PunchReply.Jab, 6, o => o.Focus = Focus.WorkJab, "pump the jab", "work behind the jab", "establish the jab", "paw at him"),
             R(PunchReply.CounterJab, 7, o => o.Focus = Focus.CounterJab, "beat him to the jab"),
-            R(PunchReply.Busy, 6, o => o.Tempo = Tempo.Busy, "put your punches together", "throw combinations", "combinations", "one two", "1 2", "double up", "get off first", "steal the round"),
+            R(PunchReply.Busy, 6, o => o.Tempo = Tempo.Busy, "get off first", "steal the round"),
             R(PunchReply.KnockHimOut, 7, o => o.Focus = Focus.GoForKO, "plant and throw", "close the show"),
             R(PunchReply.Counter, 6, o => o.Focus = Focus.CounterRight, "over the top", "right hand over the top", "throw the right over"),
             R(PunchReply.ToTheBody, 6, o => o.Target = Target.Body, "kill the body", "go to the basement", "rip to the body", "break him down", "dig to the body"),
@@ -293,6 +355,17 @@ namespace Coachbots.Punch
               "get out of there", "get outta there", "get out of dodge", "get away from him"),
             R(PunchReply.FireBack, 8, o => { o.Aggression = Aggression.AllOut; o.Tempo = Tempo.Busy; }, "fire back", "hit him back", "punch back", "fight back", "throw back"),
 
+            // Combinations and single shots (2026-12-18). Called combinations ("one-two", "jab cross hook") are read
+            // before the rules, in Keywords: see ReadPattern.
+            R(PunchReply.Singles, 7, o => { o.Combo = ComboStyle.Singles; o.Pattern = 0; },
+              "one at a time", "one punch at a time", "one shot at a time", "single shots", "single punches", "single shot", "singles", "pot shots", "pot shot", "potshots", "potshot",
+              "no combinations", "no combos", "stop flurrying", "quit flurrying", "stop throwing combinations", "one and done", "make every punch count", "make every shot count"),
+            R(PunchReply.Singles, 6, o => { o.Combo = ComboStyle.Singles; o.Pattern = 0; o.Aggression = Aggression.Patient; }, "pick your shots", "pick your punches", "pick your spots"),
+            R(PunchReply.Combos, 7, o => { o.Combo = ComboStyle.Combos; o.Pattern = 0; },
+              "punches in bunches", "in bunches", "bunches", "put your punches together", "put them together", "put em together", "put 'em together", "string them together", "string em together",
+              "throw combinations", "throw combos", "combinations", "combination", "combos", "combo", "flurries", "flurry", "double up", "triple up", "threes and fours", "twos and threes",
+              "don't stop punching", "dont stop punching", "keep punching", "keep throwing", "don't throw one", "dont throw one", "not just one"),
+            R(PunchReply.GotIt, 3, o => { o.Combo = ComboStyle.Mixed; o.Pattern = 0; }, "throw what you want", "throw whatever", "your own punches", "normal punches"),
             // Counters on one punch (phase 9): before the plain "counter" and "jab" so they claim their words.
             R(PunchReply.CounterJab, 7, o => o.Focus = Focus.CounterJab, "counter the jab", "counter his jab", "counter off the jab", "time the jab", "time his jab", "beat the jab"),
             R(PunchReply.CounterHook, 7, o => o.Focus = Focus.CounterHook, "counter the hook", "counter his hook", "counter the left hook", "counter his left hook", "under the hook and counter", "roll and counter"),
@@ -320,7 +393,7 @@ namespace Coachbots.Punch
             R(PunchReply.GotIt, 3, o => o.Target = Target.Mixed, "mix it up", "mix them up", "change levels", "head and body"),
             R(PunchReply.GoingLeft, 5, o => o.Target = Target.LeftSide, "his left side", "his left cheek", "his left eye", "his left ribs", "left side", "left cheek", "left eye", "left ribs", "his left"),
             R(PunchReply.GoingRight, 5, o => o.Target = Target.RightSide, "his right side", "his right cheek", "his right eye", "his right ribs", "right side", "right cheek", "right eye", "right ribs", "his right"),
-            R(PunchReply.ToTheBody, 5, o => o.Target = Target.Body, "go to the body", "to the body", "work the body", "body", "ribs", "stomach", "gut", "belly", "downstairs", "go low", "dig"),
+            R(PunchReply.ToTheBody, 5, o => o.Target = Target.Body, "go to the body", "to the body", "work the body", "body", "ribs", "stomach", "guts", "gut", "belly", "breadbasket", "midsection", "liver", "downstairs", "go low", "dig"),
             R(PunchReply.ToTheHead, 5, o => o.Target = Target.Head, "head hunt", "go upstairs", "upstairs", "the head", "head", "face", "chin", "jaw"),
 
             // Guard.
@@ -336,7 +409,7 @@ namespace Coachbots.Punch
             // How hard to go.
             R(PunchReply.AllOut, 7, o => o.Aggression = Aggression.AllOut, "all out", "everything you got", "everything you've got", "empty the tank", "leave it all", "go go go", "now now now"),
             R(PunchReply.Pressure, 5, o => o.Aggression = Aggression.Pressure, "pressure", "press him", "push him", "walk him down", "go forward", "get on him", "cut off the ring", "back him up", "attack", "go to work", "jump on him", "take it to him"),
-            R(PunchReply.Patient, 5, o => o.Aggression = Aggression.Patient, "be patient", "patient", "take your time", "wait for it", "pick your shots", "no rush"),
+            R(PunchReply.Patient, 5, o => o.Aggression = Aggression.Patient, "be patient", "patient", "take your time", "wait for it", "no rush"),
             R(PunchReply.Survive, 6, o => o.Aggression = Aggression.Survive, "survive", "just defend", "defend", "play it safe", "safety first"),
             R(PunchReply.Steady, 3, o => o.Aggression = Aggression.Steady, "steady", "settle down", "settle"),
 
@@ -410,6 +483,13 @@ namespace Coachbots.Punch
             reply = o.Complain != FoulKind.None ? PunchReply.TellHim : PunchReply.SayAgain;
             understood = o.Complain != FoulKind.None;
             int best = -1;
+            // A called combination first: it takes its words, so "jab cross hook" isn't also "work the jab".
+            int called = ReadPattern(ref text);
+            if (called != 0)
+            {
+                o.Combo = ComboStyle.Combos; o.Pattern = called;
+                understood = true; best = 7; reply = PunchReply.Combos;
+            }
             // Matches in the order they're said, so "hands up... no, elbows in" ends on elbows in.
             var hits = new List<(int at, Rule rule)>();
             foreach (Rule rule in Rules())
@@ -432,6 +512,88 @@ namespace Coachbots.Punch
                 if (rule.Weight >= best) { best = rule.Weight; reply = rule.Reply; }
             }
             return o;
+        }
+
+        /// <summary>
+        /// A combination called out in the words: a run of two or more punches by number ("one two", "1-2-3", "two
+        /// three two") or by name ("jab cross hook", "double jab right hand", "left hook right hand"). The first run
+        /// wins; its words are blanked so no other rule reads them. 0 when there isn't one.
+        /// </summary>
+        private static int ReadPattern(ref string text)
+        {
+            string[] w = text.Split(' ');
+            var run = new List<PunchType>();
+            int from = -1, to = -1;
+            for (int i = 0; i < w.Length; i++)
+            {
+                int used = PunchWord(w, i, run);
+                if (used > 0)
+                {
+                    if (from < 0) from = i;
+                    i += used - 1; to = i;
+                    continue;
+                }
+                // Glue words between punches don't break the run: "jab AND a cross", "one, two, THEN the hook".
+                if (run.Count > 0 && i + 1 < w.Length && (w[i] == "and" || w[i] == "then" || w[i] == "a" || w[i] == "the" || w[i] == "to")
+                    && PunchAhead(w, i + 1)) continue;
+                if (run.Count >= 2) break;
+                run.Clear(); from = -1;
+            }
+            if (run.Count < 2) return 0;
+            var sb = new StringBuilder();
+            for (int i = 0; i < w.Length; i++)
+            {
+                if (i > 0) sb.Append(' ');
+                sb.Append(i >= from && i <= to ? new string('_', w[i].Length) : w[i]);
+            }
+            text = sb.ToString();
+            // Said twice for rhythm ("one two, one two") it's still the one combination.
+            while (run.Count >= 4 && run.Count % 2 == 0)
+            {
+                int half = run.Count / 2;
+                bool twice = true;
+                for (int i = 0; i < half; i++) twice &= run[i] == run[i + half];
+                if (!twice) break;
+                run.RemoveRange(half, half);
+            }
+            while (run.Count > PunchOrders.MaxPattern) run.RemoveAt(run.Count - 1);
+            return PunchOrders.Pack(run.ToArray());
+        }
+
+        private static bool PunchAhead(string[] w, int i)
+        {
+            while (i < w.Length && (w[i] == "and" || w[i] == "then" || w[i] == "a" || w[i] == "the")) i++;
+            return PunchWord(w, i, null) > 0;
+        }
+
+        /// <summary>The punch (or punches: "double jab") that starts at word i, and how many words it took. 0: none.</summary>
+        private static int PunchWord(string[] w, int i, List<PunchType> into)
+        {
+            if (i >= w.Length) return 0;
+            string a = w[i], b = i + 1 < w.Length ? w[i + 1] : "", c = i + 2 < w.Length ? w[i + 2] : "";
+            void Add(PunchType t, int n = 1) { if (into != null) for (int k = 0; k < n; k++) into.Add(t); }
+            if ((a == "double" || a == "triple") && (b == "jab" || b == "jabs")) { Add(PunchType.Jab, a == "double" ? 2 : 3); return 2; }
+            if ((a == "left" || a == "lead") && b == "hook") { Add(PunchType.LeadHook); return 2; }
+            if ((a == "right" || a == "rear") && b == "hook") { Add(PunchType.RearHook); return 2; }
+            if ((a == "left" || a == "right" || a == "lead" || a == "rear") && b == "uppercut") { Add(PunchType.Uppercut); return 2; }
+            if ((a == "right" || a == "straight") && b == "hand") { Add(PunchType.Cross); return 2; }
+            if (a == "straight" && b == "right") { Add(PunchType.Cross); return 2; }
+            if (a == "left" && b == "right" && c != "side") { Add(PunchType.Jab); Add(PunchType.Cross); return 2; } // "left right, left right"
+            switch (a)
+            {
+                case "one": case "1": Add(PunchType.Jab); return 1;
+                case "two": case "2": Add(PunchType.Cross); return 1;
+                case "three": case "3": Add(PunchType.LeadHook); return 1;
+                case "four": case "4": Add(PunchType.RearHook); return 1;
+                case "five": case "5": case "six": case "6": Add(PunchType.Uppercut); return 1;
+                case "12": Add(PunchType.Jab); Add(PunchType.Cross); return 1;                     // "1-2" heard as a number
+                case "123": Add(PunchType.Jab); Add(PunchType.Cross); Add(PunchType.LeadHook); return 1;
+                case "jab": Add(PunchType.Jab); return 1;
+                case "cross": Add(PunchType.Cross); return 1;
+                case "hook": Add(PunchType.LeadHook); return 1;
+                case "uppercut": Add(PunchType.Uppercut); return 1;
+            }
+            return 0;
         }
 
         /// <summary>

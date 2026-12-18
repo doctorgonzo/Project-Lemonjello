@@ -41,6 +41,8 @@ namespace Coachbots.Viewer
         /// <summary>Punch! head movement (phase 9).</summary>
         public string headMove;
         public string dirty, foul, complain, showboat;
+        /// <summary>Punch! combinations: mixed, singles or combos, and a called combination ("jab cross").</summary>
+        public string combo, pattern;
         /// <summary>Punch! between rounds (op "punch-break"): the fighter's answer in its own words, and as phonemes.</summary>
         public string say, sayPhonemes;
         public int getUpAt = -1;

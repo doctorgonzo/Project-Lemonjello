@@ -19,6 +19,63 @@ namespace Coachbots.Dev
             Poses(check);
             CameraMaths(check);
             Fights(check);
+            Contact(check);
+        }
+
+        /// <summary>
+        /// Punches that land look like they land (designer 2026-12-18: "the punches still don't really look like they're
+        /// connecting"): on the frame a punch lands, the puncher's glove is at the spot it hit, at 60 frames a second.
+        /// </summary>
+        private static void Contact(Action<string, bool> check)
+        {
+            int landed = 0, close = 0, blocked = 0, blockedClose = 0, boneBad = 0, frames = 0;
+            double sum = 0, worst = 0;
+            foreach (int seed in new[] { 5, 23, 61 })
+            {
+                var m = new PunchMatch(new PunchConfig(), seed, new PunchOrders { Aggression = Aggression.Pressure }, new PunchOrders { Target = Target.Body });
+                var rigs = new[] { new WireRig(0), new WireRig(1) };
+                rigs[0].Other = rigs[1]; rigs[1].Other = rigs[0];
+                int seen = 0;
+                while (!m.IsOver)
+                {
+                    if (m.Phase == PunchPhase.BetweenRounds) { m.StartNextRound(); continue; }
+                    m.Step();
+                    foreach (WireRig r in rigs) r.Update(m, m.Config.Dt);
+                    foreach (WireRig r in rigs) r.Connect();
+                    frames++;
+                    foreach (WireRig r in rigs)
+                        if (MathF.Abs(V3.Distance(r.World[(int)Joint.ShoulderL], r.World[(int)Joint.ElbowL]) - WireSkeleton.UpperArm) > 0.3f
+                            || MathF.Abs(V3.Distance(r.World[(int)Joint.ElbowR], r.World[(int)Joint.GloveR]) - WireSkeleton.Forearm) > 0.3f) boneBad++;
+                    for (; seen < m.Events.Count; seen++)
+                    {
+                        PunchEvent e = m.Events[seen];
+                        if (e.Type == PunchEventType.Landed)
+                        {
+                            var def = m.Config.Punch(e.Punch);
+                            WireRig a = rigs[e.Fighter], d = rigs[1 - e.Fighter];
+                            V3 glove = a.World[(int)(def.Hand == Side.Left ? Joint.GloveL : Joint.GloveR)];
+                            V3 spot = d.World[(int)(def.Zone == Zone.Head ? Joint.Head : Joint.Chest)];
+                            float gap = V3.Distance(glove, spot);
+                            landed++; sum += gap; worst = Math.Max(worst, gap);
+                            if (Environment.GetEnvironmentVariable("PUNCH_CONTACT_DEBUG") == "1") Console.WriteLine($"    {e.Punch,-13} by {e.Fighter} gap {gap,5:0.0} dy {glove.Y - spot.Y,6:0.0} apart {V3.Distance(a.Position, d.Position),5:0.0} victim {m.Fighters[1 - e.Fighter].State} def {m.Fighters[1 - e.Fighter].Defense} attacker {m.Fighters[e.Fighter].State}");
+                            if (gap < 22f) close++;
+                        }
+                        else if (e.Type == PunchEventType.Blocked)
+                        {
+                            var def = m.Config.Punch(e.Punch);
+                            WireRig a = rigs[1 - e.Fighter], d = rigs[e.Fighter];
+                            V3 glove = a.World[(int)(def.Hand == Side.Left ? Joint.GloveL : Joint.GloveR)];
+                            float gap = MathF.Min(V3.Distance(glove, d.World[(int)Joint.GloveL]), V3.Distance(glove, d.World[(int)Joint.GloveR]));
+                            blocked++; if (gap < 22f) blockedClose++;
+                        }
+                    }
+                }
+            }
+            Console.WriteLine($"  contact: {landed} landed, glove to the spot it hit: mean {sum / Math.Max(1, landed):0.0} cm, worst {worst:0.0} cm, within a glove's width {100.0 * close / Math.Max(1, landed):0}%; "
+                              + $"{blocked} blocked, glove on a glove {100.0 * blockedClose / Math.Max(1, blocked):0}%");
+            check($"punch view: a punch that lands has its glove on the spot ({100.0 * close / Math.Max(1, landed):0}% within a glove's width, mean {sum / Math.Max(1, landed):0.0} cm)", landed > 100 && close >= landed * 0.95);
+            check($"punch view: a blocked punch arrives on the gloves ({100.0 * blockedClose / Math.Max(1, blocked):0}%)", blocked > 30 && blockedClose >= blocked * 0.9);
+            check($"punch view: reaching for the target never stretches an arm ({boneBad} of {frames} frames)", boneBad == 0);
         }
 
         private static void Poses(Action<string, bool> check)
@@ -110,7 +167,9 @@ namespace Coachbots.Dev
                     float dx = scene.OpponentHead.X - scene.PlayerHead.X, dy = scene.OpponentHead.Y - scene.PlayerHead.Y;
                     // In a clinch (or with one down) the heads really are together; judge the ghost when they're apart.
                     bool together = watched.Fighters[0].State == FighterState.Clinch || watched.Fighters[1].State == FighterState.Clinch
-                                    || watched.Fighters[0].Down || watched.Fighters[1].Down;
+                                    || watched.Fighters[0].Down || watched.Fighters[1].Down
+                                    // Throwing a punch, his head goes at the other man's on purpose (he steps in to reach).
+                                    || watched.Fighters[0].State == FighterState.WindUp || watched.Fighters[0].State == FighterState.Recover;
                     bool isClear = MathF.Sqrt(dx * dx + dy * dy) > 110f;
                     if (together) { clinchFrames++; if (!isClear) clinchBlocked++; }
                     else { apart++; if (isClear) clear++; }
@@ -127,7 +186,7 @@ namespace Coachbots.Dev
             check($"punch view: the opponent's faces are drawn back to front ({sorted}/{frames} frames)", sorted == frames);
             check($"punch view: the opponent's head stays on screen from behind the fighter ({headOnScreen * 100f / frames:0.0}% of frames)", headOnScreen >= frames * 0.98f);
             check($"punch view: the opponent stays big ({minHeight:0} px tall at the smallest, standing)", minHeight >= 300f);
-            check($"punch view: the player's ghost doesn't sit on the opponent's head ({clear * 100f / apart:0.0}% of frames clear while apart; {clinchBlocked}/{clinchFrames} clinch or knockdown frames overlap)", clear >= apart * 0.95f);
+            check($"punch view: the player's ghost doesn't sit on the opponent's head ({clear * 100f / apart:0.0}% of frames clear while apart and not punching; {clinchBlocked}/{clinchFrames} clinch, knockdown or punching frames overlap)", clear >= apart * 0.95f);
             check($"punch view: the camera never leaves the ring for the seats ({cameraOut} frames out)", cameraOut == 0);
             check($"punch view: a punch's tell only builds through its wind-up", tellRose);
             check($"punch view: frames stay cheap ({maxItems} draw items at most)", maxItems < 4000);

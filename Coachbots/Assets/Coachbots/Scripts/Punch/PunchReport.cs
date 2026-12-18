@@ -109,12 +109,31 @@ namespace Coachbots.Punch
             else if (o.Range == RangePref.Outside) chips.Add("OUTSIDE");
             if (o.Head == HeadMove.Weave) chips.Add("BOB AND WEAVE");
             else if (o.Head == HeadMove.Still) chips.Add("PLANTED");
+            if (o.Combo == ComboStyle.Singles) chips.Add("SINGLE SHOTS");
+            else if (o.Combo == ComboStyle.Combos) chips.Add(o.Pattern != 0 ? PatternName(o.Pattern) : "IN BUNCHES");
             if (o.Tempo == Tempo.Busy) chips.Add("BUSY");
             else if (o.Tempo == Tempo.Slow) chips.Add("SLOW");
             string focus = FocusName(o.Focus);
             if (focus != null) chips.Add(focus);
             if (o.GetUpAtCount > 0) chips.Add($"UP AT {o.GetUpAtCount}");
             return chips;
+        }
+
+        private static readonly string[] PatternWords = { "JAB", "CROSS", "HOOK", "RIGHT HOOK", "UPPERCUT", "BODY HOOK", "RIGHT TO THE BODY" };
+
+        /// <summary>A called combination for the plan chips: "ONE-TWO", "JAB, CROSS, HOOK".</summary>
+        public static string PatternName(int packed)
+        {
+            if (packed == PunchOrders.Pack(PunchType.Jab, PunchType.Cross)) return "ONE-TWO";
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < PunchOrders.MaxPattern; i++)
+            {
+                int code = (packed >> (i * 4)) & 15;
+                if (code < 1 || code > PatternWords.Length) break;
+                if (sb.Length > 0) sb.Append(", ");
+                sb.Append(PatternWords[code - 1]);
+            }
+            return sb.ToString();
         }
 
         public static string FocusName(Focus f) => f switch

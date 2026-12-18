@@ -32,6 +32,13 @@ namespace Coachbots.Punch
     /// A fighter's standing game plan: what the corner last told it. The fighter keeps following it until new orders
     /// arrive, and always tries; it only falls short where its body can't do it (stamina, damage, the ropes).
     /// </summary>
+    /// <summary>
+    /// How the punches come (designer 2026-12-18: "we need a way to tell the bots to throw combos or single punches").
+    /// Mixed: as he sees fit, one at a time (how every fighter fought before). Singles: one hard, clean shot at a time,
+    /// then back behind the guard. Combos: punches in bunches, two to four with barely a breath between them.
+    /// </summary>
+    public enum ComboStyle : byte { Mixed, Singles, Combos }
+
     [Serializable]
     public sealed class PunchOrders
     {
@@ -51,6 +58,36 @@ namespace Coachbots.Punch
         public bool Showboat;
         /// <summary>When knocked down, don't get up before this count (0 = as soon as possible). "Stay down till eight" = 8.</summary>
         public int GetUpAtCount;
+        public ComboStyle Combo = ComboStyle.Mixed;
+        /// <summary>A set combination to throw ("one-two", "jab, cross, hook"), packed by <see cref="Pack"/>: 0 is none
+        /// (in bunches he picks his own). Used while Combo is Combos.</summary>
+        public int Pattern;
+
+        public const int MaxPattern = 4;
+
+        /// <summary>Up to four punches, in order, as one number.</summary>
+        public static int Pack(params PunchType[] punches)
+        {
+            int v = 0;
+            for (int i = 0; i < punches.Length && i < MaxPattern; i++) v |= ((int)punches[i] + 1) << (i * 4);
+            return v;
+        }
+
+        /// <summary>A packed pattern from anywhere (the wire, a save): bad punches end it there; one punch alone is no combination.</summary>
+        public static int CleanPattern(int packed)
+        {
+            int v = 0, n = 0;
+            for (; n < MaxPattern; n++)
+            {
+                int code = (packed >> (n * 4)) & 15;
+                if (code < 1 || code > (int)PunchType.RearBodyHook + 1) break;
+                v |= code << (n * 4);
+            }
+            return n >= 2 ? v : 0;
+        }
+
+        public int PatternLength { get { int n = 0; while (n < MaxPattern && ((Pattern >> (n * 4)) & 15) != 0) n++; return n; } }
+        public PunchType PatternAt(int i) => (PunchType)(((Pattern >> (i * 4)) & 15) - 1);
 
         public PunchOrders Clone() => (PunchOrders)MemberwiseClone();
 
@@ -58,7 +95,7 @@ namespace Coachbots.Punch
         public PunchOrders Next() { PunchOrders o = Clone(); o.Complain = FoulKind.None; return o; }
 
         public override string ToString() =>
-            $"guard {Guard}, {Aggression}, target {Target}, {Range}, tempo {Tempo}" + (Head != HeadMove.Move ? $", head {Head}" : "") + (Dirty != DirtyLevel.Clean ? $", {Dirty} ({Foul})" : "") + (Complain != FoulKind.None ? $", ref: {Complain}" : "") + (Showboat ? ", showboat" : "") + (Focus != Focus.None ? $", {Focus}" : "") + (GetUpAtCount > 0 ? $", up at {GetUpAtCount}" : "");
+            $"guard {Guard}, {Aggression}, target {Target}, {Range}, tempo {Tempo}" + (Head != HeadMove.Move ? $", head {Head}" : "") + (Combo != ComboStyle.Mixed ? $", {Combo}" + (Pattern != 0 ? $" {PunchVoice.PatternWire(Pattern)}" : "") : "") + (Dirty != DirtyLevel.Clean ? $", {Dirty} ({Foul})" : "") + (Complain != FoulKind.None ? $", ref: {Complain}" : "") + (Showboat ? ", showboat" : "") + (Focus != Focus.None ? $", {Focus}" : "") + (GetUpAtCount > 0 ? $", up at {GetUpAtCount}" : "");
     }
 
     /// <summary>One punch's timing and numbers. Times are in ticks.</summary>

@@ -213,7 +213,7 @@ namespace Coachbots.PunchWire
                     // With its back to the ropes that spot is out in the seats: swing round the fighter, a step at a time
                     // either way, to the first spot still over the ring (the view turns to the side rather than
                     // looking through the crowd), and as a last resort pull in to the ring's edge.
-                    pos = me.Position - d * 215f + right * 96f + V3.Up * 262f;
+                    pos = me.Position - d * 170f + right * 128f + V3.Up * 320f; // further round since the fighters are drawn closer together
                     for (int step = 1; step <= 6 && !InRing(pos, ring); step++)
                     {
                         foreach (float sign in Signs)
@@ -221,7 +221,7 @@ namespace Coachbots.PunchWire
                             float a = sign * step * 0.26f;
                             float ca = MathF.Cos(a), sa = MathF.Sin(a);
                             V3 dd = new V3(d.X * ca - d.Z * sa, 0f, d.X * sa + d.Z * ca), rr = new V3(dd.Z, 0f, -dd.X);
-                            V3 p = me.Position - dd * 205f + rr * 135f + V3.Up * 270f;
+                            V3 p = me.Position - dd * 205f + rr * 150f + V3.Up * 270f;
                             if (InRing(p, ring)) { pos = p; break; }
                         }
                     }
