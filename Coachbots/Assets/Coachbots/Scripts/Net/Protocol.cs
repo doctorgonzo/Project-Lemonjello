@@ -38,6 +38,11 @@ namespace Coachbots.Net
         PickAbility = 22, // byte AbilityType: your seat's ability for the next match (room waiting or series break)
         SalvoPickItem = 23, // byte SalvoItem: SALVO weapon picker for your next shot (hidden from others until the volley fires)
         SalvoBuy = 24,    // byte SalvoItem: buy one in the SALVO shop (between rounds)
+        PunchBet = 25,    // protocol 12: byte BetMarket, int option, long stake: a watcher's bet on the room's fight (before the bell or between rounds)
+        PunchFlashAnswer = 26, // protocol 12: int round, int option: a watcher's answer to the bookie's question (before its lock)
+        PunchListen = 27, // protocol 12: bool: a watcher hears both coaches' live voices (listen in) or stops
+        PunchVoice = 28,  // protocol 12: PunchVoiceChunk: a coach's voice while the talk button is held (relayed to listening watchers only, never stored)
+        PunchVoiceShare = 29, // protocol 12: bool: this player lets watchers hear their voice (the opt-out setting; off until the client says so)
 
         // server -> client
         Welcome = 101,    // int clientId, int protocol, bool signedIn, string userId, string name
@@ -65,6 +70,11 @@ namespace Coachbots.Net
         PunchClock = 123, // PunchClockInfo, to everyone: play the fight up to this tick (and the state hash there)
         PunchOrders = 124,// PunchOrdersInfo, to everyone: a fighter's plan going in, with its tick
         PunchCorner = 125,// PunchCornerInfo, to everyone: words, answers and barks from either corner
+        PunchBoard = 126, // protocol 12: PunchBoard, to watchers: the prices (before the first bell, and each break)
+        PunchFlash = 127, // protocol 12: FlashQuestion, to each watcher: the bookie's question (with your answer), and again settled at the bell
+        PunchBook = 128,  // protocol 12: PunchBookInfo, to one watcher: their chips, record, bets, and what just happened
+        PunchVoiceOut = 129, // protocol 12: PunchVoiceChunk with its corner, to watchers listening in
+        PunchListeners = 130, // protocol 12: int: how many watchers are listening in (coaches see "N LISTENING")
     }
 
     /// <summary>
@@ -624,7 +634,7 @@ namespace Coachbots.Net
     /// </summary>
     public static class Codec
     {
-        public const int ProtocolVersion = 11; // 8: Welcome carries the server's game settings; 9: Punch! rooms; 10: Punch! phase 9 (head orders, stuns, haymakers in the state)
+        public const int ProtocolVersion = 12; // 12: Punch! betting and listen-in (phase 11); 8: Welcome carries the server's game settings; 9: Punch! rooms; 10: Punch! phase 9 (head orders, stuns, haymakers in the state)
         /// <summary>Largest message a client may send; anything bigger is refused (bot uploads are the big ones).</summary>
         public const int MaxClientMessage = 320 * 1024;
 

@@ -100,6 +100,7 @@ namespace Coachbots.Server
             lobby.SalvoGraceSeconds = Secs("salvo-grace", salvoSettings.TranslationGraceSeconds);
             lobby.SalvoShopSeconds = Secs("salvo-shop", salvoSettings.ShopSeconds);
             lobby.SalvoAfterVolleySeconds = Secs("salvo-pause", salvoSettings.AfterVolleySeconds);
+            lobby.Wallets = new PunchWallets(data, logs.CreateLogger("Wallets"), clock);
             lobby.PunchPreFightSeconds = Secs("punch-prefight", 25f);
             lobby.PunchBreakSeconds = Secs("punch-break", new Coachbots.Punch.PunchConfig().BreakSeconds);
             if (dev && int.TryParse(builder.Configuration["gunner-orders-per-hour"], out int gph) && gph > 0) lobby.GunnerOrders = new OrderLimiter(gph);

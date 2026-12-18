@@ -164,6 +164,7 @@ namespace Coachbots.PunchViewer
         private void Update()
         {
             UpdateOnline();
+            UpdateListen(); // phase 11: listen in (the mic while the talk button's held, and the corners for watchers)
             HandlePointer();
             bool menu = _screen != Screen.Fight;
             if (_screen == Screen.Menu) { if (Keyboard.current != null) MenuKeys(Keyboard.current); }
@@ -192,6 +193,7 @@ namespace Coachbots.PunchViewer
             DrawList();
             DrawSigns();
             if (_screen == Screen.Menu) DrawMenu(); else if (_screen == Screen.Lobby) DrawLobby(); else DrawHud();
+            if (_screen == Screen.Fight) DrawListen(); // phase 11: LISTEN IN, captions, ON AIR and N LISTENING
             _canvas.End();
         }
 

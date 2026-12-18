@@ -260,6 +260,8 @@ namespace Coachbots.PunchViewer
                     _dictation.DictationComplete += cause => { if (_voiceFinishing) FinishVoice(); };
                     _dictation.DictationError += (error, hresult) =>
                     {
+                        // Phase 11: if the listen-in microphone was running, it's the likely cause: it goes, the voice orders stay.
+                        if (ListenMicConflict()) { _voiceHeld = false; _voiceFinishing = false; return; }
                         _voiceUnavailable = true;
                         _voiceHeld = false; _voiceFinishing = false;
                         VoiceOff();
