@@ -170,63 +170,75 @@ namespace Coachbots.Viewer
             Vector2 c = new Vector2(w * 0.5f, h * 0.5f);
             if (_musicTestOpen) { DrawMusicTest(c); return; }
 
-            _canvas.FillRect(c + new Vector2(-380f, -366f), c + new Vector2(380f, 290f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.85f));
-            _canvas.Rect(c + new Vector2(-380f, -366f), c + new Vector2(380f, 290f), 2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.9f), 1f);
-            _canvas.Text("OPTIONS", c + new Vector2(0f, 230f), 30f, NeonPalette.Bright, TextAlign.Center, 1.2f, 0.15f);
+            // One grid for every row: labels down the left, each control across the same band on the right.
+            _canvas.FillRect(c + new Vector2(-400f, -330f), c + new Vector2(400f, 290f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.92f));
+            _canvas.Rect(c + new Vector2(-400f, -330f), c + new Vector2(400f, 290f), 2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.9f), 1f);
+            _canvas.Text("OPTIONS", c + new Vector2(0f, 226f), 30f, NeonPalette.Bright, TextAlign.Center, 1.2f, 0.15f);
 
-            _musicSlider = DrawSlider(c + new Vector2(0f, 160f), "MUSIC", _musicVolume, _optionsFocus == 0);
+            _musicSlider = DrawSlider(c + new Vector2(0f, 150f), "MUSIC", _musicVolume, _optionsFocus == 0);
             _soundSlider = DrawSlider(c + new Vector2(0f, 90f), "SOUND", _soundVolume, _optionsFocus == 1);
-            _canvas.Text("MENU BLIPS AND MATCH SOUND EFFECTS", c + new Vector2(0f, 54f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
-
-            DrawDevicePicker(c + new Vector2(0f, 0f), "MICROPHONE", true, _optionsFocus == 2);
-            DrawDevicePicker(c + new Vector2(0f, -60f), "SPEAKERS", false, _optionsFocus == 3);
-            _canvas.Text(_deviceNote ?? (!AudioDevices.Supported ? "SET THESE IN YOUR SYSTEM'S SOUND SETTINGS"
-                    : LocalEar.On ? "THE MICROPHONE IS THE GAME'S OWN CHOICE  ·  SPEAKERS CHANGE WINDOWS' DEFAULT, FOR THE WHOLE PC"
-                    : "THIS CHANGES WINDOWS' DEFAULT DEVICE, FOR EVERYTHING ON THIS PC"),
-                c + new Vector2(0f, -100f), 8f, _deviceNote != null ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            DrawDevicePicker(c + new Vector2(0f, 30f), "MICROPHONE", true, _optionsFocus == 2);
+            DrawDevicePicker(c + new Vector2(0f, -30f), "SPEAKERS", false, _optionsFocus == 3);
 
             // Voice orders: Windows dictation, or the game's own listening (LocalEar) once its model is on this PC.
-            _canvas.Text("VOICE ORDERS", c + new Vector2(-340f, -146f), 13f, _optionsFocus == 4 ? NeonPalette.Bright : NeonPalette.Text, TextAlign.Left, _optionsFocus == 4 ? 0.8f : 0.4f);
-            string voice = LocalEar.Downloading ? $"GETTING THE MODEL  {Mathf.RoundToInt(LocalEar.DownloadProgress * 100f)}%  ·  CANCEL"
-                : LocalEar.On ? "THE GAME LISTENS  ·  ON THIS PC"
-                : LocalEar.HasModel ? "WINDOWS LISTENS  ·  SWITCH TO THE GAME"
+            OptionLabel(c + new Vector2(0f, -90f), "VOICE", _optionsFocus == 4);
+            string voice = LocalEar.Downloading ? $"DOWNLOADING {Mathf.RoundToInt(LocalEar.DownloadProgress * 100f)}%  ·  CANCEL"
+                : LocalEar.On ? "THE GAME LISTENS"
+                : LocalEar.HasModel ? "WINDOWS LISTENS"
                 : "WINDOWS LISTENS  ·  GET THE GAME'S OWN (488 MB)";
-            NetButton(new Rect(c.x - 170f, c.y - 162f, 510f, 44f), voice, LocalEar.On ? NeonPalette.Energy : NeonPalette.Amber, true, VoiceRowPressed, _optionsFocus == 4, 10f);
-            _canvas.Text(LocalEar.DownloadProblem ?? "THE GAME'S OWN LISTENING NEEDS A GRAPHICS CARD TO BE QUICK  ·  YOUR VOICE STAYS ON THIS PC",
-                c + new Vector2(0f, -184f), 8f, LocalEar.DownloadProblem != null ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            NetButton(new Rect(c.x + BandLeft, c.y - 110f, BandRight - BandLeft, 40f), voice, LocalEar.On ? NeonPalette.Energy : NeonPalette.Amber, true, VoiceRowPressed, _optionsFocus == 4, 11f);
 
-            NetButton(new Rect(c.x - 160f, c.y - 256f, 320f, 48f), "MUSIC TEST", NeonPalette.Energy, _music != null, OpenMusicTest, _optionsFocus == 5);
-            NetButton(new Rect(c.x - 160f, c.y - 316f, 320f, 48f), "BACK", NeonPalette.TextDim, true, CloseOptions, _optionsFocus == 6);
-            _canvas.Text("UP/DOWN CHOOSE  ·  LEFT/RIGHT OR CLICK TO SET  ·  ENTER  ·  ESC BACK", c + new Vector2(0f, -346f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            // One note, about whichever row is chosen (or what just went wrong).
+            string problem = _deviceNote ?? LocalEar.DownloadProblem;
+            string note = problem ?? (_optionsFocus == 2 ? (LocalEar.On ? "THIS GAME ONLY" : "CHANGES IT FOR THE WHOLE PC")
+                : _optionsFocus == 3 ? "CHANGES IT FOR THE WHOLE PC"
+                : _optionsFocus == 4 ? (LocalEar.On ? "YOUR VOICE STAYS ON THIS PC  ·  CLICK TO USE WINDOWS" : "CLICK TO LET THE GAME LISTEN  ·  NEEDS A GRAPHICS CARD")
+                : "");
+            if (note.Length > 0) _canvas.Text(note, c + new Vector2(0f, -150f), 10f, problem != null ? NeonPalette.Amber : NeonPalette.Text, TextAlign.Center, 0.3f);
+
+            NetButton(new Rect(c.x - 250f, c.y - 232f, 240f, 48f), "MUSIC TEST", NeonPalette.Energy, _music != null, OpenMusicTest, _optionsFocus == 5);
+            NetButton(new Rect(c.x + 10f, c.y - 232f, 240f, 48f), "BACK", NeonPalette.Text, true, CloseOptions, _optionsFocus == 6);
+            _canvas.Text("ARROWS CHOOSE AND SET  ·  ENTER  ·  ESC BACK", c + new Vector2(0f, -296f), 10f, NeonPalette.Text, TextAlign.Center, 0.2f);
         }
+
+        // Every row's label starts at LabelLeft; every control runs from BandLeft to BandRight (from the centre).
+        private const float LabelLeft = -340f, BandLeft = -120f, BandRight = 340f;
+
+        private void OptionLabel(Vector2 at, string label, bool focused) =>
+            _canvas.Text(label, at + new Vector2(LabelLeft, -6f), 13f, focused ? NeonPalette.Bright : NeonPalette.Text, TextAlign.Left, focused ? 0.8f : 0.4f);
 
         /// <summary>One device row: its name between a previous and a next button.</summary>
         private void DrawDevicePicker(Vector2 at, string label, bool microphone, bool focused)
         {
             List<AudioDevices.Device> list = microphone ? _mics : _speakers;
             int cur = microphone ? _micAt : _speakerAt;
-            Color col = focused ? NeonPalette.Bright : NeonPalette.Text;
-            _canvas.Text(label, at + new Vector2(-340f, -6f), 13f, col, TextAlign.Left, focused ? 0.8f : 0.4f);
-            string name = list.Count == 0 ? "NONE FOUND" : cur < 0 ? "NONE CHOSEN" : list[cur].Name.ToUpperInvariant();
-            if (name.Length > 34) name = name.Substring(0, 33) + "...";
+            OptionLabel(at, label, focused);
+            string name = list.Count == 0 ? "NONE FOUND" : cur < 0 ? "NONE CHOSEN" : ShortDevice(list[cur].Name);
             bool many = list.Count > 1 || (list.Count == 1 && cur < 0);
-            NetButton(new Rect(at.x - 170f, at.y - 20f, 40f, 40f), "<", NeonPalette.Energy, many, () => StepDevice(microphone, -1), false, 12f);
-            _canvas.Text(name, at + new Vector2(85f, -5f), 10f, list.Count == 0 ? NeonPalette.TextDim : NeonPalette.Energy, TextAlign.Center, focused ? 0.7f : 0.35f);
-            NetButton(new Rect(at.x + 300f, at.y - 20f, 40f, 40f), ">", NeonPalette.Energy, many, () => StepDevice(microphone, 1), false, 12f);
-            if (list.Count > 1 && cur >= 0) _canvas.Text($"{cur + 1}/{list.Count}", at + new Vector2(85f, -24f), 7f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            NetButton(new Rect(at.x + BandLeft, at.y - 20f, 40f, 40f), "<", NeonPalette.Energy, many, () => StepDevice(microphone, -1), false, 12f);
+            _canvas.Text(name, at + new Vector2((BandLeft + BandRight) * 0.5f, -5f), 11f, list.Count == 0 ? NeonPalette.Text : NeonPalette.Bright, TextAlign.Center, focused ? 0.7f : 0.35f);
+            NetButton(new Rect(at.x + BandRight - 40f, at.y - 20f, 40f, 40f), ">", NeonPalette.Energy, many, () => StepDevice(microphone, 1), false, 12f);
+        }
+
+        /// <summary>"Microphone (BlackShark V3 X)" → "BLACKSHARK V3 X": the row already says which kind it is.</summary>
+        private static string ShortDevice(string name)
+        {
+            int open = name.IndexOf('('), close = name.LastIndexOf(')');
+            if (open >= 0 && close > open + 1) name = name.Substring(open + 1, close - open - 1);
+            name = name.Trim().ToUpperInvariant();
+            return name.Length > 30 ? name.Substring(0, 29) + "..." : name;
         }
 
         /// <summary>A labelled volume slider; returns its track (for clicks and drags).</summary>
         private Rect DrawSlider(Vector2 at, string label, float value, bool focused)
         {
-            Color col = focused ? NeonPalette.Bright : NeonPalette.Text;
-            _canvas.Text(label, at + new Vector2(-280f, -6f), 13f, col, TextAlign.Left, focused ? 0.8f : 0.4f);
-            var track = new Rect(at.x - 150f, at.y - 3f, 330f, 6f);
-            _canvas.FillRect(track.min, track.max, NeonPalette.WithAlpha(NeonPalette.TextDim, 0.25f));
+            OptionLabel(at, label, focused);
+            var track = new Rect(at.x + BandLeft, at.y - 3f, BandRight - BandLeft - 70f, 6f);
+            _canvas.FillRect(track.min, track.max, NeonPalette.WithAlpha(NeonPalette.Text, 0.3f));
             _canvas.FillRect(track.min, new Vector2(track.xMin + track.width * value, track.yMax), NeonPalette.WithAlpha(NeonPalette.Energy, focused ? 0.9f : 0.6f));
             float kx = track.xMin + track.width * value;
             _canvas.Rect(new Vector2(kx - 7f, at.y - 13f), new Vector2(kx + 7f, at.y + 13f), focused ? 2.2f : 1.5f, NeonPalette.Energy, focused ? 1.1f : 0.5f);
-            _canvas.Text(Mathf.RoundToInt(value * 100f) + "%", at + new Vector2(280f, -6f), 12f, col, TextAlign.Right, 0.3f);
+            _canvas.Text(Mathf.RoundToInt(value * 100f) + "%", at + new Vector2(BandRight, -6f), 12f, focused ? NeonPalette.Bright : NeonPalette.Text, TextAlign.Right, 0.3f);
             return track;
         }
 
