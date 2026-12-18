@@ -45,6 +45,11 @@ namespace Coachbots.Dev
                 C("no gas, go all out", "all out now!", m => Gassed(m), null, (o, r) => o.Aggression == Aggression.AllOut && r == PunchReply.TooTired),
                 C("chatter", "what's your mom making for dinner tonight", null, null, (o, r) => o.Aggression == Aggression.Steady && o.Guard == Guard.Normal),
                 C("misheard", "hans up and jap", null, null, (o, r) => o.Guard == Guard.High && o.Focus == Focus.WorkJab),
+                // Phase 10: fouls by order, words for the ref, and the clean phrases that only sound dirty.
+                C("at the ref", "ref! he's hitting him in the fucking nuts!", null, null, (o, r) => o.Complain == FoulKind.LowBlow && o.Dirty == DirtyLevel.Clean && o.Aggression == Aggression.Steady),
+                C("use your head", "use your head on him when you get inside", null, null, (o, r) => o.Foul == FoulKind.Headbutt && o.Dirty != DirtyLevel.Clean),
+                C("go low is the body", "go low, go downstairs", null, null, (o, r) => o.Target == Target.Body && o.Dirty == DirtyLevel.Clean),
+                C("keep it clean", "no more of that shit, keep it clean", null, new PunchOrders { Dirty = DirtyLevel.Dirty, Foul = FoulKind.Headbutt }, (o, r) => o.Dirty == DirtyLevel.Clean),
             };
             string only = args.Length > 1 ? args[1] : null;
             var translator = new PunchCornerTranslator();
