@@ -393,6 +393,46 @@ Watch fights you aren't coaching and bet on them with play money. During each ro
 - **Balance finding**: a computer corner's protect-yourself plan (under 35% health) is too strong in some matchups. Oren Tull goes from 5% to win when healthy to 57% once hurt, against The Echo. It's not a betting bug (with fixed orders the prices behave), but it's worth a balance pass.
 - **In progress**: the online half (protocol 12, server-held wallets and bets, the 12-watcher cap, live voice Listen in), built in parallel.
 
+## Phase 12: a crowd worth watching (planned 2026-12-17)
+Designer's calls: surges that settle; anger from missed fouls, stalling, bad calls and showboating; a small lift for the fighter the house is behind; name chants, crowd camera cuts and the Mexican wave. No crowd meter.
+
+- **In the sim, not the viewer** (`Punch/PunchCrowd.cs`). The lift means the crowd changes the fight, so it must be deterministic. It also rides in snapshots, so betting prices and online mirrors see the same crowd. It's an aggregate model (cheap enough for 400 pricing sims):
+  - Each side has diehards (about 12% of the house, never flip) and leaners; the rest are neutrals.
+  - `Support[2]` is the share of the house behind each fighter now.
+  - `Temper` runs from hot to angry, and `Anger[2]` is who they're booing.
+  - `Heat` is how loud it is, and `Surge` is {side, strength, seconds left}.
+- **Surges:**
+  - Knockdowns, big haymakers, flurries and comebacks (the hurt man landing big) start a surge.
+  - A knockdown can carry everyone but the other side's diehards (about 85% of the house) for about 20 s.
+  - When it fades, most go back to where they were, but about one in five converts stays.
+- **Anger** (whole-house anger is reachable but rare):
+  - A foul the ref missed: the crowd saw it. They boo the cheat and, if they keep missing, the ref.
+  - Stalling: a low output window of about 10 s gets the slow handclap, then boos at both.
+  - Bad calls: a robbery on the cards (the loser landed and hurt more), an early stoppage (the stopped man still above 40% health), or a soft deduction (a point off for holding).
+  - Showboating: his fans love it, and everyone else gets livid.
+- **The lift** (small): with 60%+ of the house behind him and not booing him, a fighter gets up to +15% stamina recovery and a little more heart getting up from a knockdown. Nothing for the booed fighter: no penalty.
+- **Showboating** (new): an order ("showboat", "play to the crowd", "get them going") that has him drop his hands and wave the other man in between exchanges.
+  - It's a real risk, with his guard down while he does it.
+  - Flashy rivals use it when they're well ahead.
+  - It needs a protocol byte, voice phrases, and the AI prompts (then re-run punch-corner live).
+- **The viewer** (`WireCrowd` maps the sim crowd onto 400 seats):
+  - Allegiance moves seat to seat from where the moment happened, so a swing travels round the arena.
+  - Angry pose: fists shaking, a red tint; dull: arms crossed.
+  - Standing ovation on a full-house surge; more signs.
+  - Crowd camera cuts of about 1.5 s on a full swing or a full turn, never mid-exchange.
+  - The Mexican wave in a dull stretch, then the slow handclap if it stays dull.
+- **Sound:**
+  - 8-bit name chants ("MAR-ROW!") when a side is surging or holds most of the house.
+  - Boos, gasps on a big miss, and the crowd counting along with a knockdown.
+  - The roar follows Heat.
+- **Checks (SimRunner `punch-crowd`):**
+  - A full swing (80%+ behind one man) happens in some fights but not most.
+  - A whole-house turn is reachable (a robbery, or repeated missed fouls) and rare.
+  - Surges settle.
+  - Stalling gets booed.
+  - The lift is small (win rates move only a few points).
+  - Deterministic, and snapshots round-trip.
+
 ## Risks
 - **Shouted speech** trips up recognition. The keyword fallback and the on-screen "HEARD" line keep it honest.
 - **Translator latency** (about 1 s). The keyword path applies common orders instantly while the AI refines them.
