@@ -172,6 +172,77 @@ namespace Coachbots.Punch
         /// <summary>No second haymaker for this long.</summary>
         public float HaymakerCooldownSeconds = 2.5f;
 
+        // --- Fouls (phase 10, designer 2026-12-17) ---
+        /// <summary>A dirty fighter's chance to make a body shot a low blow (sneaky: only with the ref's view poor).</summary>
+        public float LowBlowChance = 0.3f;
+        /// <summary>A low blow: damage and gas drained, times a body shot's; the chance a clean one doubles him over (a stun).</summary>
+        public float LowBlowDamage = 1.4f, LowBlowStamina = 2.2f, LowBlowDoubleOver = 0.45f;
+        /// <summary>Headbutts a second, in close; in the clinch.</summary>
+        public float HeadbuttRate = 0.12f, HeadbuttClinchRate = 0.3f;
+        /// <summary>A headbutt's damage (after DamageScale), the cut it opens (0-1; a third of that on an open cut), and its chance to stun.</summary>
+        public float HeadbuttDamage = 2.6f, HeadbuttCut = 0.25f, HeadbuttStun = 0.35f;
+        /// <summary>A dirty fighter's chance to turn a hook at a ducking man into a rabbit punch, and its damage multiplier.</summary>
+        public float RabbitChance = 0.5f, RabbitDamage = 1.3f;
+        /// <summary>Free shots a second while holding in the clinch, and each one's damage (after DamageScale).</summary>
+        public float HoldHitRate = 1.4f, HoldHitDamage = 0.9f;
+        /// <summary>The chance of a shot after the bell or on the break, and its damage (after DamageScale).</summary>
+        public float LateChance = 0.35f, LateDamage = 2.2f;
+        /// <summary>A sneaky fighter fouls only when the ref's view of it is below this (0-1).</summary>
+        public float SneakyView = 0.45f;
+        /// <summary>How much a foul order for one foul cuts the others (the one asked for goes up by 1/this, up to 1.6x).</summary>
+        public float OtherFoulsFactor = 0.15f;
+        /// <summary>Desperate (losing badly, no foul ordered): fights sneaky at this fraction of the rate.</summary>
+        public float DesperateFouls = 0.5f;
+        /// <summary>Desperate: health below this fraction, and behind on the cards or knocked down.</summary>
+        public float DesperateHealth = 0.3f;
+        /// <summary>Seconds between one foul and the next.</summary>
+        public float FoulCooldownSeconds = 2.5f;
+
+        // --- Referee (phase 10) ---
+        /// <summary>How far from the fighters' midpoint the ref stands, and how fast he moves.</summary>
+        public float RefDistance = 140f, RefSpeed = 150f;
+        /// <summary>Nobody sees perfectly: how far off square-on each ref drifts (degrees either way; fair, strict, lets them fight).</summary>
+        public float RefWanderFair = 90f, RefWanderStrict = 70f, RefWanderLenient = 125f;
+        /// <summary>How often he rethinks his spot (seconds, fair): a strict ref sooner (x0.7), one who lets them fight later (x1.4).</summary>
+        public float RefThinkMin = 1f, RefThinkMax = 2.5f;
+        /// <summary>His eyes, by ref (fair, strict, lets them fight).</summary>
+        public float RefEyesFair = 1f, RefEyesStrict = 1.2f, RefEyesLenient = 0.8f;
+        /// <summary>The chance of seeing each foul from a perfect angle (low blow, headbutt, rabbit, hold and hit, late).</summary>
+        public float SeeLowBlow = 0.6f, SeeHeadbutt = 0.5f, SeeRabbit = 0.5f, SeeHoldHit = 0.35f, SeeLate = 0.9f;
+        /// <summary>Warnings before points come off (fair, strict, lets them fight), and points off for a DQ.</summary>
+        public int WarningsFair = 2, WarningsStrict = 1, WarningsLenient = 3;
+        public int DqPointsFair = 3, DqPointsStrict = 3, DqPointsLenient = 4;
+        /// <summary>Seconds of time out after a seen low blow, headbutt or rabbit punch (the clock stops; the fouled man breathes).</summary>
+        public float TimeLowBlow = 4f, TimeHeadbutt = 3f, TimeRabbit = 2f;
+        /// <summary>Clinches one fighter may start in a round before the ref calls it holding (strict, fair, lets them fight).</summary>
+        public int HoldingStrict = 3, HoldingFair = 5, HoldingLenient = 8;
+        /// <summary>How long a clinch lasts before the break, times ClinchTicks (strict, lets them fight; fair is 1).</summary>
+        public float ClinchStrict = 0.75f, ClinchLenient = 1.25f;
+        /// <summary>Clean shots in a row without answering before the ref stops it (strict, fair, lets them fight), only for a man who clearly can't go on.</summary>
+        public int StopStrict = 5, StopFair = 6, StopLenient = 8;
+        /// <summary>Who clearly can't go on: stunned below this health fraction, or with both eyes at least this shut and below the second.</summary>
+        public float StopStunnedHealth = 0.2f, StopEyesHealth = 0.4f, StopEyes = 0.9f;
+        /// <summary>A gap this long (seconds) between clean shots ends the run.</summary>
+        public float StopRunSeconds = 3f;
+        /// <summary>A complaint about a foul within this many seconds is right (the ref watches him closer).</summary>
+        public float ComplaintMemorySeconds = 10f;
+        /// <summary>How much a right complaint sharpens the ref on that fighter (up to double).</summary>
+        public float ComplaintWatch = 0.5f;
+        /// <summary>The ref's patience with a corner: a wrong complaint adds 1 (strict 0.8, lets them fight 1.5); at the first number he warns the corner, at the second a point comes off.</summary>
+        public float AnnoyedWarn = 2f, AnnoyedPoint = 3.5f;
+
+        // --- Cuts and the doctor (phase 10) ---
+        /// <summary>A cut grows with head damage on its side, and closes the eye faster.</summary>
+        public float CutPerDamage = 0.004f, CutEyeFactor = 1.5f;
+        /// <summary>The cutman's work between rounds.</summary>
+        public float RestCut = 0.15f;
+        /// <summary>At this cut the doctor looks; the chance he stops it rises from DoctorStopMin to 1 at a full cut.</summary>
+        public float DoctorCut = 0.8f, DoctorStopMin = 0.25f;
+        /// <summary>Accidental clashes of heads a second, when both are in close and one is ducking or weaving.</summary>
+        public float HeadClashRate = 0.02f;
+        /// <summary>Stopped on an accidental cut in the first part of the fight (rounds up to this fraction): no contest; after it, the cards decide.</summary>
+        public float NoContestFraction = 0.4f;
+
         // --- Footwork ---
         public float WalkSpeed = 150f;
         public float InsideDistance = 95f, MidDistance = 140f, OutsideDistance = 195f;

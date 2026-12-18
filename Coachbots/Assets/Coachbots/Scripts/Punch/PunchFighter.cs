@@ -41,6 +41,11 @@ namespace Coachbots.Punch
         public int HaymakersThrown, HaymakersLanded, HaymakersBlocked;
         /// <summary>Counters this fighter ate, by the punch of his that they answered.</summary>
         public readonly int[] CounteredOff = new int[7];
+        /// <summary>Phase 10: fouls thrown and seen (by FoulKind), warnings, points off, complaints made and upheld, corner warnings, cuts.</summary>
+        public readonly int[] FoulsThrown = new int[8], FoulsSeen = new int[8];
+        public int Warnings, PointsDeducted, Complaints, ComplaintsUpheld, CornerWarnings, Cuts, DoctorChecks, TimeOuts;
+        public int TotalFouls { get { int n = 0; foreach (int x in FoulsThrown) n += x; return n; } }
+        public int TotalSeen { get { int n = 0; foreach (int x in FoulsSeen) n += x; return n; } }
 
         public float AverageDistance => DistanceSamples > 0 ? (float)(DistanceSum / DistanceSamples) : 0f;
         public float AverageWindUp => WindUps > 0 ? (float)WindUpTicks / WindUps : 0f;
@@ -90,6 +95,17 @@ namespace Coachbots.Punch
         /// <summary>Stunned (phase 9): ticks left, and how long it was set to last (the view's wobble). Recent head damage, fading.</summary>
         public int StunTicks, StunTotal, StunImmuneUntil;
         public float Burst;
+        /// <summary>Phase 10: the current punch is a foul (a low blow or rabbit punch); no foul before NextFoulAt.</summary>
+        public FoulKind PunchFoul;
+        public int NextFoulAt;
+        /// <summary>The last tick he fouled with each kind (seen or not: a corner's complaint about it is right).</summary>
+        public readonly int[] LastFoulTick = { -99999, -99999, -99999, -99999, -99999, -99999, -99999, -99999 };
+        /// <summary>A cut over each eye (0-1).</summary>
+        public readonly float[] Cut = new float[2];
+        /// <summary>What opened each cut: 0 punches, 1 a clash of heads, 2 a headbutt the ref missed, 3 one he saw.</summary>
+        public readonly int[] CutCause = new int[2];
+        /// <summary>Points off this round (the cards), clinches started this round (holding), clean shots eaten in a row without answering (and when the last one landed).</summary>
+        public int PointsOffThisRound, ClinchesThisRound, StunShots, LastCleanHitTick = -99999;
         public Defense Defense;
         public int DefenseFrom, DefenseUntil;
         public bool Moving;

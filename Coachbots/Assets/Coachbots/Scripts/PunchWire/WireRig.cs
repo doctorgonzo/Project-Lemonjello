@@ -36,6 +36,62 @@ namespace Coachbots.PunchWire
 
         public WireRig(int index) { Index = index; Pose = WirePoses.GuardNormal; }
 
+        // ------------------------------------------------------------ the referee (phase 10)
+
+        /// <summary>The referee's figure: no fighter behind it (Index -1); it follows PunchMatch.Ref.</summary>
+        public static WireRig Referee() => new WireRig(-1) { IsRef = true };
+        public bool IsRef;
+        private float _gesture;
+        private int _gestureKind; // 1 break / time (arms out between them), 2 warning (pointing)
+
+        public void UpdateRef(PunchMatch m, float dt)
+        {
+            _time += dt;
+            var events = m.Events;
+            if (_eventsSeen > events.Count) _eventsSeen = 0;
+            for (; _eventsSeen < events.Count; _eventsSeen++)
+            {
+                switch (events[_eventsSeen].Type)
+                {
+                    case PunchEventType.RefBreak: case PunchEventType.RefTime: case PunchEventType.HeadClash: case PunchEventType.RefStoppage:
+                        _gestureKind = 1; _gesture = 1.1f; break;
+                    case PunchEventType.Warning: case PunchEventType.PointDeducted: case PunchEventType.CornerWarned: case PunchEventType.Disqualified: case PunchEventType.RefWatching:
+                        _gestureKind = 2; _gesture = 1.6f; break;
+                }
+            }
+            if (m.Ref.TimeTicks > 0 || m.Fighters[0].State == FighterState.Clinch) { _gestureKind = 1; _gesture = MathF.Max(_gesture, 0.3f); }
+            _gesture = MathF.Max(0f, _gesture - dt);
+
+            PunchFighter a = m.Fighters[0], b = m.Fighters[1];
+            V3 target = new V3(m.Ref.Position.X, 0f, m.Ref.Position.Y);
+            V3 mid = new V3((a.Position.X + b.Position.X) * 0.5f, 0f, (a.Position.Y + b.Position.Y) * 0.5f);
+            if (m.Phase == PunchPhase.BetweenRounds)
+            {
+                // Out of the way at the break: a neutral corner, watching the middle.
+                float ring = m.Config.RingSize;
+                target = new V3(ring - 40f, 0f, 40f);
+                mid = new V3(ring * 0.5f, 0f, ring * 0.5f);
+            }
+            V3 face = (mid - target).Normalized;
+            float moved = (target - Position).Length;
+            if (!_started) { Position = target; Forward = face; }
+            else
+            {
+                Position = V3.Lerp(Position, target, 1f - MathF.Exp(-dt * 10f));
+                Forward = V3.Lerp(Forward, face, 1f - MathF.Exp(-dt * 6f)).Normalized;
+            }
+            // Standing: hands by his sides, a little forward; walking: a bob.
+            WirePose want = WirePoses.GuardLow;
+            want.Crouch = 2f; want.LeanFwd = 2f;
+            want.GloveL = new V3(5f, -44f, 8f); want.GloveR = new V3(-5f, -44f, 8f);
+            if (_gesture > 0f && _gestureKind == 1) { want.GloveL = new V3(26f, 2f, 42f); want.GloveR = new V3(-26f, 2f, 42f); want.LeanFwd = 7f; }
+            else if (_gesture > 0f && _gestureKind == 2) { want.GloveR = new V3(-8f, 24f, 56f); want.Twist = -10f; }
+            if (moved > 2f) want.Crouch += MathF.Abs(MathF.Sin(_time * 9f)) * 3f;
+            Pose = _started ? WirePose.Lerp(Pose, want, 1f - MathF.Exp(-dt * 12f)) : want;
+            _started = true;
+            Solve();
+        }
+
         /// <summary>Between rounds: the stool to walk to and sit on, and which way to face from it. Null in the fight.</summary>
         public V3? Seat;
         public V3 SeatFacing = new V3(1f, 0f, 0f);

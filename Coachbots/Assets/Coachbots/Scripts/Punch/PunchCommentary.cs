@@ -100,6 +100,55 @@ namespace Coachbots.Punch
                     case PunchEventType.TechnicalKnockOut:
                         Offer(6, $"THE REFEREE STOPS IT! {b} WINS BY TKO!");
                         break;
+                    // Phase 10: fouls and the ref. Foul events name the fouler; a cut names the cut man.
+                    case PunchEventType.Foul:
+                        {
+                            var k = (FoulKind)(int)e.Value;
+                            if (k == FoulKind.Holding) break;
+                            Offer(2, k switch
+                            {
+                                FoulKind.LowBlow => Pick($"THAT WAS LOW FROM {a}!", $"{a} STRAYS BELOW THE BELT!", $"OOH, {b} FELT THAT ONE DOWNSTAIRS... WAY DOWNSTAIRS."),
+                                FoulKind.Headbutt => Pick($"{a} LEADS WITH THE HEAD!", $"A NASTY BUTT FROM {a}!"),
+                                FoulKind.Rabbit => Pick($"{a} HITS BEHIND THE HEAD!", $"RABBIT PUNCH FROM {a}!"),
+                                FoulKind.HoldHit => Pick($"{a} IS HOLDING AND HITTING.", $"{a} WORKING DIRTY IN THE CLINCH."),
+                                FoulKind.Late => Pick($"{a} LET ONE GO AFTER THE BELL!", $"A CHEAP SHOT FROM {a}!"),
+                                _ => $"{a} BENDING THE RULES.",
+                            });
+                        }
+                        break;
+                    case PunchEventType.Warning:
+                        Offer(3, Pick($"THE REFEREE WARNS {a}.", $"{a} GETS A FINGER WAGGED AT HIM.", $"THAT'S A WARNING FOR {a}."));
+                        break;
+                    case PunchEventType.PointDeducted:
+                        Offer(4, Pick($"THE REFEREE TAKES A POINT FROM {a}!", $"{a} LOSES A POINT!"));
+                        break;
+                    case PunchEventType.Disqualified:
+                        Offer(6, Pick($"THAT'S IT! {a} IS DISQUALIFIED!", $"THE REFEREE HAS SEEN ENOUGH! {a} IS THROWN OUT!"));
+                        break;
+                    case PunchEventType.RefBreak:
+                        if (_rng.NextDouble() < 0.3) Offer(1, Pick("THE REFEREE STEPS IN.", "BREAK!", "THE REF PULLS THEM APART."));
+                        break;
+                    case PunchEventType.RefTime:
+                        Offer(3, someone ? $"TIME OUT, {a} NEEDS A MOMENT." : "THE REFEREE CALLS TIME.");
+                        break;
+                    case PunchEventType.RefWatching:
+                        if (_rng.NextDouble() < 0.6) Offer(2, Pick($"THE REFEREE HAS HIS EYE ON {a} NOW.", $"{b}'S CORNER IS LETTING THE REF KNOW."));
+                        break;
+                    case PunchEventType.CornerWarned:
+                        Offer(3, Pick($"THE REFEREE TELLS {a}'S CORNER TO PIPE DOWN.", $"{a}'S CORNER IS ON THIN ICE WITH THE REF."));
+                        break;
+                    case PunchEventType.HeadClash:
+                        Offer(3, Pick("A CLASH OF HEADS!", "OUCH, THEY BUMPED HEADS."));
+                        break;
+                    case PunchEventType.Cut:
+                        Offer(3, Pick($"{a} IS CUT!", $"THERE'S BLOOD, {a} IS CUT OVER THE {(e.Side == Side.Left ? "LEFT" : "RIGHT")} EYE!"));
+                        break;
+                    case PunchEventType.DoctorCheck:
+                        Offer(e.Value > 0.5f ? 6 : 3, e.Value > 0.5f ? $"THE DOCTOR HAS STOPPED IT! {a} CAN'T CONTINUE!" : $"THE DOCTOR LOOKS AT {a}'S CUT... HE'LL LET IT GO ON.");
+                        break;
+                    case PunchEventType.RefStoppage:
+                        Offer(6, Pick($"THE REFEREE WAVES IT OFF! {a} CAN'T DEFEND HIMSELF!", $"IT'S STOPPED! {a} HAS TAKEN TOO MUCH!"));
+                        break;
                     case PunchEventType.RoundEnd:
                         Offer(3, $"THAT'S THE BELL FOR ROUND {e.Round}.");
                         _bodyLanded[0] = _bodyLanded[1] = _jabsLanded[0] = _jabsLanded[1] = 0;

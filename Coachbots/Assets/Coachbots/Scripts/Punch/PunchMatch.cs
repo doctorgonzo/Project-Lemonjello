@@ -38,11 +38,14 @@ namespace Coachbots.Punch
         public int RoundsTotal { get; }
         public bool Title { get; }
 
+        /// <param name="referee">The ref (phase 10): the game picks one from the seed (PunchReferee.KindFor); checks default to a fair one.</param>
         public PunchMatch(PunchConfig cfg, int seed, PunchOrders orders0, PunchOrders orders1, bool title = false, string name0 = "Red", string name1 = "Blue",
-            PunchStyle style0 = null, PunchStyle style1 = null)
+            PunchStyle style0 = null, PunchStyle style1 = null, RefKind referee = RefKind.Fair)
         {
             _cfg = cfg ?? throw new ArgumentNullException(nameof(cfg));
             _rng = new PunchRandom(seed);
+            _refRng = new PunchRandom(seed ^ 0x5EF1);
+            Ref = new PunchReferee { Kind = referee, Name = PunchReferee.NameFor(referee, seed) };
             Title = title;
             RoundsTotal = title ? cfg.TitleRounds : cfg.Rounds;
             _f = new[] { new PunchFighter(0, name0, cfg, orders0), new PunchFighter(1, name1, cfg, orders1) };
@@ -79,6 +82,7 @@ namespace Coachbots.Punch
         {
             _f[0].Position = Centre - new CVec(_cfg.StartDistance * 0.5f, 0f);
             _f[1].Position = Centre + new CVec(_cfg.StartDistance * 0.5f, 0f);
+            PlaceRef();
         }
 
         // ------------------------------------------------------------ orders
@@ -96,6 +100,7 @@ namespace Coachbots.Punch
             if (Phase == PunchPhase.BetweenRounds || (Tick == 0 && Phase == PunchPhase.Fighting))
             {
                 f.Orders = orders.Clone(); f.PendingOrders = null; f.PendingAt = -1;
+                TakeComplaint(f);
                 if (f.Down) RefreshGetUp(f);
                 Add(PunchEventType.OrdersApplied, fighter);
                 LogOrders(f);
@@ -125,7 +130,9 @@ namespace Coachbots.Punch
             PunchFighter f = _f[fighter];
             int cooldown = (int)MathF.Round(_cfg.OrderCooldownSeconds * _cfg.TickRate);
             if (Tick - f.LastOrderTick >= cooldown) return false;
-            f.PendingOrders = orders.Clone();
+            PunchOrders next = orders.Clone();
+            if (next.Complain == FoulKind.None && f.PendingOrders != null) next.Complain = f.PendingOrders.Complain; // the shout at the ref still goes in
+            f.PendingOrders = next;
             // Still on its way: arrives when the first reading would have. Already in effect: takes over next tick.
             if (f.PendingAt < Tick) f.PendingAt = Tick;
             return true;
@@ -156,6 +163,7 @@ namespace Coachbots.Punch
                     Add(PunchEventType.Misheard, f.Index);
                 }
                 f.Orders = next; f.PendingOrders = null; f.PendingAt = -1;
+                TakeComplaint(f);
                 if (f.Down) RefreshGetUp(f);
                 Add(PunchEventType.OrdersApplied, f.Index);
                 LogOrders(f);
@@ -167,6 +175,7 @@ namespace Coachbots.Punch
         {
             half = now.Clone();
             half.GetUpAtCount = asked.GetUpAtCount;
+            half.Complain = asked.Complain;
             int changes = (now.Focus != asked.Focus ? 1 : 0) + (now.Guard != asked.Guard ? 1 : 0) + (now.Head != asked.Head ? 1 : 0) + (now.Aggression != asked.Aggression ? 1 : 0)
                           + (now.Range != asked.Range ? 1 : 0) + (now.Target != asked.Target ? 1 : 0) + (now.Tempo != asked.Tempo ? 1 : 0);
             if (changes < 2) return false;
@@ -187,27 +196,47 @@ namespace Coachbots.Punch
             if (Phase != PunchPhase.Fighting) return;
             Tick++;
             ApplyPendingOrders();
+            if (Phase != PunchPhase.Fighting) return; // a corner talked itself out of the fight
 
             if (_f[0].Down || _f[1].Down) { CountDown(); return; }
+            if (Ref.TimeTicks > 0) { TimeOut(); return; } // the clock is stopped
 
             if (_f[0].State == FighterState.Clinch)
             {
                 RoundTick++;
+                // Tied up: a dirty fighter hits with the free hand, or uses his head.
+                for (int i = 0; i < 2 && Phase == PunchPhase.Fighting && Ref.TimeTicks == 0 && _f[0].State == FighterState.Clinch; i++)
+                {
+                    PunchFighter f = _f[(Tick + i) % 2], o = _f[1 - f.Index];
+                    if (WillFoul(f, FoulKind.HoldHit, _cfg.HoldHitRate * _cfg.Dt, false)) HoldHit(f, o);
+                    else if (WillFoul(f, FoulKind.Headbutt, _cfg.HeadbuttClinchRate * _cfg.Dt)) Headbutt(f, o);
+                }
+                if (Phase != PunchPhase.Fighting || Ref.TimeTicks > 0 || _f[0].Down || _f[1].Down) return;
                 foreach (PunchFighter f in _f)
                 {
                     Regen(f, 1f);
                     if (f.Stunned) WearOffStun(f, _cfg.StunClinchRecovery);
                     if (--f.StateTicks <= 0) f.State = FighterState.Idle;
                 }
-                if (_f[0].State == FighterState.Idle) Separate(_cfg.StartDistance * 0.6f);
+                if (_f[0].State == FighterState.Idle)
+                {
+                    _f[1].State = FighterState.Idle;
+                    Separate(_cfg.StartDistance * 0.6f);
+                    Add(PunchEventType.RefBreak, -1);
+                    LateShots(false);
+                    if (Phase != PunchPhase.Fighting) return;
+                }
+                UpdateRef();
                 EndRoundIfTime();
                 return;
             }
 
             RoundTick++;
             int first = Tick % 2; // alternate who acts first, so neither side gets a built-in edge
-            for (int k = 0; k < 2 && Phase == PunchPhase.Fighting; k++) Act(_f[(first + k) % 2]);
+            for (int k = 0; k < 2 && Phase == PunchPhase.Fighting && Ref.TimeTicks == 0; k++) Act(_f[(first + k) % 2]);
             if (Phase != PunchPhase.Fighting || _f[0].Down || _f[1].Down) return;
+            if (Ref.TimeTicks == 0) HeadClash();
+            if (Ref.TimeTicks > 0) { UpdateRef(); return; }
 
             KeepApart();
             float d = CVec.Distance(_f[0].Position, _f[1].Position);
@@ -217,6 +246,7 @@ namespace Coachbots.Punch
                 f.Stats.DistanceSum += d; f.Stats.DistanceSamples++;
                 if (OnRopes(f)) f.Stats.TicksOnRopes++;
             }
+            UpdateRef();
             EndRoundIfTime();
         }
 
@@ -242,6 +272,7 @@ namespace Coachbots.Punch
                 case FighterState.Idle:
                     Move(f, o, 1f);
                     if (TryClinch(f, o)) return;
+                    if (TryHeadbutt(f, o)) return;
                     TryPunch(f, o);
                     break;
                 case FighterState.WindUp:
@@ -348,7 +379,8 @@ namespace Coachbots.Punch
         {
             PunchSpec p = a.Punch;
             bool counterShot = a.PunchIsCounter, haymaker = a.PunchIsHaymaker;
-            a.PunchIsCounter = false; a.PunchIsHaymaker = false;
+            FoulKind foul = a.PunchFoul;
+            a.PunchIsCounter = false; a.PunchIsHaymaker = false; a.PunchFoul = FoulKind.None;
             a.State = FighterState.Recover;
             a.StateTicks = a.StateTotal = p.RecoverTicks;
             if (d.Down || d.State == FighterState.Clinch) return;
@@ -388,6 +420,8 @@ namespace Coachbots.Punch
                         break;
                     case Defense.Duck when head:
                         if (p.Type == PunchType.Uppercut) { uppercutBonus = _cfg.UppercutVsDuck; break; }
+                        // He ducked: a dirty fighter brings the hook down on the back of his head.
+                        if (!p.Straight && WillFoul(a, FoulKind.Rabbit, _cfg.RabbitChance)) { foul = FoulKind.Rabbit; uppercutBonus = _cfg.RabbitDamage; break; }
                         if (_rng.Chance(p.Straight ? _cfg.DuckVsStraight : _cfg.DuckVsHook))
                         {
                             d.Stats.Ducked++; d.Stats.HeadPunchesStopped[s]++; a.Stats.Whiffed++;
@@ -413,7 +447,13 @@ namespace Coachbots.Punch
             else
             {
                 // Weaving: the head isn't where the punch was aimed, reaction or not. Hooks roll over the top; uppercuts find it.
-                if (head && p.Type != PunchType.Uppercut && HeadOf(d) == HeadMove.Weave && d.State != FighterState.WindUp
+                // A dirty fighter brings a hook down behind the bobbing head instead.
+                if (head && !p.Straight && p.Type != PunchType.Uppercut && HeadOf(d) == HeadMove.Weave && d.State != FighterState.WindUp
+                    && WillFoul(a, FoulKind.Rabbit, _cfg.RabbitChance))
+                {
+                    foul = FoulKind.Rabbit; uppercutBonus = _cfg.RabbitDamage;
+                }
+                else if (head && p.Type != PunchType.Uppercut && HeadOf(d) == HeadMove.Weave && d.State != FighterState.WindUp
                     && _rng.Chance((p.Straight ? _cfg.WeaveVsStraight : _cfg.WeaveVsHook) * Fatigue(d)))
                 {
                     d.Stats.Weaved++; d.Stats.HeadPunchesStopped[s]++; a.Stats.Whiffed++;
@@ -421,12 +461,14 @@ namespace Coachbots.Punch
                     Add(PunchEventType.Weaved, d.Index, p.Type);
                     return;
                 }
-                if (_rng.Chance(PassiveBlockChance(d, head, side) * (haymaker ? _cfg.HaymakerPassiveBlockFactor : 1f))) { if (haymaker) a.Stats.HaymakersBlocked++; Block(a, d, p, side, haymaker); return; }
+                // Behind the head, the guard isn't there; below the belt, it's half there.
+                if (foul != FoulKind.Rabbit && _rng.Chance(PassiveBlockChance(d, head, side) * (haymaker ? _cfg.HaymakerPassiveBlockFactor : 1f) * (foul == FoulKind.LowBlow ? 0.5f : 1f))) { if (haymaker) a.Stats.HaymakersBlocked++; Block(a, d, p, side, haymaker); return; }
             }
             if (HeadOf(d) == HeadMove.Weave) uppercutBonus *= p.Type == PunchType.Uppercut ? _cfg.WeaveUppercutBonus : !head ? _cfg.WeaveBodyBonus : 1f;
 
             // It lands.
             float dmg = p.Damage * _cfg.DamageScale * a.PunchDamageMultiplier * uppercutBonus / d.Style.Chin;
+            if (foul == FoulKind.LowBlow) dmg *= _cfg.LowBlowDamage;
             bool counter = d.State == FighterState.WindUp || d.State == FighterState.Recover;
             if (counter)
             {
@@ -446,12 +488,13 @@ namespace Coachbots.Punch
                 dmg *= 1f + _cfg.CheekDamageBonus * d.Cheek[s];
                 d.Health -= dmg;
                 d.Cheek[s] = MathF.Min(1f, d.Cheek[s] + dmg * _cfg.CheekDamagePerHit);
-                d.Eye[s] = MathF.Min(1f, d.Eye[s] + dmg * _cfg.EyeDamagePerHit);
+                d.Eye[s] = MathF.Min(1f, d.Eye[s] + dmg * _cfg.EyeDamagePerHit * (1f + _cfg.CutEyeFactor * d.Cut[s]));
+                GrowCut(d, side, dmg);
                 a.Stats.DamageDealtHead += dmg; d.Stats.HeadTaken += dmg; d.Stats.CheekTaken[s] += dmg;
             }
             else
             {
-                float drain = dmg * _cfg.BodyStaminaDrain;
+                float drain = dmg * _cfg.BodyStaminaDrain * (foul == FoulKind.LowBlow ? _cfg.LowBlowStamina : 1f);
                 d.Ribs[s] = MathF.Min(1f, d.Ribs[s] + dmg * _cfg.RibDamagePerHit);
                 bodyKnockdown = d.Stamina - drain < _cfg.BodyKnockdownStamina && d.Ribs[s] >= _cfg.BodyKnockdownRibs && _rng.Chance(_cfg.BodyKnockdownChance);
                 d.Stats.StaminaDrainedByBody += MathF.Min(drain, d.Stamina);
@@ -464,8 +507,18 @@ namespace Coachbots.Punch
             if (haymaker) { a.Stats.HaymakersLanded++; Add(PunchEventType.HaymakerLanded, a.Index, p.Type, dmg, side); }
             a.RoundDamageDealt += dmg;
             Add(PunchEventType.Landed, a.Index, p.Type, dmg, side);
+            a.StunShots = 0; // answered
 
+            // A foul: the ref sees it (time out, no knockdown counted) or he doesn't.
+            if (foul != FoulKind.None)
+            {
+                bool seen = CommitFoul(a, foul, side);
+                if (Phase != PunchPhase.Fighting) return;
+                if (seen) { if (d.Health < 1f) d.Health = 1f; return; }
+            }
             if (d.Health <= 0f || bodyKnockdown) { Knockdown(d, a, bodyKnockdown && d.Health > 0f); return; }
+            if (RefStops(d, a)) return;
+            if (foul == FoulKind.LowBlow && !d.Stunned && Tick >= d.StunImmuneUntil && _refRng.Chance(_cfg.LowBlowDoubleOver)) { Stun(d, a, 0.25f); return; } // doubled over
             if (!head) return;
 
             // Stunned already: a clean head shot can put him down with health left. Otherwise, a big one stuns.
@@ -515,6 +568,7 @@ namespace Coachbots.Punch
         {
             f.StunTicks = Math.Max(0, f.StunTicks - ticks);
             if (f.StunTicks > 0) return;
+            f.StunShots = 0;
             f.StunImmuneUntil = Tick + (int)MathF.Round(_cfg.StunCooldownSeconds * _cfg.TickRate);
             f.Burst = 0f;
             Add(PunchEventType.StunCleared, f.Index);
@@ -549,7 +603,7 @@ namespace Coachbots.Punch
 
         private void Knockdown(PunchFighter d, PunchFighter a, bool body)
         {
-            d.State = FighterState.Down; d.Defense = Defense.None; d.Count = 0; d.CountTicks = 0; d.StunTicks = 0; d.Burst = 0f;
+            d.State = FighterState.Down; d.Defense = Defense.None; d.Count = 0; d.CountTicks = 0; d.StunTicks = 0; d.Burst = 0f; d.StunShots = 0;
             d.KnockdownsThisRound++; d.Stats.Knockdowns++;
             if (body) d.Stats.BodyKnockdowns++;
             a.State = FighterState.Idle; a.Defense = Defense.None; a.PunchIsCounter = false;
@@ -598,13 +652,10 @@ namespace Coachbots.Punch
         private void EndRoundIfTime()
         {
             if (Phase != PunchPhase.Fighting || RoundTick < _cfg.RoundTicks) return;
-            float d0 = _f[0].RoundDamageDealt, d1 = _f[1].RoundDamageDealt;
-            var card = new[] { 10, 10 };
-            if (MathF.Abs(d0 - d1) >= 3f) card[d0 > d1 ? 1 : 0] = 9;
-            card[0] -= _f[0].KnockdownsThisRound;
-            card[1] -= _f[1].KnockdownsThisRound;
-            _roundScores.Add(card);
             Add(PunchEventType.RoundEnd, -1, default, Round);
+            LateShots(true); // after the bell
+            if (Phase != PunchPhase.Fighting) return;
+            _roundScores.Add(ScoreRound());
             if (Round >= RoundsTotal)
             {
                 int p0 = 0, p1 = 0;
@@ -614,6 +665,17 @@ namespace Coachbots.Punch
                 return;
             }
             Phase = PunchPhase.BetweenRounds;
+            foreach (PunchFighter f in _f) if (Doctor(f)) return; // the doctor looks in the corner
+        }
+
+        /// <summary>The round on the cards as it stands: 10-9 to the one who did more, a point per knockdown and per foul point off.</summary>
+        private int[] ScoreRound()
+        {
+            float d0 = _f[0].RoundDamageDealt, d1 = _f[1].RoundDamageDealt;
+            var card = new[] { 10, 10 };
+            if (MathF.Abs(d0 - d1) >= 3f) card[d0 > d1 ? 1 : 0] = 9;
+            for (int i = 0; i < 2; i++) card[i] -= _f[i].KnockdownsThisRound + _f[i].PointsOffThisRound;
+            return card;
         }
 
         /// <summary>After the break: the fighters recover a little and the next round starts.</summary>
@@ -635,10 +697,19 @@ namespace Coachbots.Punch
                 f.KnockdownsThisRound = 0; f.RoundDamageDealt = 0f;
                 f.State = FighterState.Idle; f.Defense = Defense.None; f.CounterReadyUntil = -1; f.PunchIsCounter = false; f.PunchIsHaymaker = false;
                 f.StunTicks = 0; f.Burst = 0f; f.HaymakerReadyAt = 0; f.StunImmuneUntil = 0; // saved by the bell
+                f.PunchFoul = FoulKind.None; f.NextFoulAt = 0; f.PointsOffThisRound = 0; f.ClinchesThisRound = 0; f.StunShots = 0;
+                for (int s = 0; s < 2; s++)
+                {
+                    f.Cut[s] = MathF.Max(0f, f.Cut[s] - _cfg.RestCut); // the cutman
+                    if (f.Cut[s] <= 0f) f.CutCause[s] = 0;
+                }
+                Ref.Watch[f.Index] = 1f + (Ref.Watch[f.Index] - 1f) * 0.5f;
+                Ref.Annoyed[f.Index] = MathF.Max(0f, Ref.Annoyed[f.Index] - 0.5f);
                 for (int i = 0; i < f.Countered.Length; i++) f.Countered[i] *= 0.5f;
                 if (f.PendingOrders != null) { f.Orders = f.PendingOrders; f.PendingOrders = null; f.PendingAt = -1; }
                 f.LastOrderTick = int.MinValue / 2;
             }
+            Ref.TimeTicks = 0; Ref.TimeFor = -1; Ref.DoctorAfter = false;
             PlaceForRound();
             Phase = PunchPhase.Fighting;
         }
@@ -674,7 +745,8 @@ namespace Coachbots.Punch
             ulong h = 14695981039346656037UL;
             void Mix(ulong v) { h ^= v; h *= 1099511628211UL; }
             void MixF(float v) => Mix((ulong)BitConverter.SingleToInt32Bits(v));
-            Mix((ulong)Tick); Mix((ulong)RoundTick); Mix((ulong)Round); Mix(_rng.State);
+            Mix((ulong)Tick); Mix((ulong)RoundTick); Mix((ulong)Round); Mix(_rng.State); Mix(_refRng.State);
+            MixF(Ref.Position.X); MixF(Ref.Position.Y); Mix((ulong)Ref.TimeTicks);
             foreach (PunchFighter f in _f)
             {
                 MixF(f.Position.X); MixF(f.Position.Y); MixF(f.Health); MixF(f.Stamina);

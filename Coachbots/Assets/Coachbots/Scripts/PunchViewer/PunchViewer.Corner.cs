@@ -135,7 +135,7 @@ namespace Coachbots.PunchViewer
         {
             PunchFighter me = _match.Fighters[_me];
             PunchOrders now = me.PendingOrders ?? me.Orders;
-            _breakBasis = now.Clone();
+            _breakBasis = now.Next();
             string message = PunchCorner.DescribeBreak(_match, _me, _report, _talk, words);
             var said = new CornerTurn { Coach = true, Text = words.Trim() };
             _talk.Add(said);
@@ -169,7 +169,7 @@ namespace Coachbots.PunchViewer
                 FighterSays(_breakKeywords ? _breakKeywordReply : PunchReply.SayAgain);
                 return;
             }
-            PunchOrders ai = PunchVoice.FromWire(_breakBasis ?? _match.Fighters[_me].Orders, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt, r.headMove);
+            PunchOrders ai = PunchVoice.FromWire(_breakBasis ?? _match.Fighters[_me].Orders, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt, r.headMove, r.dirty, r.foul, r.complain);
             if (_match.GiveOrders(_me, ai, out _)) _cardFlash = 1f;
             string say = string.IsNullOrWhiteSpace(r.say) ? PunchVoice.ReplyText(PunchReply.GotIt) : r.say.Trim();
             if (say.Length > 120) say = say.Substring(0, 120);
@@ -264,6 +264,7 @@ namespace Coachbots.PunchViewer
                 ("HAYMAKERS LANDED", $"{lines[0].HaymakersLanded}/{lines[0].Haymakers}", $"{lines[1].HaymakersLanded}/{lines[1].Haymakers}"),
                 ("STUNNED HIM", lines[0].StunsScored.ToString(), lines[1].StunsScored.ToString()),
                 ("KNOCKDOWNS", lines[0].KnockdownsScored.ToString(), lines[1].KnockdownsScored.ToString()),
+                ("FOULS · REF SAW", $"{lines[0].Fouls} · {lines[0].FoulsSeen}", $"{lines[1].Fouls} · {lines[1].FoulsSeen}"),
             };
             y -= 36f;
             foreach (var (k, a, b) in rows)

@@ -10,6 +10,8 @@ namespace Coachbots.Punch
         public int Thrown, Landed, HeadLanded, BodyLanded, Blocked, Evaded, Counters, KnockdownsScored, Clinches;
         /// <summary>Phase 9: perfect blocks (also in Blocked), head shots weaved (also in Evaded), stuns caused, haymakers thrown and landed.</summary>
         public int Parried, Weaved, StunsScored, Haymakers, HaymakersLanded;
+        /// <summary>Phase 10 fair play: fouls thrown (holding not counted), fouls the ref saw, warnings and points taken off.</summary>
+        public int Fouls, FoulsSeen, Warnings, PointsOff;
         public float Damage;
         public readonly int[] ThrownByType = new int[7];
 
@@ -55,6 +57,10 @@ namespace Coachbots.Punch
                     // A knockdown names the fighter who went down.
                     case PunchEventType.Knockdown: them.KnockdownsScored++; break;
                     case PunchEventType.Clinch: me.Clinches++; break;
+                    case PunchEventType.Foul: if ((FoulKind)(int)e.Value != FoulKind.Holding) me.Fouls++; break;
+                    case PunchEventType.FoulSeen: if ((FoulKind)(int)e.Value != FoulKind.Holding) me.FoulsSeen++; break;
+                    case PunchEventType.Warning: me.Warnings++; break;
+                    case PunchEventType.PointDeducted: me.PointsOff++; break;
                 }
             }
             return lines;
@@ -145,13 +151,16 @@ namespace Coachbots.Punch
         {
             PunchResult r = m.Result;
             if (r == null) return "";
-            if (r.Winner < 0) return "DRAW";
+            if (r.Ending == FightEnding.NoContest) return "NO CONTEST";
+            if (r.Winner < 0) return r.Ending == FightEnding.TechnicalDecision ? "TECHNICAL DRAW" : "DRAW";
             string w = m.Fighters[r.Winner].Name.ToUpperInvariant();
             string wins = w == "YOU" ? "WIN" : "WINS";
             return r.Ending switch
             {
                 FightEnding.KnockOut => $"{w} {wins} BY KNOCKOUT",
                 FightEnding.TechnicalKnockOut => $"{w} {wins} BY TKO",
+                FightEnding.Disqualification => $"{w} {wins} BY DISQUALIFICATION",
+                FightEnding.TechnicalDecision => $"{w} {wins} A TECHNICAL DECISION",
                 _ => $"{w} {wins} ON POINTS",
             };
         }
@@ -163,6 +172,7 @@ namespace Coachbots.Punch
             if (r == null) return "";
             if (r.Ending == FightEnding.Decision || r.Ending == FightEnding.Draw)
                 return $"AFTER {m.RoundsTotal} ROUNDS  ·  {r.Points[0]}-{r.Points[1]}";
+            if (r.Ending == FightEnding.TechnicalDecision) return $"STOPPED ON A CUT IN ROUND {r.Round}  ·  {r.Points[0]}-{r.Points[1]}";
             int secs = m.RoundTick / m.Config.TickRate;
             return $"ROUND {r.Round}  ·  {secs / 60}:{secs % 60:00}";
         }

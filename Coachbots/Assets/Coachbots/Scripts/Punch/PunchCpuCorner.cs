@@ -16,6 +16,8 @@ namespace Coachbots.Punch
         private bool _clinchCalled, _goCalled, _elbowsCalled, _handsCalled;
         /// <summary>Already shouted about the stun going on now (phase 9): theirs, or ours.</summary>
         private bool _finishCalled, _saveCalled;
+        /// <summary>The last foul on its fighter it yelled at the ref about (phase 10).</summary>
+        private int _complainedAt = -1;
         /// <summary>The other corner's plan as it stood in the round just fought (the mirror copies it).</summary>
         private PunchOrders _theirsLastRound;
 
@@ -63,6 +65,7 @@ namespace Coachbots.Punch
             PunchConfig c = m.Config;
             // A stun can't wait for the next bark: the moment decides the fight (phase 9). Even the mirror shouts these.
             PunchOrders now = (me.PendingOrders ?? me.Orders).Clone();
+            now.Complain = FoulKind.None; // words for the ref are said once
             if (me.Stunned && !_saveCalled)
             {
                 now.Focus = Focus.ClinchWhenHurt; now.Guard = Guard.High;
@@ -77,6 +80,21 @@ namespace Coachbots.Punch
                 PunchOrders finish = Shout(m, now, L("He's hurt! Finish him!", "HH IY Z _ HH ER1 T _ _ F IH1 N IH SH _ HH IH M"), out bark);
                 _finishCalled = finish != null;
                 return finish;
+            }
+            // A foul on its fighter: the corner's at the ref right away (phase 10), seen or not.
+            FoulKind foul = FoulKind.None;
+            int at = -1;
+            for (int k = 1; k <= (int)FoulKind.Late; k++)
+                if (them.LastFoulTick[k] > at) { at = them.LastFoulTick[k]; foul = (FoulKind)k; }
+            if (foul != FoulKind.None && at > _complainedAt && m.Tick - at < m.Config.TickRate * 2)
+            {
+                _complainedAt = at;
+                if (_rng.NextDouble() < 0.6)
+                {
+                    // Words for the ref: the plan stays as it is, and the corner's next call isn't held back by them.
+                    now.Complain = foul;
+                    if (m.GiveOrders(_fighter, now, out _)) { bark = AtTheRef(foul); return now; }
+                }
             }
             if (m.Tick < _nextBarkTick || _style.Mirror) return null;
             if (!_clinchCalled && me.Health < 0.3f * c.MaxHealth)
@@ -106,6 +124,16 @@ namespace Coachbots.Punch
             bark = Bark(now);
             return now;
         }
+
+        private static CornerLine AtTheRef(FoulKind k) => k switch
+        {
+            FoulKind.LowBlow => L("Ref! Watch the low blows!", "R EH1 F _ _ W AA1 CH _ DH AH _ L OW1 _ B L OW1 Z"),
+            FoulKind.Headbutt => L("Ref! He's using his head!", "R EH1 F _ _ HH IY Z _ Y UW1 Z IH NG _ HH IH Z _ HH EH1 D"),
+            FoulKind.Rabbit => L("Ref! Back of the head!", "R EH1 F _ _ B AE1 K _ AH V _ DH AH _ HH EH1 D"),
+            FoulKind.HoldHit => L("Ref! He's holding and hitting!", "R EH1 F _ _ HH IY Z _ HH OW1 L D IH NG _ AH N D _ HH IH1 T IH NG"),
+            FoulKind.Late => L("Ref! That was after the bell!", "R EH1 F _ _ DH AE T _ W AA Z _ AE1 F T ER _ DH AH _ B EH1 L"),
+            _ => L("Ref! He's holding!", "R EH1 F _ _ HH IY Z _ HH OW1 L D IH NG"),
+        };
 
         private PunchOrders Shout(PunchMatch m, PunchOrders now, CornerLine line, out CornerLine bark)
         {

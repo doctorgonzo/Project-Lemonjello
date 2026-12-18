@@ -234,6 +234,13 @@ namespace Coachbots.PunchViewer
             _canvas.Text(_opponent.Name, new Vector2(x, y - 36f), 18f, NeonPalette.Bright, TextAlign.Left, 0.4f);
             y -= 70f;
             foreach (string w in Wrap(_opponent.Scouting.ToUpperInvariant(), 11f, max.x - min.x - 48f)) { _canvas.Text(w, new Vector2(x, y), 11f, NeonPalette.Text, TextAlign.Left, 0.1f); y -= 18f; }
+            if (_match.Ref != null)
+            {
+                // Phase 10: who's reffing, and what that means.
+                y -= 10f;
+                _canvas.Text($"REFEREE: {_match.Ref.Name}", new Vector2(x, y), 11f, NeonPalette.Amber, TextAlign.Left, 0.2f); y -= 18f;
+                foreach (string w in Wrap(PunchReferee.Describe(_match.Ref.Kind), 10f, max.x - min.x - 48f)) { _canvas.Text(w, new Vector2(x, y), 10f, NeonPalette.TextDim, TextAlign.Left, 0f); y -= 16f; }
+            }
             _canvas.Text(_title ? "TITLE FIGHT  ·  5 ROUNDS" : $"{_match.RoundsTotal} ROUNDS", new Vector2(x, min.y + 20f), 10f, NeonPalette.Amber, TextAlign.Left, 0.2f);
         }
 

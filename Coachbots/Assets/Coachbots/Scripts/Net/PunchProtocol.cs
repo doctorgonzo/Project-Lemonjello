@@ -37,7 +37,7 @@ namespace Coachbots.Net
 
         public PunchMatch Build(PunchConfig cfg = null) =>
             new PunchMatch(cfg ?? new PunchConfig(), Seed, new PunchOrders(), new PunchOrders(), Title, Names[0], Names[1],
-                PunchOpponents.ById(Styles[0]), PunchOpponents.ById(Styles[1]));
+                PunchOpponents.ById(Styles[0]), PunchOpponents.ById(Styles[1]), PunchReferee.KindFor(Seed));
     }
 
     /// <summary>Where the server's fight is: play up to Tick (Round is the round being fought or about to start).</summary>
@@ -154,6 +154,7 @@ namespace Coachbots.Net
         {
             w.Write((byte)o.Guard); w.Write((byte)o.Aggression); w.Write((byte)o.Target); w.Write((byte)o.Range);
             w.Write((byte)o.Tempo); w.Write((byte)o.Focus); w.Write(o.GetUpAtCount); w.Write((byte)o.Head);
+            w.Write((byte)o.Dirty); w.Write((byte)o.Foul); w.Write((byte)o.Complain); // protocol 11 (phase 10)
         }
 
         private static PunchOrders ReadOrdersBody(BinaryReader r)
@@ -166,6 +167,10 @@ namespace Coachbots.Net
             o.GetUpAtCount = Math.Clamp(r.ReadInt32(), 0, 9);
             byte head = r.ReadByte(); // protocol 10 (phase 9)
             o.Head = head <= (byte)HeadMove.Weave ? (HeadMove)head : HeadMove.Move;
+            byte dirty = r.ReadByte(), foul = r.ReadByte(), complain = r.ReadByte(); // protocol 11 (phase 10)
+            o.Dirty = dirty <= (byte)DirtyLevel.Dirty ? (DirtyLevel)dirty : DirtyLevel.Clean;
+            o.Foul = foul <= (byte)FoulKind.Any && foul != 0 ? (FoulKind)foul : FoulKind.Any;
+            o.Complain = complain <= (byte)FoulKind.Any ? (FoulKind)complain : FoulKind.None;
             return o;
         }
 

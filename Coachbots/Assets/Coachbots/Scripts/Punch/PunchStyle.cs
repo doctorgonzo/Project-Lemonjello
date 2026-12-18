@@ -45,6 +45,9 @@ namespace Coachbots.Punch
         public bool Adapts = true;
         /// <summary>The mirror: its corner copies the plan the other corner used last round.</summary>
         public bool Mirror;
+        /// <summary>Phase 10: how dirty it fights by nature (its corner can make it dirtier), and the foul it likes.</summary>
+        public DirtyLevel Dirty = DirtyLevel.Clean;
+        public FoulKind Foul = FoulKind.Any;
 
         public static PunchStyle Standard => new PunchStyle();
 
@@ -73,9 +76,9 @@ namespace Coachbots.Punch
             new PunchStyle
             {
                 Id = "kettle", Name = "MO KETTLE", Nickname = "GUT CHECK",
-                Scouting = "A body-snatcher who bobs and weaves his way in. Hooks roll off him; uppercuts don't.",
+                Scouting = "A body-snatcher who bobs and weaves his way in. Hooks roll off him; uppercuts don't. Strays low and uses his head when the ref's blind: tell the ref.",
                 PreFight = L("He lives downstairs. Keep my elbows tight.", "HH IY _ L IH1 V Z _ D AW1 N S T EH1 R Z _ _ K IY1 P _ M AY _ EH1 L B OW Z _ T AY1 T"),
-                Engine = 1.0f,
+                Engine = 1.0f, Dirty = DirtyLevel.Sneaky,
                 PunchBias = new[] { 0.7f, 0.7f, 0.8f, 0.8f, 0.7f, 2.4f, 2.2f },
                 RoundPlans = new[] { O(a: Aggression.Pressure, t: Target.Body, r: RangePref.Inside, te: Tempo.Busy, h: HeadMove.Weave) },
             },
@@ -93,7 +96,7 @@ namespace Coachbots.Punch
                 Id = "duarte", Name = "LEFTY DUARTE", Nickname = "",
                 Scouting = "A southpaw. His left comes from where you don't look. Circle away from it.",
                 PreFight = L("A lefty. Everything's backwards. Keep me moving left.", "AH _ L EH1 F T IY _ _ EH1 V R IY TH IH NG Z _ B AE1 K W ER D Z _ _ K IY1 P _ M IY _ M UW1 V IH NG _ L EH1 F T"),
-                Southpaw = true, Power = 1.1f,
+                Southpaw = true, Power = 1.15f,
                 PunchBias = new[] { 1.2f, 1.4f, 1f, 1f, 0.8f, 0.8f, 0.8f },
                 RoundPlans = new[] { O(Guard.Low), O(Guard.Low, Aggression.Pressure), O(Guard.Low, r: RangePref.Inside) },
             },

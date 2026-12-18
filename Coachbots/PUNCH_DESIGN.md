@@ -297,7 +297,7 @@ Perfect blocks, weaving, counter-striking and stunned states. All four sit on co
 - **The ref's eyes:** a real ref figure in the ring with a sightline. He moves to keep both fighters in view, and fouls on his blind side or buried in a clinch can be missed. He's drawn in the wireframe view.
 - **Working the ref:** the ref hears the corner. "Ref, he's going low!" makes him watch closer. Overdo it and he gets annoyed and warns your corner instead. The AI reads ref talk like any other order.
 
-### Proposed (designer to confirm or change)
+### Proposed (designer confirmed 2026-12-17: "proposed defaults are good")
 - **What each foul does:**
   - Low blow: gas and body damage; a clean one doubles the fighter over (a stun-like window).
   - Headbutt: a cut that feeds the eye and cheek damage, and can stun.
@@ -311,6 +311,15 @@ Perfect blocks, weaving, counter-striking and stunned states. All four sit on co
   - A bad clash of heads brings in the doctor; stopped on a cut early, it's a no-contest, later on it goes to the cards.
 - **Refs per fight:** strict, lenient, or "lets them fight". Scouting says which one you've got.
 - **Fair play stat** in the report: fouls thrown and seen, warnings, points lost.
+
+### Phase 10 status (2026-12-17): built, pending the designer's look
+
+- **Fouls**: low blows (more damage, a big gas drain, sometimes doubles him over), headbutts (in close, open cuts, can stun), rabbit punches (behind a ducking or weaving head, past the guard), holding and hitting, late shots (after the bell or on the break, nearly always seen), and holding (the ref counts clinches). Three dirt levels: clean, sneaky (only when the ref's view is poor), dirty. The coach orders them by voice ("hit him low when the ref isn't looking", "use your head", "keep it clean"); "go low" and "go downstairs" stay clean body work. Mo Kettle is sneaky. Losing fighters foul out of desperation. A fighter one point from a DQ drops to sneaky on his own.
+- **The ref** is a figure in the ring (striped shirt, black trousers), with a sightline: bodies block him from behind, distance and clinches blur it, and he drifts off square-on, so nobody sees everything. Three kinds, picked from the fight's seed and shown in scouting, the intro and under the clock: **fair**, **strict** (sees about 58% of fouls, quick breaks, 1 warning), and **lets them fight** (sees about 38%, 3 warnings, long clinches, hates whining). The ladder runs warning, then points off, then a DQ. Blatant fouls skip to a point. The fouled man gets a time out with the clock stopped.
+- **Working the ref**: any sentence to "ref"/"referee" is a complaint (the fighter answers "Tell him, coach!"). A right one (a real foul within 10 s) sharpens his eye on the fouler. Whining annoys him: first the corner gets warned, then a point comes off. CPU corners yell at him when fouled.
+- **Stoppages are rare**: only for a fighter who clearly can't defend himself, stunned and nearly out, or both eyes shut and badly hurt, after a run of unanswered clean shots (about 0.02 a fight). **Cuts** grow from punches and butts. The doctor looks at time outs and between rounds. Accidental cuts give a no contest early and a technical decision later. A cut from a seen butt disqualifies the butter.
+- **Shown**: the ref's calls mid-screen (BREAK!, TIME!, WARNING, POINT DEDUCTED, DISQUALIFIED, the doctor), the book under each fighter (warned, points off, one from DQ, cut), commentary, sounds, DQ/NC/TD results, and fair-play rows in the report. Protocol 11 carries the new orders. The live server needs a restart for it.
+- Checked in SimRunner `punch-fouls` (`punch-p10` prints the numbers).
 
 ## Risks
 - **Shouted speech** trips up recognition. The keyword fallback and the on-screen "HEARD" line keep it honest.

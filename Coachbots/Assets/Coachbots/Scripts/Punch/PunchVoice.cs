@@ -15,6 +15,8 @@ namespace Coachbots.Punch
         TakeTheEight, GettingUp, TooTired, CantSee, Ribs,
         // Phase 9.
         Parry, Weave, Plant, CounterJab, CounterHook, CounterAny, LegsGone, Dazed, FireBack, GetOut,
+        // Phase 10.
+        GoingLow, UseHead, Rabbit, HoldHit, LateShots, FightDirty, Sneaky, Clean, RefOnMe, TellHim,
     }
 
     /// <summary>
@@ -34,12 +36,15 @@ namespace Coachbots.Punch
         public static readonly string[] Tempos = { "slow", "normal", "busy" };
         public static readonly string[] Focuses = { "none", "counter_right", "work_jab", "go_for_ko", "clinch_when_hurt", "circle_left", "circle_right", "stay_off_ropes", "protect_left", "protect_right", "parry", "counter_jab", "counter_hook", "counter_any" };
         public static readonly string[] Heads = { "still", "move", "weave" };
+        public static readonly string[] Dirties = { "clean", "sneaky", "dirty" };
+        public static readonly string[] Fouls = { "none", "low_blow", "headbutt", "rabbit", "hold_hit", "late", "holding", "any" };
         public static readonly string[] Replies =
         {
             "got_it", "hands_up", "elbows_in", "to_the_body", "to_the_head", "going_left", "going_right", "pressure", "patient", "survive", "all_out",
             "jab", "counter", "clinch", "outside", "inside", "busy", "slow_down", "circle", "off_ropes", "knock_him_out", "steady", "say_again",
             "take_the_eight", "getting_up", "too_tired", "cant_see", "ribs",
             "parry", "weave", "plant", "counter_jab", "counter_hook", "counter_any", "legs_gone", "dazed", "fire_back", "get_out",
+            "going_low", "use_head", "rabbit", "hold_hit", "late_shots", "fight_dirty", "sneaky", "clean", "ref_on_me", "tell_him",
         };
 
         public static string Wire(Guard g) => Guards[(int)g];
@@ -50,6 +55,8 @@ namespace Coachbots.Punch
         public static string Wire(Focus f) => Focuses[(int)f];
         public static string Wire(HeadMove h) => Heads[(int)h];
         public static string Wire(PunchReply r) => Replies[(int)r];
+        public static string Wire(DirtyLevel d) => Dirties[(int)d];
+        public static string Wire(FoulKind f) => Fouls[(int)f];
 
         private static int Find(string[] names, string value)
         {
@@ -62,7 +69,9 @@ namespace Coachbots.Punch
         /// The AI's answer, field by field: a name it doesn't know (or a missing one) keeps the current value, so a
         /// garbled answer can never do more than leave the orders alone. getUpAt: 0-9, or below 0 to keep.
         /// </summary>
-        public static PunchOrders FromWire(PunchOrders current, string guard, string aggression, string target, string range, string tempo, string focus, int getUpAt, string head = null)
+        /// <param name="complain">What the coach told the ref (phase 10): a foul name, or empty for nothing. Never kept from the current orders.</param>
+        public static PunchOrders FromWire(PunchOrders current, string guard, string aggression, string target, string range, string tempo, string focus, int getUpAt, string head = null,
+            string dirty = null, string foul = null, string complain = null)
         {
             PunchOrders o = (current ?? new PunchOrders()).Clone();
             int i;
@@ -73,6 +82,9 @@ namespace Coachbots.Punch
             if ((i = Find(Tempos, tempo)) >= 0) o.Tempo = (Tempo)i;
             if ((i = Find(Focuses, focus)) >= 0) o.Focus = (Focus)i;
             if ((i = Find(Heads, head)) >= 0) o.Head = (HeadMove)i;
+            if ((i = Find(Dirties, dirty)) >= 0) o.Dirty = (DirtyLevel)i;
+            if ((i = Find(Fouls, foul)) >= 0 && i != (int)FoulKind.Holding) o.Foul = i == 0 ? FoulKind.Any : (FoulKind)i;
+            o.Complain = (i = Find(Fouls, complain)) > 0 ? (FoulKind)i : FoulKind.None;
             if (getUpAt >= 0) o.GetUpAtCount = Math.Min(getUpAt, 9);
             return o;
         }
@@ -124,6 +136,16 @@ namespace Coachbots.Punch
             PunchReply.Dazed => "What? Yeah... yeah.",
             PunchReply.FireBack => "Firing back!",
             PunchReply.GetOut => "Getting out of here.",
+            PunchReply.GoingLow => "Going low.",
+            PunchReply.UseHead => "Using my head.",
+            PunchReply.Rabbit => "Behind the head.",
+            PunchReply.HoldHit => "Hold and hit.",
+            PunchReply.LateShots => "After the bell.",
+            PunchReply.FightDirty => "Whatever it takes.",
+            PunchReply.Sneaky => "When he's not looking.",
+            PunchReply.Clean => "Keeping it clean.",
+            PunchReply.RefOnMe => "Ref's on me, coach.",
+            PunchReply.TellHim => "Tell him, coach!",
             _ => "Got it.",
         };
 
@@ -156,9 +178,24 @@ namespace Coachbots.Punch
             sb.Append("\n");
             sb.Append($"Opponent: health {Pct(o.Health / c.MaxHealth)}, gas {Pct(o.Stamina / c.MaxStamina)}{(o.Down ? ", KNOCKED DOWN" : o.Stunned ? ", STUNNED (hurt, wobbling)" : "")}\n");
             sb.Append($"Current plan: {{\"guard\": \"{Wire(p.Guard)}\", \"aggression\": \"{Wire(p.Aggression)}\", \"target\": \"{Wire(p.Target)}\", ");
-            sb.Append($"\"range\": \"{Wire(p.Range)}\", \"tempo\": \"{Wire(p.Tempo)}\", \"focus\": \"{Wire(p.Focus)}\", \"head\": \"{Wire(p.Head)}\", \"getUpAt\": {p.GetUpAtCount}}}\n");
+            sb.Append($"\"range\": \"{Wire(p.Range)}\", \"tempo\": \"{Wire(p.Tempo)}\", \"focus\": \"{Wire(p.Focus)}\", \"head\": \"{Wire(p.Head)}\", \"dirty\": \"{Wire(p.Dirty)}\", \"foul\": \"{Wire(p.Foul)}\", \"getUpAt\": {p.GetUpAtCount}}}\n");
+            sb.Append(RefLine(m, fighter)).Append('\n');
             if (!string.IsNullOrEmpty(cornerNote)) sb.Append(cornerNote.Trim()).Append('\n');
             sb.Append($"\nThe coach shouts: \"{w.Replace('"', '\'')}\"");
+            return sb.ToString();
+        }
+
+        /// <summary>The ref and the fouls, as the coach sees them from the corner (the coach sees what the ref misses).</summary>
+        public static string RefLine(PunchMatch m, int fighter)
+        {
+            PunchFighter f = m.Fighters[fighter], o = m.Fighters[1 - fighter];
+            var sb = new StringBuilder($"Referee: {m.Ref.Name}, {PunchReferee.Describe(m.Ref.Kind).ToLowerInvariant()}.");
+            sb.Append($" You: {f.Stats.Warnings} warning(s), {f.Stats.PointsDeducted} point(s) off (disqualified at {m.DqPoints}).");
+            if (m.Ref.CornerWarned[fighter]) sb.Append(" The ref has warned YOUR CORNER about complaining.");
+            int recent = m.Tick - 10 * m.Config.TickRate;
+            for (int k = 1; k <= (int)FoulKind.Holding; k++)
+                if (o.LastFoulTick[k] >= recent) sb.Append($" The opponent just fouled you: {Wire((FoulKind)k)}.");
+            if (Math.Max(f.Cut[0], f.Cut[1]) > 0f) sb.Append($" You're cut ({Pct(Math.Max(f.Cut[0], f.Cut[1]))}).");
             return sb.ToString();
         }
 
@@ -194,12 +231,30 @@ namespace Coachbots.Punch
               "he's going to the body", "hes going to the body", "he's working the body", "hes working the body", "he's going downstairs", "hes going downstairs", "watch the body"),
             R(PunchReply.HandsUp, 8, o => o.Guard = Guard.High,
               "he's head hunting", "hes head hunting", "he's going upstairs", "hes going upstairs", "watch the hook", "watch the right hand", "watch his right hand"),
-            R(PunchReply.Steady, 8, o => { var d = new PunchOrders(); o.Guard = d.Guard; o.Aggression = d.Aggression; o.Target = d.Target; o.Range = d.Range; o.Tempo = d.Tempo; o.Focus = d.Focus; o.Head = d.Head; },
+            R(PunchReply.Steady, 8, o => { var d = new PunchOrders(); o.Guard = d.Guard; o.Aggression = d.Aggression; o.Target = d.Target; o.Range = d.Range; o.Tempo = d.Tempo; o.Focus = d.Focus; o.Head = d.Head; o.Dirty = d.Dirty; o.Foul = d.Foul; },
               "back to basics", "back to the plan", "reset", "start over", "do your thing", "box your fight"),
 
             // Getting up from a knockdown.
             R(PunchReply.TakeTheEight, 10, o => o.GetUpAtCount = 8, "take the eight", "take eight", "take a knee", "take the count", "take your time getting up", "stay down"),
             R(PunchReply.GettingUp, 10, o => o.GetUpAtCount = 0, "get up now", "get up", "up now", "get off the canvas", "on your feet"),
+
+            // Dirty (phase 10): the fouls by name first, so "use your head" isn't "go to the head".
+            R(PunchReply.GoingLow, 8, o => { o.Dirty = Max(o.Dirty, DirtyLevel.Sneaky); o.Foul = FoulKind.LowBlow; },
+              "hit him low", "go below the belt", "below the belt", "low blow", "low blows", "hit him in the nuts", "in the nuts", "in the balls", "in the cup", "hit his cup", "in the groin"),
+            R(PunchReply.UseHead, 8, o => { o.Dirty = Max(o.Dirty, DirtyLevel.Sneaky); o.Foul = FoulKind.Headbutt; },
+              "use your head", "headbutt him", "headbutt", "head butt", "butt him", "give him the head", "give him your head", "nut him", "use the head"),
+            R(PunchReply.Rabbit, 8, o => { o.Dirty = Max(o.Dirty, DirtyLevel.Sneaky); o.Foul = FoulKind.Rabbit; },
+              "rabbit punch", "rabbit punches", "back of the head", "back of his head", "behind the head", "behind his head"),
+            R(PunchReply.HoldHit, 8, o => { o.Dirty = Max(o.Dirty, DirtyLevel.Sneaky); o.Foul = FoulKind.HoldHit; o.Focus = Focus.ClinchWhenHurt; },
+              "hold and hit", "hold and punch", "hold him and hit him", "hit him in the clinch", "work in the clinch", "dirty boxing"),
+            R(PunchReply.LateShots, 8, o => { o.Dirty = Max(o.Dirty, DirtyLevel.Sneaky); o.Foul = FoulKind.Late; },
+              "after the bell", "late shot", "late shots", "hit him on the break", "on the break", "hit him late"),
+            R(PunchReply.Clean, 9, o => { o.Dirty = DirtyLevel.Clean; o.Foul = FoulKind.Any; },
+              "keep it clean", "fight clean", "clean it up", "no fouls", "no more fouls", "stop fouling", "fight fair", "you're gonna get disqualified", "youre gonna get disqualified", "don't get disqualified", "dont get disqualified", "no cheap shots"),
+            R(PunchReply.Sneaky, 8, o => o.Dirty = DirtyLevel.Sneaky,
+              "when the ref isn't looking", "when the ref isnt looking", "when the ref's not looking", "when the refs not looking", "be sneaky", "sneaky", "get away with it", "behind the ref's back", "behind the refs back", "where the ref can't see", "where the ref cant see"),
+            R(PunchReply.FightDirty, 8, o => { o.Dirty = DirtyLevel.Dirty; o.Foul = FoulKind.Any; },
+              "fight dirty", "dirty it up", "get dirty", "whatever it takes", "any way you can", "cheat", "foul him", "rough house", "roughhouse", "cheap shot", "cheap shots"),
 
             // Gym talk: whole boxing phrases first, so their words aren't read one at a time (designer, 2026-12-17).
             R(PunchReply.Outside, 7, o => { o.Range = RangePref.Outside; o.Focus = Focus.WorkJab; },
@@ -220,7 +275,7 @@ namespace Coachbots.Punch
             R(PunchReply.CounterHook, 7, o => o.Focus = Focus.CounterHook, "check hook"),
             R(PunchReply.CounterAny, 7, o => o.Focus = Focus.CounterAny, "pull counter", "make him pay for that"),
             R(PunchReply.Inside, 7, o => { o.Range = RangePref.Inside; o.Aggression = Aggression.Pressure; o.Target = Target.Body; },
-              "rough him up", "bang with him", "fight fire with fire", "lean on him", "make it ugly", "dirty boxing", "hold and hit"),
+              "rough him up", "bang with him", "fight fire with fire", "lean on him", "make it ugly"),
             R(PunchReply.Outside, 7, o => { o.Range = RangePref.Outside; o.Aggression = Aggression.Patient; }, "don't trade with him", "dont trade with him", "don't stand and bang", "dont stand and bang", "don't trade", "dont trade"),
             R(PunchReply.Patient, 7, o => { o.Aggression = Aggression.Patient; o.Guard = Guard.High; }, "bank the round", "coast", "milk the clock", "don't get greedy", "dont get greedy"),
             R(PunchReply.AllOut, 7, o => o.Aggression = Aggression.AllOut, "go to the well", "now or never", "you need this round"),
@@ -285,6 +340,45 @@ namespace Coachbots.Punch
             R(PunchReply.GotIt, 2, o => o.Tempo = Tempo.Normal, "normal pace", "regular pace"),
         };
 
+        private static DirtyLevel Max(DirtyLevel a, DirtyLevel b) => a > b ? a : b;
+
+        /// <summary>
+        /// The coach yelling at the ref (phase 10): any sentence with "ref" or "referee" in it is for the ref, not the
+        /// fighter. Returns what the coach says the other man is doing (Any: just "he's fouling") or None, and the rest
+        /// of the words for the fighter.
+        /// </summary>
+        private static readonly string[] Addressing = { "ref", "referee", "reff", "refs", "ref's", "hey", "oi", "yo", "come", "on", "c'mon", "cmon", "mr", "sir" };
+
+        public static FoulKind Complaint(string words, out string rest)
+        {
+            var keep = new StringBuilder();
+            FoulKind said = FoulKind.None;
+            bool carry = false; // "Ref!" on its own: the next sentence is for him too
+            foreach (string part in (words ?? "").Split('.', '!', '?', ';'))
+            {
+                string t = Normalize(part);
+                bool mentions = t.Contains(" ref ") || t.Contains(" referee ") || t.Contains(" ref's ") || t.Contains(" refs ") || t.Contains(" reff ") || t.Contains(" ref'") || t.Contains(" refer ");
+                // Talk ABOUT the ref, to the fighter: "when the ref isn't looking", "behind the ref's back".
+                if (mentions && (t.Contains(" when the ref") || t.Contains(" behind the ref") || t.Contains(" where the ref") || t.Contains(" ref isn't") || t.Contains(" ref isnt")
+                                 || t.Contains(" ref's not") || t.Contains(" refs not") || t.Contains(" ref can't") || t.Contains(" ref cant") || t.Contains(" ref's blind")))
+                    mentions = false;
+                bool toRef = mentions || carry;
+                carry = false;
+                if (!toRef) { keep.Append(part).Append('.'); continue; }
+                if (mentions && Array.TrueForAll(t.Trim().Split(' '), w => Array.IndexOf(Addressing, w) >= 0)) { carry = true; if (said == FoulKind.None) said = FoulKind.Any; continue; }
+                bool Has(params string[] ps) { foreach (string p in ps) if (t.Contains(" " + p + " ") || t.Contains(" " + p)) return true; return false; }
+                if (Has("holding and hitting", "hitting in the clinch", "hold and hit", "holding and punching")) said = FoulKind.HoldHit;
+                else if (Has("low", "belt", "nuts", "balls", "cup", "groin", "below")) said = FoulKind.LowBlow;
+                else if (Has("headbutt", "head butt", "butting", "butted", "his head", "with the head", "using his head")) said = FoulKind.Headbutt;
+                else if (Has("back of the head", "behind the head", "rabbit")) said = FoulKind.Rabbit;
+                else if (Has("after the bell", "late", "on the break")) said = FoulKind.Late;
+                else if (Has("holding", "holds", "hold", "grabbing", "clinching", "wrestling")) said = FoulKind.Holding;
+                else said = FoulKind.Any;
+            }
+            rest = keep.ToString();
+            return said;
+        }
+
         /// <summary>Lower-case words only, apostrophes kept, everything else a space, so phrases match on word edges.</summary>
         public static string Normalize(string words)
         {
@@ -305,9 +399,10 @@ namespace Coachbots.Punch
         public static PunchOrders Keywords(string words, PunchOrders current, out PunchReply reply, out bool understood)
         {
             PunchOrders o = (current ?? new PunchOrders()).Clone();
-            string text = Normalize(words);
-            reply = PunchReply.SayAgain;
-            understood = false;
+            o.Complain = Complaint(words, out string forFighter);
+            string text = Normalize(forFighter);
+            reply = o.Complain != FoulKind.None ? PunchReply.TellHim : PunchReply.SayAgain;
+            understood = o.Complain != FoulKind.None;
             int best = -1;
             // Matches in the order they're said, so "hands up... no, elbows in" ends on elbows in.
             var hits = new List<(int at, Rule rule)>();
@@ -344,6 +439,7 @@ namespace Coachbots.Punch
             if (asked.Tempo == Tempo.Busy && Math.Max(f.Ribs[0], f.Ribs[1]) > 0.6f) return PunchReply.Ribs;
             if ((PunchMatch.IsCounterFocus(asked.Focus) || asked.Focus == Focus.Parry) && Math.Max(f.Eye[0], f.Eye[1]) > 0.7f) return PunchReply.CantSee;
             if (asked.Head == HeadMove.Weave && f.Stamina < c.WeaveMinStamina + 5f) return PunchReply.LegsGone;
+            if (asked.Dirty == DirtyLevel.Dirty && f.Stats.PointsDeducted >= 2) return PunchReply.RefOnMe; // one more and he's out: only where the ref can't see
             return null;
         }
     }

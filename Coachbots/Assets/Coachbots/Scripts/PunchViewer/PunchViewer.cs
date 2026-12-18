@@ -36,6 +36,7 @@ namespace Coachbots.PunchViewer
 
         private PunchMatch _match;
         private WireRig[] _rigs;
+        private readonly WireRig _refRig = WireRig.Referee();
         private readonly WireScene _scene = new WireScene();
         private readonly DrawList _list = new DrawList();
         private readonly System.Random _rng = new System.Random();
@@ -145,7 +146,7 @@ namespace Coachbots.PunchViewer
         {
             _seed = _rng.Next(1, int.MaxValue);
             _me = 0; _scene.Player = 0;
-            _match = new PunchMatch(new PunchConfig(), _seed, new PunchOrders(), new PunchOrders(), _title, "YOU", _opponent.Name, null, _opponent);
+            _match = new PunchMatch(new PunchConfig(), _seed, new PunchOrders(), new PunchOrders(), _title, "YOU", _opponent.Name, null, _opponent, PunchReferee.KindFor(_seed));
             _cpu = new PunchCpuCorner(1, _opponent, _seed);
             _match.GiveOrders(1, _cpu.PlanFor(_match, 1, out _firstBark), out _);
             _plan = 0; _heard = null; _rivalBark = ""; _endHandled = false; _preFightLeft = 0f; _breakSkipped = false;
@@ -173,6 +174,7 @@ namespace Coachbots.PunchViewer
             UpdateCorner();
             if (_match.IsOver && !_endHandled) { _endHandled = true; FightEnded(); }
             foreach (WireRig r in _rigs) r.Update(_match, dt, Mathf.Clamp01(_accumulator * _match.Config.TickRate));
+            if (_match.Ref != null) _refRig.UpdateRef(_match, dt);
             CrowdNoise(dt);
             _scene.People?.Update(_match, dt);
             UpdateSound();
@@ -183,7 +185,7 @@ namespace Coachbots.PunchViewer
             _canvas.PixelSize = 1080f / ph;
             _canvas.PixelOrigin = new Vector2(-_cam.pixelWidth * 0.5f * _canvas.PixelSize, -540f);
             _scene.Excitement = _excitement;
-            _scene.Build(_match, _rigs, dt, _list);
+            _scene.Build(_match, _rigs, dt, _list, _match.Ref != null ? _refRig : null);
             DrawList();
             DrawSigns();
             if (_screen == Screen.Menu) DrawMenu(); else if (_screen == Screen.Lobby) DrawLobby(); else DrawHud();
@@ -245,6 +247,7 @@ namespace Coachbots.PunchViewer
                 if (e.Type == PunchEventType.OrdersApplied && e.Fighter == _me) _cardFlash = 1f;
                 SoundFor(e);
                 if (e.Type == PunchEventType.Misheard && e.Fighter == _me) Reply(PunchReply.Dazed);
+                RefCall(e);
                 if (e.Type == PunchEventType.Stunned || e.Type == PunchEventType.HaymakerLanded) _excitement = Mathf.Max(_excitement, 0.9f);
                 if (e.Type == PunchEventType.Landed) _excitement += 0.05f + e.Value * 0.04f;
                 else if (e.Type == PunchEventType.Knockdown) _excitement = 1.2f;

@@ -52,6 +52,8 @@ namespace Coachbots.PunchWire
         public Rgba Hurt = new Rgba(1f, 0.231f, 0.306f);
         public Rgba Swelling = new Rgba(0.75f, 0.30f, 1f);
         public Rgba Flash = new Rgba(0.95f, 0.97f, 1f);
+        /// <summary>The referee (phase 10): a pale grey, out of both fighters' colours.</summary>
+        public Rgba Referee = new Rgba(0.78f, 0.80f, 0.86f);
     }
 
     /// <summary>
@@ -92,11 +94,20 @@ namespace Coachbots.PunchWire
             public WirePart Part;
             public WireRegion Region;
             public V3 Normal, Centre;
+            /// <summary>The ref's kit (phase 10): 0 the fighter's colour, 1 white, 2 black.</summary>
+            public byte Shade;
         }
+
+        /// <summary>While building the ref: the shade new faces get, and whether a prism's sides alternate white and black (the striped shirt).</summary>
+        private byte _shade;
+        private bool _stripes;
 
         // ============================================================ frame
 
-        public void Build(PunchMatch m, WireRig[] rigs, float dt, DrawList list)
+        private PunchFighter _refBody;
+
+        /// <param name="referee">The ref's figure (phase 10), or null for none.</param>
+        public void Build(PunchMatch m, WireRig[] rigs, float dt, DrawList list, WireRig referee = null)
         {
             _time += dt;
             list.Clear();
@@ -107,6 +118,11 @@ namespace Coachbots.PunchWire
             Crowd(m.Config.RingSize, list);
             Ring(m.Config.RingSize, list);
             foreach (WireRig r in rigs) if (r.Seat.HasValue) Stool(r.Seat.Value, r.SeatFacing, list);
+
+            // The ref: behind the opponent drawn first, in front of him drawn after (painter's order).
+            if (referee != null && _refBody == null) _refBody = new PunchFighter(0, "REF", m.Config, null);
+            bool refFirst = referee != null && Camera.ToCamera(referee.Position).Z > Camera.ToCamera(them.Position).Z;
+            if (refFirst) { BuildModel(referee); EmitSolid(referee, _refBody, Style.Referee, list); }
 
             // The opponent: solid, hidden lines removed.
             BuildModel(them);
@@ -120,6 +136,13 @@ namespace Coachbots.PunchWire
                 OpponentMax = new P2(MathF.Max(OpponentMax.X, q.X), MathF.Max(OpponentMax.Y, q.Y));
             }
             Head(them, out OpponentHead, out OpponentHeadDepth, out OpponentHeadVisible);
+            if (referee != null && !refFirst)
+            {
+                // In the lens's way (nearer than our own fighter): faint, like our ghost, so he never hides the fight.
+                BuildModel(referee);
+                bool inTheWay = Camera.ToCamera(referee.Position).Z < Camera.ToCamera(me.Position).Z + 40f;
+                if (inTheWay) EmitGhost(referee, _refBody, Style.Referee, list); else EmitSolid(referee, _refBody, Style.Referee, list);
+            }
             OpponentHeight = Camera.ScreenSize(190f, MathF.Max(1f, OpponentHeadDepth));
 
             // The player: a ghost in front (solid when the camera isn't behind it).
@@ -395,6 +418,7 @@ namespace Coachbots.PunchWire
         private void BuildModel(WireRig r)
         {
             _verts.Clear(); _faces.Clear();
+            if (r.IsRef) { BuildRef(r); return; }
             V3[] j = r.World;
             V3 right = r.Right, fwd = r.Forward;
 
@@ -418,6 +442,41 @@ namespace Coachbots.PunchWire
             Limb(j[(int)Joint.HipR], j[(int)Joint.KneeR], 12f, 9f, WirePart.ThighR, right);
             Limb(j[(int)Joint.KneeR], j[(int)Joint.FootR], 7.5f, 5.5f, WirePart.ShinR, right);
             Limb(j[(int)Joint.FootR], j[(int)Joint.FootR] + fwd * 17f, 5f, 4.5f, WirePart.FootR, right);
+        }
+
+        /// <summary>The referee: striped shirt, black trousers and shoes, bare hands, no gloves.</summary>
+        private void BuildRef(WireRig r)
+        {
+            V3[] j = r.World;
+            V3 right = r.Right, fwd = r.Forward;
+            V3 pelvis = j[(int)Joint.Pelvis], chest = j[(int)Joint.Chest];
+            V3 spine = (chest - pelvis).Normalized;
+
+            _shade = 2;
+            Prism(pelvis - spine * 18f, pelvis + spine * 2f, 19f, 13f, 18f, 12f, 8, right, WirePart.Trunks, false);
+            _stripes = true;
+            Prism(pelvis + spine * 2f, chest + spine * 10f, 18f, 12f, 30f, 16f, 16, right, WirePart.Torso, false);
+            Prism(j[(int)Joint.ShoulderL] - spine * 2f, j[(int)Joint.ShoulderL] + (j[(int)Joint.ElbowL] - j[(int)Joint.ShoulderL]) * 0.45f, 10f, 10f, 9f, 9f, 8, right, WirePart.UpperArmL, false);
+            Prism(j[(int)Joint.ShoulderR] - spine * 2f, j[(int)Joint.ShoulderR] + (j[(int)Joint.ElbowR] - j[(int)Joint.ShoulderR]) * 0.45f, 10f, 10f, 9f, 9f, 8, right, WirePart.UpperArmR, false);
+            _stripes = false;
+            _shade = 0;
+            Prism(j[(int)Joint.Neck], j[(int)Joint.Neck] + spine * 10f, 7f, 7f, 6f, 6f, 6, right, WirePart.Neck, false);
+            HeadModel(j[(int)Joint.Head], right, fwd);
+            Limb(j[(int)Joint.ShoulderL], j[(int)Joint.ElbowL], 7f, 6f, WirePart.UpperArmL, right);
+            Limb(j[(int)Joint.ElbowL], j[(int)Joint.GloveL], 6f, 5f, WirePart.ForearmL, right);
+            Limb(j[(int)Joint.GloveL], j[(int)Joint.GloveL] + (j[(int)Joint.GloveL] - j[(int)Joint.ElbowL]).Normalized * 9f, 5f, 4f, WirePart.ForearmL, right);
+            Limb(j[(int)Joint.ShoulderR], j[(int)Joint.ElbowR], 7f, 6f, WirePart.UpperArmR, right);
+            Limb(j[(int)Joint.ElbowR], j[(int)Joint.GloveR], 6f, 5f, WirePart.ForearmR, right);
+            Limb(j[(int)Joint.GloveR], j[(int)Joint.GloveR] + (j[(int)Joint.GloveR] - j[(int)Joint.ElbowR]).Normalized * 9f, 5f, 4f, WirePart.ForearmR, right);
+
+            _shade = 2;
+            Limb(j[(int)Joint.HipL], j[(int)Joint.KneeL], 11f, 9f, WirePart.ThighL, right);
+            Limb(j[(int)Joint.KneeL], j[(int)Joint.FootL], 8.5f, 7.5f, WirePart.ShinL, right);
+            Limb(j[(int)Joint.FootL], j[(int)Joint.FootL] + fwd * 17f, 5f, 4.5f, WirePart.FootL, right);
+            Limb(j[(int)Joint.HipR], j[(int)Joint.KneeR], 11f, 9f, WirePart.ThighR, right);
+            Limb(j[(int)Joint.KneeR], j[(int)Joint.FootR], 8.5f, 7.5f, WirePart.ShinR, right);
+            Limb(j[(int)Joint.FootR], j[(int)Joint.FootR] + fwd * 17f, 5f, 4.5f, WirePart.FootR, right);
+            _shade = 0;
         }
 
         private void Limb(V3 a, V3 b, float ra, float rb, WirePart part, V3 right) => Prism(a, b, ra, ra, rb, rb, 6, right, part, false);
@@ -462,7 +521,8 @@ namespace Coachbots.PunchWire
                     float side = V3.Dot(normal.Normalized, right);
                     if (side > 0.55f) region = WireRegion.RibsR; else if (side < -0.55f) region = WireRegion.RibsL;
                 }
-                _faces.Add(new Face { Start = start, Count = 4, Part = part, Region = region, Normal = normal.Normalized, Centre = centre });
+                byte shade = _stripes ? (byte)(i % 2 == 0 ? 1 : 2) : _shade;
+                _faces.Add(new Face { Start = start, Count = 4, Part = part, Region = region, Normal = normal.Normalized, Centre = centre, Shade = shade });
             }
             AddCap(baseA, sides, -axis, part);
             AddCap(baseB, sides, axis, part);
@@ -473,7 +533,7 @@ namespace Coachbots.PunchWire
             int start = _verts.Count;
             V3 c = V3.Zero;
             for (int i = 0; i < sides; i++) { V3 p = _verts[ringStart + i]; _verts.Add(p); c = c + p; }
-            _faces.Add(new Face { Start = start, Count = sides, Part = part, Normal = normal, Centre = c * (1f / sides) });
+            _faces.Add(new Face { Start = start, Count = sides, Part = part, Normal = normal, Centre = c * (1f / sides), Shade = _stripes ? (byte)1 : _shade });
         }
 
         /// <summary>A faceted head: jaw, cheek, brow and crown rings of eight, a chin point and a top point.</summary>
@@ -544,6 +604,15 @@ namespace Coachbots.PunchWire
                 if (!ProjectFace(face, list, out int start)) continue;
                 Rgba stroke = FaceColour(rig, f, face, colour);
                 float fade = Math.Clamp(1.15f - depth / 1400f, 0.5f, 1f);
+                if (face.Shade != 0)
+                {
+                    // The ref's kit: filled white and black panels, so the stripes read at any distance.
+                    bool white = face.Shade == 1;
+                    Rgba panel = white ? new Rgba(0.92f, 0.93f, 0.95f) : new Rgba(0.04f, 0.04f, 0.05f);
+                    Rgba edge = white ? new Rgba(0.55f, 0.57f, 0.62f) : new Rgba(0.42f, 0.44f, 0.50f);
+                    list.Items.Add(new DrawItem { Kind = DrawKind.Polygon, Start = start, Count = face.Count, Fill = panel.Scaled(fade), Stroke = edge.Scaled(fade), Width = 1.1f, Depth = depth });
+                    continue;
+                }
                 float width = Math.Clamp(Camera.ScreenSize(0.75f, depth), 1.1f, 3.2f) * (1f + 0.5f * TellAmount(rig, face.Part));
                 list.Items.Add(new DrawItem { Kind = DrawKind.Polygon, Start = start, Count = face.Count, Fill = fill, Stroke = stroke.Scaled(fade), Width = width, Depth = depth });
             }

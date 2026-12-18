@@ -71,7 +71,7 @@ namespace Coachbots.Punch
             PunchSpec p;
             bool counter = false;
             // Waiting on that punch: fire every time. Waiting on another one: mostly let it go and keep waiting.
-            float fire = WaitsOn(f.Orders.Focus, f.CounterAgainst) ? 0.95f : IsCounterFocus(f.Orders.Focus) ? 0.25f : f.Orders.Focus == Focus.Parry ? 0.7f : 0.55f;
+            float fire = WaitsOn(f.Orders.Focus, f.CounterAgainst) ? 0.95f : IsCounterFocus(f.Orders.Focus) ? 0.2f : f.Orders.Focus == Focus.Parry ? 0.7f : 0.55f;
             if (counterReady && _rng.Chance(fire + f.Style.CounterInstinct))
             {
                 // Make them pay for missing, with the punch that fits what he made miss.
@@ -140,6 +140,8 @@ namespace Coachbots.Punch
         {
             PunchOrders ord = f.Orders;
             float[] w = _weights;
+            // Told to go low: it looks for body shots to sneak under.
+            bool goingLow = DirtyOf(f) != DirtyLevel.Clean && (f.Orders.Dirty != DirtyLevel.Clean ? f.Orders.Foul : f.Style.Foul) == FoulKind.LowBlow;
             w[(int)PunchType.Jab] = 3f; w[(int)PunchType.Cross] = 2f; w[(int)PunchType.LeadHook] = 1.5f; w[(int)PunchType.RearHook] = 1f;
             w[(int)PunchType.Uppercut] = 0.7f; w[(int)PunchType.LeadBodyHook] = 1f; w[(int)PunchType.RearBodyHook] = 0.8f;
 
@@ -162,6 +164,7 @@ namespace Coachbots.Punch
                 if (ord.Focus == Focus.WorkJab && p.Type == PunchType.Jab) w[i] *= 4f;
                 if (ord.Focus == Focus.GoForKO && o.Health < 0.45f * _cfg.MaxHealth) w[i] *= p.Type == PunchType.Jab ? 0.4f : p.Damage >= 10f ? 2.2f : 1f;
                 if (o.Stunned && p.Damage >= 10f) w[i] *= 1.8f;                   // hurt: the big shots
+                if (goingLow && !head) w[i] *= 2.5f;
                 if (f.Style.Adapts) w[i] /= 1f + _cfg.CounterAdaptation * f.Countered[i]; // that one keeps getting countered
                 w[i] *= f.Style.PunchBias[i];
                 if (dist > p.Reach + f.Style.Reach + p.Lunge * 0.8f) w[i] = 0f; // out of range: not an option this time
@@ -214,6 +217,8 @@ namespace Coachbots.Punch
             f.PunchSide = PunchSideFor(f, p);
             f.PunchIsCounter = counter;
             f.PunchIsHaymaker = haymaker;
+            // Below the belt (phase 10): decided as it's thrown, from the ref's dice.
+            f.PunchFoul = p.Zone == Zone.Body && !counter && WillFoul(f, FoulKind.LowBlow, _cfg.LowBlowChance) ? FoulKind.LowBlow : FoulKind.None;
             f.PunchDamageMultiplier = damage;
             f.LungePerTick = p.Lunge / ticks;
             f.Defense = Defense.None;
@@ -280,13 +285,22 @@ namespace Coachbots.Punch
             if (!wants || Tick < f.ClinchCooldownUntil || o.Down || o.State == FighterState.WindUp) return false;
             if (f.Health >= _cfg.ClinchBelowHealth * _cfg.MaxHealth && !f.Stunned) return false;
             if (CVec.Distance(f.Position, o.Position) > _cfg.InsideDistance + 40f) return false;
+            int length = ClinchLength; // a strict ref breaks them sooner
             f.State = o.State = FighterState.Clinch;
-            f.StateTicks = o.StateTicks = f.StateTotal = o.StateTotal = _cfg.ClinchTicks;
+            f.StateTicks = o.StateTicks = f.StateTotal = o.StateTotal = length;
             f.Defense = o.Defense = Defense.None;
-            f.ClinchCooldownUntil = Tick + _cfg.ClinchTicks + 5 * _cfg.TickRate;
+            f.ClinchCooldownUntil = Tick + length + 5 * _cfg.TickRate;
             f.Health = MathF.Min(_cfg.MaxHealth, f.Health + _cfg.ClinchHealth); // catching a breath
             o.Stamina = MathF.Max(0f, o.Stamina - _cfg.ClinchStamina);           // leaned on
             Add(PunchEventType.Clinch, f.Index);
+            // Holding on too often: the ref calls it (phase 10).
+            if (++f.ClinchesThisRound == HoldingLimit + 1) // called once a round
+            {
+                f.Stats.FoulsThrown[(int)FoulKind.Holding]++;
+                f.LastFoulTick[(int)FoulKind.Holding] = Tick;
+                Add(PunchEventType.Foul, f.Index, default, (float)FoulKind.Holding);
+                CallFoul(f, FoulKind.Holding, false);
+            }
             return true;
         }
     }

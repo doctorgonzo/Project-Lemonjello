@@ -39,7 +39,7 @@ namespace Coachbots.Server
             public List<CornerLine> Report = new List<CornerLine>();
             public string Note;
             public int Request;
-            public bool Thinking, Understood;
+            public bool Thinking, Understood, Complained;
             public PunchReply KeywordReply;
             public PunchOrders Basis, Late;
         }
@@ -477,10 +477,10 @@ namespace Coachbots.Server
                     if (cd > 0f) return $"he can't take more yet ({cd:0.0} s)";
                     message = PunchVoice.Describe(_match, seat, words, k.Note);
                 }
-                k.Basis = now.Clone();
+                k.Basis = now.Next();
                 k.Late = null;
                 PunchOrders read = PunchVoice.Keywords(words, now, out PunchReply reply, out bool understood);
-                k.Understood = understood; k.KeywordReply = reply;
+                k.Understood = understood; k.KeywordReply = reply; k.Complained = read.Complain != FoulKind.None;
                 var heard = new PunchCornerInfo { Fighter = seat, Words = words, Between = stool };
                 if (understood && _match.GiveOrders(seat, read, out _) && !stool) heard.Reply = (byte)(PunchVoice.Limit(read, me, _match.Config) ?? reply);
                 ToAll(PunchCodec.Corner(heard));
@@ -547,8 +547,9 @@ namespace Coachbots.Server
             }
             PunchFighter me = _match.Fighters[seat];
             PunchOrders basis = me.PendingOrders ?? me.Orders;
-            PunchOrders ai = PunchVoice.FromWire(k.Basis ?? basis, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt, r.Head);
+            PunchOrders ai = PunchVoice.FromWire(k.Basis ?? basis, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt, r.Head, r.Dirty, r.Foul, r.Complain);
             PunchReply said = PunchVoice.ReplyFromWire(r.Reply, PunchReply.GotIt);
+            if (k.Complained) ai.Complain = FoulKind.None; // the ref heard it already
             if (k.Understood)
             {
                 if (!Same(ai, basis) && !_match.RefineOrders(seat, ai) && !_match.GiveOrders(seat, ai, out _)) k.Late = ai;
@@ -566,7 +567,7 @@ namespace Coachbots.Server
                 FighterSays(seat, k.Understood ? k.KeywordReply : PunchReply.SayAgain);
                 return;
             }
-            PunchOrders ai = PunchVoice.FromWire(k.Basis ?? _match.Fighters[seat].Orders, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt, r.Head);
+            PunchOrders ai = PunchVoice.FromWire(k.Basis ?? _match.Fighters[seat].Orders, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt, r.Head, r.Dirty, r.Foul, r.Complain);
             _match.GiveOrders(seat, ai, out _);
             // The bell may have rung while it thought: then the plan went in as an ordinary shout, and shows when it lands.
             if (_phase != PunchRoomPhase.Fighting) SyncOrders(PunchOrdersKind.Stool);
@@ -586,7 +587,7 @@ namespace Coachbots.Server
 
         private static bool Same(PunchOrders a, PunchOrders b) =>
             a.Guard == b.Guard && a.Aggression == b.Aggression && a.Target == b.Target && a.Range == b.Range && a.Tempo == b.Tempo && a.Head == b.Head
-            && a.Focus == b.Focus && a.GetUpAtCount == b.GetUpAtCount;
+            && a.Focus == b.Focus && a.GetUpAtCount == b.GetUpAtCount && a.Dirty == b.Dirty && a.Foul == b.Foul && a.Complain == b.Complain;
 
         // ------------------------------------------------------------------ the other games' features
 

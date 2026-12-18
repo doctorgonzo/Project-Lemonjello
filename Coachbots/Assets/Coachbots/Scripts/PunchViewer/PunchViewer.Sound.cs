@@ -94,7 +94,19 @@ namespace Coachbots.PunchViewer
                     break;
                 case PunchEventType.KnockOut:
                 case PunchEventType.TechnicalKnockOut:
+                case PunchEventType.Disqualified:
+                case PunchEventType.RefStoppage:
                     RingBell(3);
+                    break;
+                // Phase 10: a foul lands dull and low; the ref's time out is a single bell.
+                case PunchEventType.Foul when (FoulKind)(int)e.Value == FoulKind.Headbutt:
+                    SfxPitched(SfxId.PunchHead, 1f, 0.6f);
+                    break;
+                case PunchEventType.HeadClash:
+                    SfxPitched(SfxId.PunchHead, 0.9f, 0.55f);
+                    break;
+                case PunchEventType.PointDeducted:
+                    SfxPitched(SfxId.Bell, 0.5f, 0.7f);
                     break;
             }
         }

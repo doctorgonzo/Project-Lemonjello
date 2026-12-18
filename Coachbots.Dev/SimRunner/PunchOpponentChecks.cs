@@ -44,14 +44,21 @@ namespace Coachbots.Dev
         };
 
         /// <summary>One fight: your fighter (ordinary) on <paramref name="yours"/> (by round) against a ladder opponent and its corner. 1 win, 0.5 draw, 0 loss.</summary>
-        public static float Fight(PunchStyle opp, Func<int, PunchOrders> yours, int seed, bool title = false, Action<PunchMatch> watch = null)
+        /// <param name="tellRef">A coach who yells at the ref when his fighter is fouled (phase 10): part of the right advice against a dirty rival.</param>
+        public static float Fight(PunchStyle opp, Func<int, PunchOrders> yours, int seed, bool title = false, Action<PunchMatch> watch = null, bool tellRef = false)
         {
+            int told = -1;
             var corner = new PunchCpuCorner(1, opp, seed);
             var m = new PunchMatch(new PunchConfig(), seed, yours(1), new PunchOrders(), title, "YOU", opp.Name, null, opp);
             m.GiveOrders(1, corner.PlanFor(m, 1, out _), out _);
             while (!m.IsOver)
             {
-                if (m.Phase == PunchPhase.Fighting) { corner.During(m, out _); m.Step(); watch?.Invoke(m); continue; }
+                if (m.Phase == PunchPhase.Fighting)
+                {
+                    corner.During(m, out _);
+                    if (tellRef) told = TellRef(m, told);
+                    m.Step(); watch?.Invoke(m); continue;
+                }
                 m.GiveOrders(0, yours(m.Round + 1), out _);
                 m.GiveOrders(1, corner.PlanFor(m, m.Round + 1, out _), out _);
                 m.StartNextRound();
@@ -59,10 +66,22 @@ namespace Coachbots.Dev
             return m.Result.Winner == 0 ? 1f : m.Result.Winner < 0 ? 0.5f : 0f;
         }
 
-        public static float Score(PunchStyle opp, Func<int, PunchOrders> yours, int fights, bool title = false)
+        private static int TellRef(PunchMatch m, int told)
+        {
+            PunchFighter them = m.Fighters[1];
+            FoulKind foul = FoulKind.None;
+            int at = -1;
+            for (int k = 1; k <= (int)FoulKind.Late; k++) if (them.LastFoulTick[k] > at) { at = them.LastFoulTick[k]; foul = (FoulKind)k; }
+            if (foul == FoulKind.None || at <= told || m.Tick - at > m.Config.TickRate) return told;
+            PunchOrders o = (m.Fighters[0].PendingOrders ?? m.Fighters[0].Orders).Clone();
+            o.Complain = foul;
+            return m.GiveOrders(0, o, out _) ? at : told;
+        }
+
+        public static float Score(PunchStyle opp, Func<int, PunchOrders> yours, int fights, bool title = false, bool tellRef = false)
         {
             float s = 0f;
-            for (int seed = 1; seed <= fights; seed++) s += Fight(opp, yours, seed * 7919 + 13, title);
+            for (int seed = 1; seed <= fights; seed++) s += Fight(opp, yours, seed * 7919 + 13, title, null, tellRef);
             return s / fights;
         }
 
@@ -128,7 +147,7 @@ namespace Coachbots.Dev
             var scores = new Dictionary<string, (float plain, float answer)>();
             foreach (PunchStyle o in ladder)
             {
-                float plain = Score(o, _ => O(), Fights, o.Mirror), answer = Score(o, answers[o.Id], Fights, o.Mirror);
+                float plain = Score(o, _ => O(), Fights, o.Mirror), answer = Score(o, answers[o.Id], Fights, o.Mirror, o.Dirty != DirtyLevel.Clean);
                 scores[o.Id] = (plain, answer);
                 check($"{o.Name}: the ordinary plan struggles ({plain:P0}, vs an ordinary rival {standard:P0}) and the right advice turns it ({answer:P0})",
                     plain <= standard - 0.1f && answer >= plain + 0.2f && answer >= 0.5f);

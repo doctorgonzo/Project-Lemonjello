@@ -77,6 +77,16 @@ namespace Coachbots.PunchViewer
             [PunchReply.Ribs] = "M AY _ R IH1 B Z _ K OW1 CH",
             [PunchReply.Parry] = "P IH1 K IH NG _ DH EH M _ AO1 F",
             [PunchReply.Weave] = "M UW1 V IH NG _ M AY _ HH EH1 D",
+            [PunchReply.GoingLow] = "G OW1 IH NG _ L OW1",
+            [PunchReply.UseHead] = "Y UW1 Z IH NG _ M AY _ HH EH1 D",
+            [PunchReply.Rabbit] = "B IH HH AY1 N D _ DH AH _ HH EH1 D",
+            [PunchReply.HoldHit] = "HH OW1 L D _ AH N D _ HH IH1 T",
+            [PunchReply.LateShots] = "AE1 F T ER _ DH AH _ B EH1 L",
+            [PunchReply.FightDirty] = "W AH T EH1 V ER _ IH T _ T EY1 K S",
+            [PunchReply.Sneaky] = "W EH N _ HH IY Z _ N AA1 T _ L UH1 K IH NG",
+            [PunchReply.Clean] = "K IY1 P IH NG _ IH T _ K L IY1 N",
+            [PunchReply.RefOnMe] = "R EH1 F S _ AA1 N _ M IY _ _ K OW1 CH",
+            [PunchReply.TellHim] = "T EH1 L _ HH IH M _ _ K OW1 CH",
             [PunchReply.Plant] = "P L AE1 N T IH NG _ M AY _ F IY1 T",
             [PunchReply.CounterJab] = "W EY1 T IH NG _ AA N DH AH _ JH AE1 B",
             [PunchReply.CounterHook] = "W EY1 T IH NG _ AA N DH AH _ HH UH1 K",
@@ -302,10 +312,11 @@ namespace Coachbots.PunchViewer
             PunchFighter me = _match.Fighters[_me];
             PunchOrders now = me.PendingOrders ?? me.Orders;
             // Written before the keyword reading goes in, so the AI reads the coach's words against the real plan.
-            _aiBasis = now.Clone();
+            _aiBasis = now.Next();
             _aiNote = PunchVoice.Describe(_match, _me, words, _cornerNote);
             PunchOrders read = PunchVoice.Keywords(words, now, out PunchReply reply, out bool understood);
             _keywordUnderstood = understood;
+            _keywordComplained = read.Complain != FoulKind.None;
             if (understood)
             {
                 _match.GiveOrders(_me, read, out _);
@@ -338,8 +349,9 @@ namespace Coachbots.PunchViewer
             }
             PunchFighter me = _match.Fighters[_me];
             PunchOrders basis = me.PendingOrders ?? me.Orders;
-            PunchOrders ai = PunchVoice.FromWire(_aiBasis ?? basis, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt, r.headMove);
+            PunchOrders ai = PunchVoice.FromWire(_aiBasis ?? basis, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt, r.headMove, r.dirty, r.foul, r.complain);
             PunchReply said = PunchVoice.ReplyFromWire(r.replyId, PunchReply.GotIt);
+            if (_keywordComplained) ai.Complain = FoulKind.None; // the ref heard it already
             if (_keywordUnderstood)
             {
                 // The fighter already answered; the AI quietly corrects the plan if it read the words differently.
@@ -355,6 +367,7 @@ namespace Coachbots.PunchViewer
 
         /// <summary>An AI correction that arrived too late to refine and too early for a new order: applied when it can be.</summary>
         private PunchOrders _lateAi;
+        private bool _keywordComplained;
 
         private void ApplyLateAi()
         {
@@ -364,7 +377,7 @@ namespace Coachbots.PunchViewer
 
         private static bool Same(PunchOrders a, PunchOrders b) =>
             a.Guard == b.Guard && a.Aggression == b.Aggression && a.Target == b.Target && a.Range == b.Range && a.Tempo == b.Tempo && a.Head == b.Head
-            && a.Focus == b.Focus && a.GetUpAtCount == b.GetUpAtCount;
+            && a.Focus == b.Focus && a.GetUpAtCount == b.GetUpAtCount && a.Dirty == b.Dirty && a.Foul == b.Foul && a.Complain == b.Complain;
 
         private void Reply(PunchReply r)
         {

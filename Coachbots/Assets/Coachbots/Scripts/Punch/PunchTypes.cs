@@ -13,6 +13,15 @@ namespace Coachbots.Punch
     public enum Focus { None, CounterRight, WorkJab, GoForKO, ClinchWhenHurt, CircleLeft, CircleRight, StayOffRopes, ProtectLeft, ProtectRight, Parry, CounterJab, CounterHook, CounterAny }
     /// <summary>Head movement between punches (phase 9): planted and shelled up, ordinary, or bobbing and weaving.</summary>
     public enum HeadMove { Still, Move, Weave }
+    /// <summary>How dirty to fight (phase 10): never, only when the ref can't see it, or whenever it pays.</summary>
+    public enum DirtyLevel { Clean, Sneaky, Dirty }
+    /// <summary>
+    /// The fouls (phase 10). In orders: the one to go for (Any: whatever's there). In a complaint: what the corner says he's
+    /// doing (None: no complaint). Holding is the ref's call on a fighter who keeps clinching, never ordered.
+    /// </summary>
+    public enum FoulKind { None, LowBlow, Headbutt, Rabbit, HoldHit, Late, Holding, Any }
+    /// <summary>The referee's way (phase 10): sees more and stops sooner, or lets them fight.</summary>
+    public enum RefKind { Fair, Strict, LetsThemFight }
 
     public enum Side { Left, Right }
     public enum Zone { Head, Body }
@@ -33,13 +42,21 @@ namespace Coachbots.Punch
         public Tempo Tempo = Tempo.Normal;
         public Focus Focus = Focus.None;
         public HeadMove Head = HeadMove.Move;
+        /// <summary>Phase 10: how dirty to fight, and the foul to go for.</summary>
+        public DirtyLevel Dirty = DirtyLevel.Clean;
+        public FoulKind Foul = FoulKind.Any;
+        /// <summary>The corner shouting at the ref (phase 10): heard once when the order goes in, then cleared. None = no complaint.</summary>
+        public FoulKind Complain = FoulKind.None;
         /// <summary>When knocked down, don't get up before this count (0 = as soon as possible). "Stay down till eight" = 8.</summary>
         public int GetUpAtCount;
 
         public PunchOrders Clone() => (PunchOrders)MemberwiseClone();
 
+        /// <summary>A new plan built from this one: the same orders, without the last words for the ref (they were said once).</summary>
+        public PunchOrders Next() { PunchOrders o = Clone(); o.Complain = FoulKind.None; return o; }
+
         public override string ToString() =>
-            $"guard {Guard}, {Aggression}, target {Target}, {Range}, tempo {Tempo}" + (Head != HeadMove.Move ? $", head {Head}" : "") + (Focus != Focus.None ? $", {Focus}" : "") + (GetUpAtCount > 0 ? $", up at {GetUpAtCount}" : "");
+            $"guard {Guard}, {Aggression}, target {Target}, {Range}, tempo {Tempo}" + (Head != HeadMove.Move ? $", head {Head}" : "") + (Dirty != DirtyLevel.Clean ? $", {Dirty} ({Foul})" : "") + (Complain != FoulKind.None ? $", ref: {Complain}" : "") + (Focus != Focus.None ? $", {Focus}" : "") + (GetUpAtCount > 0 ? $", up at {GetUpAtCount}" : "");
     }
 
     /// <summary>One punch's timing and numbers. Times are in ticks.</summary>
@@ -73,6 +90,9 @@ namespace Coachbots.Punch
         Clinch, Knockdown, GetUp, KnockOut, TechnicalKnockOut, RoundEnd, FightEnd, OrdersHeard, OrdersApplied,
         // Phase 9: defence craft and haymakers.
         Parried, Weaved, Stunned, StunCleared, Misheard, Haymaker, HaymakerLanded,
+        // Phase 10: fouls and the referee. Value carries the FoulKind where there is one.
+        Foul, FoulSeen, Warning, PointDeducted, Disqualified, RefBreak, RefTime, RefResume, RefWatching, CornerWarned,
+        Cut, HeadClash, DoctorCheck, RefStoppage,
     }
 
     /// <summary>What opened a fighter's counter window (phase 9): the counter it throws fits it.</summary>
@@ -101,7 +121,7 @@ namespace Coachbots.Punch
         public override string ToString() => $"r{Round} t{Tick} {Type} f{Fighter} {Punch} {Value:0.#} {Side}";
     }
 
-    public enum FightEnding { None, KnockOut, TechnicalKnockOut, Decision, Draw }
+    public enum FightEnding { None, KnockOut, TechnicalKnockOut, Decision, Draw, Disqualification, NoContest, TechnicalDecision }
 
     public sealed class PunchResult
     {

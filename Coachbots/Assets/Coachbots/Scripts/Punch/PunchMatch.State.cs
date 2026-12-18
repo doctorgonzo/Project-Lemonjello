@@ -35,7 +35,16 @@ namespace Coachbots.Punch
                 w.Write((byte)f.CounterOff); w.Write((byte)f.CounterAgainst);
                 for (int i = 0; i < f.Countered.Length; i++) w.Write(f.Countered[i]);
                 w.Write(f.PunchIsHaymaker); w.Write(f.HaymakerReadyAt); w.Write(f.StunTicks); w.Write(f.StunTotal); w.Write(f.Burst); w.Write(f.StunImmuneUntil);
+                // Phase 10.
+                w.Write((byte)f.PunchFoul); w.Write(f.NextFoulAt);
+                for (int i = 0; i < f.LastFoulTick.Length; i++) w.Write(f.LastFoulTick[i]);
+                for (int s = 0; s < 2; s++) { w.Write(f.Cut[s]); w.Write((byte)f.CutCause[s]); }
+                w.Write(f.PointsOffThisRound); w.Write(f.ClinchesThisRound); w.Write(f.StunShots); w.Write(f.LastCleanHitTick);
+                w.Write(f.Stats.Warnings); w.Write(f.Stats.PointsDeducted); w.Write(f.Stats.Knockdowns);
             }
+            w.Write(_refRng.State); w.Write((byte)Ref.Kind); w.Write(Ref.Position.X); w.Write(Ref.Position.Y); w.Write(Ref.SideSign);
+            for (int i = 0; i < 2; i++) { w.Write(Ref.Watch[i]); w.Write(Ref.Annoyed[i]); w.Write(Ref.CornerWarned[i]); }
+            w.Write(Ref.TimeTicks); w.Write(Ref.TimeFor); w.Write(Ref.DoctorAfter); w.Write(Ref.Offset); w.Write(Ref.NextThink);
             w.Write(_roundScores.Count);
             foreach (int[] card in _roundScores) { w.Write(card[0]); w.Write(card[1]); }
             w.Write(Result != null);
@@ -70,7 +79,16 @@ namespace Coachbots.Punch
                 f.CounterOff = (CounterOpening)Math.Min(r.ReadByte(), (byte)CounterOpening.StepBack); f.CounterAgainst = (PunchType)Math.Min(r.ReadByte(), (byte)6);
                 for (int i = 0; i < f.Countered.Length; i++) f.Countered[i] = r.ReadSingle();
                 f.PunchIsHaymaker = r.ReadBoolean(); f.HaymakerReadyAt = r.ReadInt32(); f.StunTicks = r.ReadInt32(); f.StunTotal = r.ReadInt32(); f.Burst = r.ReadSingle(); f.StunImmuneUntil = r.ReadInt32();
+                f.PunchFoul = (FoulKind)Math.Min(r.ReadByte(), (byte)FoulKind.Any); f.NextFoulAt = r.ReadInt32();
+                for (int i = 0; i < f.LastFoulTick.Length; i++) f.LastFoulTick[i] = r.ReadInt32();
+                for (int s = 0; s < 2; s++) { f.Cut[s] = r.ReadSingle(); f.CutCause[s] = Math.Min(r.ReadByte(), (byte)3); }
+                f.PointsOffThisRound = r.ReadInt32(); f.ClinchesThisRound = r.ReadInt32(); f.StunShots = r.ReadInt32(); f.LastCleanHitTick = r.ReadInt32();
+                f.Stats.Warnings = r.ReadInt32(); f.Stats.PointsDeducted = r.ReadInt32(); f.Stats.Knockdowns = r.ReadInt32();
             }
+            _refRng.SetState(r.ReadUInt64()); Ref.Kind = (RefKind)Math.Min(r.ReadByte(), (byte)2);
+            Ref.Position = new CVec(r.ReadSingle(), r.ReadSingle()); Ref.SideSign = r.ReadSingle() < 0f ? -1f : 1f;
+            for (int i = 0; i < 2; i++) { Ref.Watch[i] = r.ReadSingle(); Ref.Annoyed[i] = r.ReadSingle(); Ref.CornerWarned[i] = r.ReadBoolean(); }
+            Ref.TimeTicks = r.ReadInt32(); Ref.TimeFor = r.ReadInt32(); Ref.DoctorAfter = r.ReadBoolean(); Ref.Offset = r.ReadSingle(); Ref.NextThink = r.ReadInt32();
             int cards = Math.Clamp(r.ReadInt32(), 0, 64);
             _roundScores.Clear();
             for (int i = 0; i < cards; i++) _roundScores.Add(new[] { r.ReadInt32(), r.ReadInt32() });
@@ -87,6 +105,7 @@ namespace Coachbots.Punch
         {
             w.Write((byte)o.Guard); w.Write((byte)o.Aggression); w.Write((byte)o.Target); w.Write((byte)o.Range);
             w.Write((byte)o.Tempo); w.Write((byte)o.Focus); w.Write(o.GetUpAtCount); w.Write((byte)o.Head);
+            w.Write((byte)o.Dirty); w.Write((byte)o.Foul); w.Write((byte)o.Complain);
         }
 
         private static PunchOrders ReadOrders(BinaryReader r) => new PunchOrders
@@ -95,6 +114,8 @@ namespace Coachbots.Punch
             Target = (Target)Math.Min(r.ReadByte(), (byte)4), Range = (RangePref)Math.Min(r.ReadByte(), (byte)2),
             Tempo = (Tempo)Math.Min(r.ReadByte(), (byte)2), Focus = (Focus)Math.Min(r.ReadByte(), (byte)Focus.CounterAny), GetUpAtCount = Math.Clamp(r.ReadInt32(), 0, 9),
             Head = (HeadMove)Math.Min(r.ReadByte(), (byte)HeadMove.Weave),
+            Dirty = (DirtyLevel)Math.Min(r.ReadByte(), (byte)DirtyLevel.Dirty), Foul = (FoulKind)Math.Min(r.ReadByte(), (byte)FoulKind.Any),
+            Complain = (FoulKind)Math.Min(r.ReadByte(), (byte)FoulKind.Any),
         };
     }
 }

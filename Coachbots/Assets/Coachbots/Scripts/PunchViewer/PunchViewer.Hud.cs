@@ -57,6 +57,8 @@ namespace Coachbots.PunchViewer
                 foreach (int[] c in _match.RoundScores) { p0 += c[0]; p1 += c[1]; }
                 _canvas.Text($"CARDS {p0}-{p1}", new Vector2(0f, 438f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
             }
+            if (_match.Ref != null && fighting)
+                _canvas.Text($"REF {_match.Ref.Name}  ·  {PunchReferee.Describe(_match.Ref.Kind).Split(':')[0]}", new Vector2(0f, 424f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
         }
 
         /// <summary>Name, health, gas, knockdowns and the damage diagram, anchored at a top corner.</summary>
@@ -81,6 +83,13 @@ namespace Coachbots.PunchViewer
             Diagram(f, at + new Vector2(dir * (BarW + 80f), -26f), team);
             if (f.Stunned && !f.Down && Mathf.Repeat(Time.unscaledTime, 0.5f) < 0.33f)
                 _canvas.Text("STUNNED", at + new Vector2(0f, -78f), 12f, NeonPalette.Red, align, 0.9f);
+            // Phase 10: the ref's book on him, and a cut.
+            string book = "";
+            if (f.Stats.Warnings > 0) book += $"WARNED x{f.Stats.Warnings}";
+            if (f.Stats.PointsDeducted > 0) book += (book.Length > 0 ? "  ·  " : "") + $"-{f.Stats.PointsDeducted} PT" + (f.Stats.PointsDeducted >= _match.DqPoints - 1 ? " · ONE FROM DQ" : "");
+            float cut = Mathf.Max(f.Cut[0], f.Cut[1]);
+            if (cut > 0.15f) book += (book.Length > 0 ? "  ·  " : "") + (cut > 0.6f ? "BAD CUT" : "CUT");
+            if (book.Length > 0) _canvas.Text(book, at + new Vector2(0f, -96f), 10f, f.Stats.PointsDeducted > 0 ? NeonPalette.Red : NeonPalette.Amber, align, 0.3f);
 
         }
 
@@ -181,8 +190,54 @@ namespace Coachbots.PunchViewer
 
         // ============================================================ centre messages
 
+        // ------------------------------------------------------------ the ref's calls (phase 10)
+
+        private string _refCall;
+        private float _refCallUntil;
+        private Color _refCallColour;
+
+        private static string FoulName(float v) => (FoulKind)(int)v switch
+        {
+            FoulKind.LowBlow => "LOW BLOW",
+            FoulKind.Headbutt => "HEADBUTT",
+            FoulKind.Rabbit => "RABBIT PUNCH",
+            FoulKind.HoldHit => "HOLDING AND HITTING",
+            FoulKind.Late => "LATE SHOT",
+            FoulKind.Holding => "HOLDING",
+            _ => "FOUL",
+        };
+
+        /// <summary>A big call in the middle of the screen for what the ref does; the crowd reacts to fouls.</summary>
+        private void RefCall(PunchEvent e)
+        {
+            string who = e.Fighter == 0 || e.Fighter == 1 ? _match.Fighters[e.Fighter].Name.ToUpperInvariant() : "";
+            void Call(string text, Color c, float secs = 2f) { _refCall = text; _refCallColour = c; _refCallUntil = Time.unscaledTime + secs; }
+            switch (e.Type)
+            {
+                case PunchEventType.Foul: _excitement = Mathf.Max(_excitement, 0.6f); break;
+                case PunchEventType.RefBreak: Call("BREAK!", NeonPalette.Bright, 1f); break;
+                case PunchEventType.RefTime: Call("TIME!", NeonPalette.Bright, 1.4f); break;
+                case PunchEventType.Warning: Call($"WARNING · {FoulName(e.Value)} · {who}", NeonPalette.Amber); break;
+                case PunchEventType.PointDeducted: Call($"POINT DEDUCTED · {FoulName(e.Value)} · {who}", NeonPalette.Red, 2.6f); break;
+                case PunchEventType.Disqualified: Call($"{who} DISQUALIFIED", NeonPalette.Red, 4f); break;
+                case PunchEventType.CornerWarned: Call($"REF WARNS {who}'S CORNER", NeonPalette.Amber); break;
+                case PunchEventType.RefWatching: Call($"REF WATCHING {who}", NeonPalette.TextDim, 1.6f); break;
+                case PunchEventType.HeadClash: Call("CLASH OF HEADS", NeonPalette.Amber, 1.6f); break;
+                case PunchEventType.Cut: Call($"{who} IS CUT", NeonPalette.Red, 1.6f); break;
+                case PunchEventType.DoctorCheck: Call(e.Value > 0.5f ? "THE DOCTOR STOPS IT" : "THE DOCTOR LOOKS · FIGHT ON", e.Value > 0.5f ? NeonPalette.Red : NeonPalette.Amber, 2.4f); break;
+                case PunchEventType.RefStoppage: Call("THE REFEREE STOPS IT", NeonPalette.Red, 3f); break;
+            }
+        }
+
         private void DrawCentreMessages()
         {
+            if (Time.unscaledTime < _refCallUntil && !string.IsNullOrEmpty(_refCall))
+            {
+                float a = Mathf.Clamp01((_refCallUntil - Time.unscaledTime) / 0.4f);
+                _canvas.Text(_refCall, new Vector2(0f, 340f), 22f, NeonPalette.WithAlpha(_refCallColour, a), TextAlign.Center, 0.8f);
+            }
+            if (_match.Ref != null && _match.Ref.TimeTicks > 0 && !_match.IsOver)
+                _canvas.Text("TIME OUT", new Vector2(0f, 414f), 12f, NeonPalette.Amber, TextAlign.Center, 0.5f);
             if (_paused) _canvas.Text("PAUSED", new Vector2(0f, 330f), 30f, NeonPalette.Bright, TextAlign.Center, 0.8f);
             if (Time.unscaledTime < _noteUntil) _canvas.Text(_note, new Vector2(0f, 390f), 14f, NeonPalette.Amber, TextAlign.Center, 0.5f);
             if (_roundBanner > 0f && _match.Phase == PunchPhase.Fighting)
@@ -226,6 +281,8 @@ namespace Coachbots.PunchViewer
             _canvas.Text("YOUR CORNER", new Vector2(-60f, 30f), 9f, NeonPalette.TextDim, TextAlign.Right, 0f);
             _canvas.Text(_opponent.Nickname.Length > 0 ? $"\"{_opponent.Nickname}\"" : "THEIR CORNER", new Vector2(60f, 30f), 9f, NeonPalette.TextDim, TextAlign.Left, 0f);
             if (_career) _canvas.Text($"CAREER  ·  FIGHT {PunchOpponents.Ladder().FindIndex(s => s.Id == _opponent.Id) + 1} OF {PunchOpponents.Ladder().Count}", new Vector2(0f, 160f), 11f, NeonPalette.Amber, TextAlign.Center, 0.3f);
+            if (_match.Ref != null)
+                _canvas.Text($"REFEREE  {_match.Ref.Name}  ·  {PunchReferee.Describe(_match.Ref.Kind).Split(':')[0]}", new Vector2(0f, -10f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
             if (_introLeft < 1.4f)
             {
                 float a = Mathf.Clamp01((1.4f - _introLeft) / 0.3f);
@@ -325,6 +382,9 @@ namespace Coachbots.PunchViewer
                 };
                 if (l.StunsScored > 0) rows.Add(("STUNNED HIM", l.StunsScored.ToString()));
                 if (l.KnockdownsScored > 0) rows.Add(("KNOCKDOWNS", l.KnockdownsScored.ToString()));
+                // Fair play (phase 10).
+                rows.Add(("FOULS · REF SAW", $"{l.Fouls} · {l.FoulsSeen}"));
+                if (l.Warnings > 0 || l.PointsOff > 0) rows.Add(("WARNINGS · POINTS OFF", $"{l.Warnings} · {l.PointsOff}"));
                 float ry = y - 34f;
                 foreach (var (k, v) in rows)
                 {

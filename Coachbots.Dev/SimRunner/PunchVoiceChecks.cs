@@ -38,6 +38,21 @@ namespace Coachbots.Dev
             Case[] cases =
             {
                 C("Hands up!", o => o.Guard == Guard.High, PunchReply.HandsUp),
+                // Phase 10: dirty orders, and words for the ref (which don't touch the plan).
+                C("hit him low when the ref isn't looking", o => o.Dirty == DirtyLevel.Sneaky && o.Foul == FoulKind.LowBlow && o.Target == Target.Mixed),
+                C("go low, go downstairs", o => o.Dirty == DirtyLevel.Clean && o.Target == Target.Body, PunchReply.ToTheBody),
+                C("use your head on him", o => o.Foul == FoulKind.Headbutt && o.Dirty != DirtyLevel.Clean && o.Target == Target.Mixed, PunchReply.UseHead),
+                C("fight dirty, whatever it takes", o => o.Dirty == DirtyLevel.Dirty, PunchReply.FightDirty),
+                C("hold and hit, dirty boxing", o => o.Foul == FoulKind.HoldHit && o.Focus == Focus.ClinchWhenHurt, PunchReply.HoldHit),
+                C("hit him on the break", o => o.Foul == FoulKind.Late, PunchReply.LateShots),
+                C("rabbit punch him when he ducks", o => o.Foul == FoulKind.Rabbit, PunchReply.Rabbit),
+                C("keep it clean, you're gonna get disqualified", o => o.Dirty == DirtyLevel.Clean, PunchReply.Clean, new PunchOrders { Dirty = DirtyLevel.Dirty, Foul = FoulKind.Headbutt }),
+                C("REF! He's hitting low!", o => o.Complain == FoulKind.LowBlow && o.Target == Target.Mixed && o.Dirty == DirtyLevel.Clean, PunchReply.TellHim),
+                C("come on ref he's using his head", o => o.Complain == FoulKind.Headbutt && o.Target == Target.Mixed, PunchReply.TellHim),
+                C("Ref, he's holding! Get inside and work the body", o => o.Complain == FoulKind.Holding && o.Range == RangePref.Inside && o.Target == Target.Body),
+                C("referee watch the back of the head", o => o.Complain == FoulKind.Rabbit),
+                C("he's cheating ref, he's fucking cheating", o => o.Complain == FoulKind.Any, PunchReply.TellHim),
+                C("back to basics", o => o.Dirty == DirtyLevel.Clean && o.Foul == FoulKind.Any, PunchReply.Steady, new PunchOrders { Dirty = DirtyLevel.Sneaky, Foul = FoulKind.LowBlow }),
                 C("keep your hands up and jab", o => o.Guard == Guard.High && o.Focus == Focus.WorkJab),
                 C("Go to the body, go to the body!", o => o.Target == Target.Body, PunchReply.ToTheBody),
                 C("elbows in, he's going to the body", o => o.Guard == Guard.Low && o.Target == Target.Mixed && o.Focus == Focus.None, PunchReply.ElbowsIn),
@@ -144,6 +159,11 @@ namespace Coachbots.Dev
             foreach (RangePref r in Enum.GetValues(typeof(RangePref))) round &= PunchVoice.FromWire(null, null, null, null, PunchVoice.Wire(r), null, null, -1).Range == r;
             foreach (Tempo t in Enum.GetValues(typeof(Tempo))) round &= PunchVoice.FromWire(null, null, null, null, null, PunchVoice.Wire(t), null, -1).Tempo == t;
             foreach (Focus f in Enum.GetValues(typeof(Focus))) round &= PunchVoice.FromWire(null, null, null, null, null, null, PunchVoice.Wire(f), -1).Focus == f;
+            foreach (DirtyLevel d in Enum.GetValues(typeof(DirtyLevel))) round &= PunchVoice.FromWire(null, null, null, null, null, null, null, -1, null, PunchVoice.Wire(d)).Dirty == d;
+            foreach (FoulKind k in new[] { FoulKind.LowBlow, FoulKind.Headbutt, FoulKind.Rabbit, FoulKind.HoldHit, FoulKind.Late, FoulKind.Any })
+                round &= PunchVoice.FromWire(null, null, null, null, null, null, null, -1, null, null, PunchVoice.Wire(k)).Foul == k
+                         && PunchVoice.FromWire(null, null, null, null, null, null, null, -1, null, null, null, PunchVoice.Wire(k)).Complain == k;
+            round &= PunchVoice.FromWire(new PunchOrders { Complain = FoulKind.LowBlow }, null, null, null, null, null, null, -1).Complain == FoulKind.None; // never carried over
             foreach (PunchReply r in Enum.GetValues(typeof(PunchReply))) round &= PunchVoice.ReplyFromWire(PunchVoice.Wire(r), PunchReply.SayAgain) == r;
             check("punch voice: every order and reply has a wire name that reads back the same", sizes && round);
 
