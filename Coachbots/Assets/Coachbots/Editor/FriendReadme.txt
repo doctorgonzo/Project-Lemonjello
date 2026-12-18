@@ -75,6 +75,13 @@ MICROPHONE AND SPEAKERS
   OPTIONS), the MICROPHONE row picks a microphone for the game
   alone and leaves Windows as it is.
 
+WINDOW AND SCREEN SIZE
+  The game opens in a 1600 x 900 window, or the biggest size that
+  fits if your screen is smaller. OPTIONS on the title has two
+  rows for it: DISPLAY switches between a window and fullscreen,
+  and SIZE picks the size. Fullscreen draws the game at that size
+  and stretches it to fill the screen. Your choice is remembered.
+
 UPDATES
   When there's a new version, the title screen shows
   NEW VERSION - UPDATE. Click it (or press U): the game downloads

@@ -210,7 +210,24 @@ namespace Coachbots.BuildTools
                     targetGroup = BuildTargetGroup.Standalone,
                     options = BuildOptions.None, // a release player: no development console, no script debugging
                 };
-                BuildReport report = BuildPipeline.BuildPlayer(options);
+                // The game opens in a 1600x900 window (designer 2026-12-18; the player changes it in OPTIONS, see
+                // DisplaySettings, which also sets it at every start). The project's own settings are put back after.
+                FullScreenMode wasMode = PlayerSettings.fullScreenMode;
+                int wasW = PlayerSettings.defaultScreenWidth, wasH = PlayerSettings.defaultScreenHeight;
+                bool wasNative = PlayerSettings.defaultIsNativeResolution;
+                BuildReport report;
+                try
+                {
+                    PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+                    PlayerSettings.defaultIsNativeResolution = false;
+                    PlayerSettings.defaultScreenWidth = 1600; PlayerSettings.defaultScreenHeight = 900;
+                    report = BuildPipeline.BuildPlayer(options);
+                }
+                finally
+                {
+                    PlayerSettings.fullScreenMode = wasMode; PlayerSettings.defaultIsNativeResolution = wasNative;
+                    PlayerSettings.defaultScreenWidth = wasW; PlayerSettings.defaultScreenHeight = wasH;
+                }
                 BuildSummary summary = report.summary;
                 if (summary.result != BuildResult.Succeeded)
                     return $"The build {summary.result.ToString().ToLowerInvariant()} with {summary.totalErrors} error(s). The Console has the details.";
