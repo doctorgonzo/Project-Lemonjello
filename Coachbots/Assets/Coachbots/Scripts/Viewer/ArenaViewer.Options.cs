@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Coachbots.Audio;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -6,7 +7,8 @@ using UnityEngine.InputSystem;
 namespace Coachbots.Viewer
 {
     /// <summary>
-    /// OPTIONS (from the title): music and sound volume, and the MUSIC TEST screen, which plays any song, skips
+    /// OPTIONS (from the title): music and sound volume, which microphone and speakers Windows uses (see
+    /// <see cref="AudioDevices"/>), and the MUSIC TEST screen, which plays any song, skips
     /// sections, and switches each layer and the coaching calm on and off for listening.
     /// </summary>
     public sealed partial class ArenaViewer
@@ -17,6 +19,10 @@ namespace Coachbots.Viewer
         private Rect _musicSlider, _soundSlider;
         private int _testSong = -1, _testMutes;
         private bool _testCalm;
+        private const int OptionRows = 6; // music, sound, microphone, speakers, music test, back
+        private List<AudioDevices.Device> _mics = new List<AudioDevices.Device>(), _speakers = new List<AudioDevices.Device>();
+        private int _micAt = -1, _speakerAt = -1;
+        private string _deviceNote;
 
         private static readonly (string label, int bit)[] TestLayers =
         {
@@ -25,7 +31,25 @@ namespace Coachbots.Viewer
             ("TAPE HISS", MusicEngine.HissBit), ("VOICE", MusicEngine.VoiceBit),
         };
 
-        private void OpenOptions() { _optionsOpen = true; _optionsFocus = 0; }
+        private void OpenOptions() { _optionsOpen = true; _optionsFocus = 0; _deviceNote = null; ReadDevices(); }
+
+        private void ReadDevices()
+        {
+            _mics = AudioDevices.List(true, out _micAt);
+            _speakers = AudioDevices.List(false, out _speakerAt);
+        }
+
+        /// <summary>The next (or previous) microphone or speakers becomes Windows' default, for the whole PC.</summary>
+        private void StepDevice(bool microphone, int dir)
+        {
+            List<AudioDevices.Device> list = microphone ? _mics : _speakers;
+            if (list.Count == 0) return;
+            int at = microphone ? _micAt : _speakerAt;
+            int next = ((at < 0 ? 0 : at + dir) % list.Count + list.Count) % list.Count;
+            bool ok = AudioDevices.SetDefault(list[next].Id);
+            ReadDevices();
+            _deviceNote = ok ? null : "WINDOWS WOULDN'T SWITCH IT  ·  SET IT IN WINDOWS' SOUND SETTINGS";
+        }
 
         private void CloseOptions()
         {
@@ -75,15 +99,17 @@ namespace Coachbots.Viewer
             if (k != null)
             {
                 if (k.escapeKey.wasPressedThisFrame) { CloseOptions(); return; }
-                if (k.downArrowKey.wasPressedThisFrame || k.tabKey.wasPressedThisFrame) _optionsFocus = (_optionsFocus + 1) % 4;
-                if (k.upArrowKey.wasPressedThisFrame) _optionsFocus = (_optionsFocus + 3) % 4;
+                if (k.downArrowKey.wasPressedThisFrame || k.tabKey.wasPressedThisFrame) _optionsFocus = (_optionsFocus + 1) % OptionRows;
+                if (k.upArrowKey.wasPressedThisFrame) _optionsFocus = (_optionsFocus + OptionRows - 1) % OptionRows;
                 int dir = k.rightArrowKey.wasPressedThisFrame ? 1 : k.leftArrowKey.wasPressedThisFrame ? -1 : 0;
                 if (dir != 0 && _optionsFocus == 0) SetMusicVolume(_musicVolume + 0.05f * dir);
                 if (dir != 0 && _optionsFocus == 1) SetSoundVolume(_soundVolume + 0.05f * dir);
+                if (dir != 0 && (_optionsFocus == 2 || _optionsFocus == 3)) StepDevice(_optionsFocus == 2, dir);
                 if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)
                 {
-                    if (_optionsFocus == 2) { OpenMusicTest(); return; }
-                    if (_optionsFocus == 3) { CloseOptions(); return; }
+                    if (_optionsFocus == 2 || _optionsFocus == 3) StepDevice(_optionsFocus == 2, 1);
+                    if (_optionsFocus == 4) { OpenMusicTest(); return; }
+                    if (_optionsFocus == 5) { CloseOptions(); return; }
                 }
             }
 
@@ -116,17 +142,38 @@ namespace Coachbots.Viewer
             Vector2 c = new Vector2(w * 0.5f, h * 0.5f);
             if (_musicTestOpen) { DrawMusicTest(c); return; }
 
-            _canvas.FillRect(c + new Vector2(-330f, -260f), c + new Vector2(330f, 220f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.85f));
-            _canvas.Rect(c + new Vector2(-330f, -260f), c + new Vector2(330f, 220f), 2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.9f), 1f);
-            _canvas.Text("OPTIONS", c + new Vector2(0f, 160f), 30f, NeonPalette.Bright, TextAlign.Center, 1.2f, 0.15f);
+            _canvas.FillRect(c + new Vector2(-380f, -330f), c + new Vector2(380f, 290f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.85f));
+            _canvas.Rect(c + new Vector2(-380f, -330f), c + new Vector2(380f, 290f), 2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.9f), 1f);
+            _canvas.Text("OPTIONS", c + new Vector2(0f, 230f), 30f, NeonPalette.Bright, TextAlign.Center, 1.2f, 0.15f);
 
-            _musicSlider = DrawSlider(c + new Vector2(0f, 90f), "MUSIC", _musicVolume, _optionsFocus == 0);
-            _soundSlider = DrawSlider(c + new Vector2(0f, 10f), "SOUND", _soundVolume, _optionsFocus == 1);
-            _canvas.Text("MENU BLIPS AND MATCH SOUND EFFECTS", c + new Vector2(0f, -30f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            _musicSlider = DrawSlider(c + new Vector2(0f, 160f), "MUSIC", _musicVolume, _optionsFocus == 0);
+            _soundSlider = DrawSlider(c + new Vector2(0f, 90f), "SOUND", _soundVolume, _optionsFocus == 1);
+            _canvas.Text("MENU BLIPS AND MATCH SOUND EFFECTS", c + new Vector2(0f, 54f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
 
-            NetButton(new Rect(c.x - 160f, c.y - 110f, 320f, 54f), "MUSIC TEST", NeonPalette.Energy, _music != null, OpenMusicTest, _optionsFocus == 2);
-            NetButton(new Rect(c.x - 160f, c.y - 180f, 320f, 54f), "BACK", NeonPalette.TextDim, true, CloseOptions, _optionsFocus == 3);
-            _canvas.Text("UP/DOWN CHOOSE  ·  LEFT/RIGHT OR DRAG TO SET  ·  ENTER  ·  ESC BACK", c + new Vector2(0f, -238f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            DrawDevicePicker(c + new Vector2(0f, 0f), "MICROPHONE", true, _optionsFocus == 2);
+            DrawDevicePicker(c + new Vector2(0f, -60f), "SPEAKERS", false, _optionsFocus == 3);
+            _canvas.Text(_deviceNote ?? (AudioDevices.Supported ? "THIS CHANGES WINDOWS' DEFAULT DEVICE, FOR EVERYTHING ON THIS PC" : "SET THESE IN YOUR SYSTEM'S SOUND SETTINGS"),
+                c + new Vector2(0f, -100f), 8f, _deviceNote != null ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Center, 0.1f);
+
+            NetButton(new Rect(c.x - 160f, c.y - 180f, 320f, 54f), "MUSIC TEST", NeonPalette.Energy, _music != null, OpenMusicTest, _optionsFocus == 4);
+            NetButton(new Rect(c.x - 160f, c.y - 250f, 320f, 54f), "BACK", NeonPalette.TextDim, true, CloseOptions, _optionsFocus == 5);
+            _canvas.Text("UP/DOWN CHOOSE  ·  LEFT/RIGHT OR CLICK TO SET  ·  ENTER  ·  ESC BACK", c + new Vector2(0f, -308f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+        }
+
+        /// <summary>One device row: its name between a previous and a next button.</summary>
+        private void DrawDevicePicker(Vector2 at, string label, bool microphone, bool focused)
+        {
+            List<AudioDevices.Device> list = microphone ? _mics : _speakers;
+            int cur = microphone ? _micAt : _speakerAt;
+            Color col = focused ? NeonPalette.Bright : NeonPalette.Text;
+            _canvas.Text(label, at + new Vector2(-340f, -6f), 13f, col, TextAlign.Left, focused ? 0.8f : 0.4f);
+            string name = list.Count == 0 ? "NONE FOUND" : cur < 0 ? "NONE CHOSEN" : list[cur].Name.ToUpperInvariant();
+            if (name.Length > 34) name = name.Substring(0, 33) + "...";
+            bool many = list.Count > 1 || (list.Count == 1 && cur < 0);
+            NetButton(new Rect(at.x - 170f, at.y - 20f, 40f, 40f), "<", NeonPalette.Energy, many, () => StepDevice(microphone, -1), false, 12f);
+            _canvas.Text(name, at + new Vector2(85f, -5f), 10f, list.Count == 0 ? NeonPalette.TextDim : NeonPalette.Energy, TextAlign.Center, focused ? 0.7f : 0.35f);
+            NetButton(new Rect(at.x + 300f, at.y - 20f, 40f, 40f), ">", NeonPalette.Energy, many, () => StepDevice(microphone, 1), false, 12f);
+            if (list.Count > 1 && cur >= 0) _canvas.Text($"{cur + 1}/{list.Count}", at + new Vector2(85f, -24f), 7f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
         }
 
         /// <summary>A labelled volume slider; returns its track (for clicks and drags).</summary>
