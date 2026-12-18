@@ -346,7 +346,10 @@ namespace Coachbots.PunchViewer
             if (Desk.Bets.Count == 0 && !_match.IsOver) _canvas.Text("NO BETS ON THIS ONE  ·  THE BOOK OPENS IN THE BREAK", new Vector2(x0, y), 10f, NeonPalette.TextDim, TextAlign.Left, 0f);
         }
 
-        /// <summary>The bookie's question: answer buttons with the bonus each pays, the lock countdown, then the result.</summary>
+        /// <summary>
+        /// The bookie's question: answer buttons with the bonus each pays and the lock countdown. The window goes away as
+        /// soon as it's locked in, by a pick or by the clock (designer 2026-12-17); the result shows at the bell.
+        /// </summary>
         private void DrawFlash()
         {
             FlashQuestion q = Desk.Flash;
@@ -361,12 +364,12 @@ namespace Coachbots.PunchViewer
                     new Vector2(0f, -250f), 14f, right ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Center, 0.5f);
                 return;
             }
+            if (!FlashWaiting) return; // locked in: nothing left to do here until the bell
             float w = 760f, cx = 0f, top = -200f, h = 160f;
             Panel(new Vector2(cx - w * 0.5f, top - h), new Vector2(cx + w * 0.5f, top));
             int left = Mathf.Max(0, (q.LockTick - _match.Tick + _match.Config.TickRate - 1) / _match.Config.TickRate);
-            bool locked = _match.Tick >= q.LockTick;
             _canvas.Text("FLASH BET", new Vector2(cx - w * 0.5f + 20f, top - 26f), 12f, NeonPalette.Red, TextAlign.Left, 0.6f);
-            _canvas.Text(locked ? "LOCKED  ·  SETTLES AT THE BELL" : $"{left} S TO LOCK IN  ·  FREE", new Vector2(cx + w * 0.5f - 20f, top - 26f), 10f, locked ? NeonPalette.TextDim : NeonPalette.Amber, TextAlign.Right, 0.2f);
+            _canvas.Text($"{left} S TO LOCK IN  ·  FREE", new Vector2(cx + w * 0.5f - 20f, top - 26f), 10f, NeonPalette.Amber, TextAlign.Right, 0.2f);
             _canvas.Text(q.Text, new Vector2(cx, top - 58f), 15f, NeonPalette.Bright, TextAlign.Center, 0.5f);
             int n = q.Options.Length;
             float bw = (w - 40f - (n - 1) * 12f) / n, bx = cx - w * 0.5f + 20f;
@@ -374,9 +377,7 @@ namespace Coachbots.PunchViewer
             {
                 int option = o;
                 Color c = q.Options[o] == _match.Fighters[0].Name.ToUpperInvariant() ? NeonPalette.Teams[0] : q.Options[o] == _match.Fighters[1].Name.ToUpperInvariant() ? NeonPalette.Teams[1] : NeonPalette.Bright;
-                bool picked = q.Answer == o;
-                Button(new Rect(bx, top - 130f, bw, 44f), $"{o + 1}  {q.Options[o]}  ·  +{q.Pays[o]}", c, () => AnswerFlash(option), !locked && q.Answer < 0, 12f, picked);
-                if (picked) _canvas.Text("YOUR PICK", new Vector2(bx + bw * 0.5f, top - 142f), 9f, NeonPalette.Amber, TextAlign.Center, 0.5f);
+                Button(new Rect(bx, top - 130f, bw, 44f), $"{o + 1}  {q.Options[o]}  ·  +{q.Pays[o]}", c, () => AnswerFlash(option), true, 12f);
                 bx += bw + 12f;
             }
         }

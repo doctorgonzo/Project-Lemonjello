@@ -340,6 +340,7 @@ Watch fights you aren't coaching and bet on them with play money. During each ro
 - **Live prices**: in each break, 200 sims from the current state, and the board updates. Betting opens during the break and closes at the bell; nothing is taken mid-round except flash bets.
 - **Flash bets**:
   - One a round, asked about 30 s in, with 10 s to lock in. They settle at the bell.
+  - The question's window goes away as soon as it's locked in, by your pick or by the clock (designer, 2026-12-17). The result shows at the bell.
   - Free to enter. A right answer pays bonus chips scaled by how unlikely it was, priced by 100 quick sims from that moment.
   - Questions:
     - Who lands more hooks / body shots / jabs this round?
