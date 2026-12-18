@@ -355,7 +355,12 @@ Watch fights you aren't coaching and bet on them with play money. During each ro
   - During it, you hear both corners' barks (already there).
   - Speed buttons to skip ahead; bets on a skipped round still settle.
 - **Online**: watchers bet on live fights with server-held chips. The server prices and settles them (it runs the real fight, so nobody can cheat by being a step ahead). The two coaches can't bet on their own fight, and they can't see watchers' bets.
-- **Clickable everything**: bet slip, stake buttons, flash answers (the keys 1, 2 and 3 work too).
+- **Listen in** (designer, 2026-12-17): on a live online fight, a button toggles listening to both corners.
+  - You hear what each coach tells his fighter and what the fighter says back, read out in the 8-bit voices and shown as captions under each corner's colour.
+  - It works mid-round and on the stool between rounds. It's a real edge (you hear the plan before you see it), which is the fun of it.
+  - Only the words travel; the speech recognizer turns them into text, and no audio is ever sent.
+  - Proposed: coaches see "N LISTENING" by their name, so nobody's overheard without knowing. A coach can't turn it off (it's a public fight), but knows it's on.
+- **Clickable everything**: bet slip, stake buttons, flash answers (the keys 1, 2 and 3 work too), and the Listen in toggle.
 - **Stats**: a betting record (won, lost, biggest hit) and, signed in, a bankroll leaderboard.
 
 ### How it lands (each step checked in SimRunner before the next)
