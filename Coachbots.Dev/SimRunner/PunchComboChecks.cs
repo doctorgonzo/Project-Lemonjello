@@ -135,6 +135,15 @@ namespace Coachbots.Dev
             float w123 = WinRate(oneTwoThree, mixed, out _);
             check($"no best way to punch: bunches beat mixed {wb:P0} of {nb}, single shots beat mixed {ws:P0} of {ns}, bunches beat single shots {wbs:P0} of {nbs}, the one-two beats mixed {w12:P0} of {n12}, jab-cross-hook {w123:P0}",
                 wb >= 0.33f && wb <= 0.67f && ws >= 0.33f && ws <= 0.67f && wbs >= 0.33f && wbs <= 0.67f && w12 >= 0.33f && w12 <= 0.7f && w123 >= 0.33f && w123 <= 0.7f);
+            // Told to stay outside as well: he still throws what he was told, coming in as far as its first punch needs.
+            // (Review 2026-12-18: a hook to open, or a one-two to the body, called from the outside never started.)
+            PunchOrders farHook = O(o => { o.Combo = ComboStyle.Combos; o.Pattern = PunchOrders.Pack(PunchType.LeadHook, PunchType.Cross); o.Range = RangePref.Outside; });
+            PunchOrders farGut = gut.Clone(); farGut.Range = RangePref.Outside;
+            List<PunchMatch> ffh = Fights(farHook, null, 12), ffg = Fights(farGut, null, 12), fnear = Fights(gut, null, 12);
+            float PerFight(List<PunchMatch> l) => (float)l.Average(m => (float)Bunches(m).Count(x => x.Count >= 2));
+            check($"called from the outside, a combination still gets thrown: hook-cross {PerFight(ffh):0} times a fight, the one-two to the body {PerFight(ffg):0} (from mid range {PerFight(fnear):0})",
+                PerFight(ffh) >= 10f && PerFight(ffg) >= PerFight(fnear) * 0.85f && PerFight(ffg) >= 10f);
+
             // Working the body was already the slower road to a win; a combination to the body is no worse a road than that.
             PunchOrders body = O(o => o.Target = Target.Body);
             float wg = WinRate(gut, mixed, out _), wbody = WinRate(body, mixed, out _), wgb = WinRate(gut, body, out _);

@@ -169,7 +169,7 @@ namespace Coachbots.PunchViewer
             clip.SetData(crunched, 0);
             if (src.clip != null && src.clip.name == name) Destroy(src.clip);
             src.clip = clip;
-            src.volume = (name == "punch-bookie" ? 0.7f : 0.55f) * _soundVolume * VoiceVolume;
+            src.volume = VoiceGain(name == "punch-bookie" ? 0.7f : 0.55f);
             src.Play();
         }
 

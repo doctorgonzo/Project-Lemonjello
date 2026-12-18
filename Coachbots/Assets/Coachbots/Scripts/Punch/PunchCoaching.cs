@@ -87,6 +87,7 @@ namespace Coachbots.Punch
         }
 
         private static bool Same(PunchOrders a, PunchOrders b) =>
-            a.Guard == b.Guard && a.Aggression == b.Aggression && a.Target == b.Target && a.Range == b.Range && a.Tempo == b.Tempo && a.Head == b.Head && a.Focus == b.Focus && a.GetUpAtCount == b.GetUpAtCount && a.Dirty == b.Dirty && a.Foul == b.Foul;
+            a.Guard == b.Guard && a.Aggression == b.Aggression && a.Target == b.Target && a.Range == b.Range && a.Tempo == b.Tempo && a.Head == b.Head && a.Focus == b.Focus && a.GetUpAtCount == b.GetUpAtCount && a.Dirty == b.Dirty && a.Foul == b.Foul
+            && a.Combo == b.Combo && a.Pattern == b.Pattern && a.Showboat == b.Showboat;
     }
 }

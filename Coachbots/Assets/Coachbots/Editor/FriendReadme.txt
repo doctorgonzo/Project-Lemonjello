@@ -75,6 +75,11 @@ MICROPHONE AND SPEAKERS
   OPTIONS), the MICROPHONE row picks a microphone for the game
   alone and leaves Windows as it is.
 
+VOLUME
+  OPTIONS on the title has three sliders: MUSIC, SOUND and VOICES.
+  VOICES is the talking in Punch! (your fighter, the corners and
+  the bookie) and starts at half. SOUND does not change it.
+
 WINDOW AND SCREEN SIZE
   The game opens in a 1600 x 900 window, or the biggest size that
   fits if your screen is smaller. OPTIONS on the title has two

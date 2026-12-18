@@ -52,6 +52,7 @@ namespace Coachbots.PunchViewer
                     _voiceOut.Stop();
                     _voiceOut.clip = clip;
                     _voiceOut.pitch = Random.Range(0.96f, 1.03f);
+                    _voiceOut.volume = VoiceGain(0.9f);
                     _voiceOut.Play();
                     length = clip.length / _voiceOut.pitch;
                 }

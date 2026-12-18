@@ -43,6 +43,13 @@ namespace Coachbots.PunchViewer
         /// volume of all voices in Punch! by 50%"): your fighter, the other corner, the bookie, and corners you listen in on.</summary>
         private const float VoiceVolume = 0.5f;
 
+        /// <summary>The player's VOICES slider in OPTIONS (designer 2026-12-18: "give voices their own sound slider"),
+        /// kept by the arena's options screen. It starts at the half the designer asked for, and SOUND doesn't touch it.</summary>
+        public const string VoicesPref = "audio.voices";
+
+        /// <summary>A voice's volume right now: its own level times the VOICES slider. Set on the source just before it plays.</summary>
+        private static float VoiceGain(float level) => Mathf.Clamp01(level * PlayerPrefs.GetFloat(VoicesPref, VoiceVolume));
+
         private AudioSource _voiceOut;
         private readonly Dictionary<PunchReply, AudioClip> _clips = new Dictionary<PunchReply, AudioClip>();
         /// <summary>The same lines, said stunned (phase 9, designer: properly garbled, still understandable).</summary>
@@ -424,6 +431,7 @@ namespace Coachbots.PunchViewer
                 _voiceOut.Stop();
                 _voiceOut.clip = clip;
                 _voiceOut.pitch = UnityEngine.Random.Range(0.94f, 1.04f);
+                _voiceOut.volume = VoiceGain(0.9f);
                 _voiceOut.Play();
             }
         }

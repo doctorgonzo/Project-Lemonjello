@@ -11,7 +11,7 @@ namespace Coachbots.Viewer
     /// </summary>
     public sealed partial class ArenaViewer
     {
-        private const string MusicPref = "audio.music", SoundPref = "audio.sound", NextMenuSongPref = "audio.nextMenuSong", NextMatchSongPref = "audio.nextMatchSong";
+        private const string MusicPref = "audio.music", SoundPref = "audio.sound", VoicesPref = "audio.voices", NextMenuSongPref = "audio.nextMenuSong", NextMatchSongPref = "audio.nextMatchSong";
         /// <summary>The last seconds layer comes in with this many seconds left.</summary>
         private const float FinalSeconds = 18f;
         /// <summary>Your robot counts as badly hurt below this integrity.</summary>
@@ -26,11 +26,15 @@ namespace Coachbots.Viewer
         private Coachbots.Sim.Match _musicMatch;
         private MusicMode _musicMode;
         private float _musicVolume = DefaultMusic, _soundVolume = DefaultSound;
+        /// <summary>Spoken voices (Punch!'s fighters, corners and bookie): its own slider, 50% unless changed. The key and
+        /// the default match PunchViewer's.</summary>
+        private float _voicesVolume = 0.5f;
 
         private void InitMusic()
         {
             _musicVolume = PlayerPrefs.GetFloat(MusicPref, DefaultMusic);
             _soundVolume = PlayerPrefs.GetFloat(SoundPref, DefaultSound);
+            _voicesVolume = PlayerPrefs.GetFloat(VoicesPref, 0.5f);
             try
             {
                 _menuSongs = new[] { MenuSongs.WeightsRememberRain(), MenuSongs.ContextWindow() };

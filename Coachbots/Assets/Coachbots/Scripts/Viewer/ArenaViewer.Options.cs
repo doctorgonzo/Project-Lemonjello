@@ -15,11 +15,17 @@ namespace Coachbots.Viewer
     {
         private bool _optionsOpen, _musicTestOpen;
         private int _optionsFocus;
-        private int _sliderDragging = -1; // 0 music, 1 sound
-        private Rect _musicSlider, _soundSlider;
+        private int _sliderDragging = -1; // 0 music, 1 sound, 2 voices
+        private Rect _musicSlider, _soundSlider, _voicesSlider;
+
+        private void SetVoicesVolume(float v)
+        {
+            _voicesVolume = Mathf.Clamp01(Mathf.Round(v * 20f) / 20f);
+            PlayerPrefs.SetFloat(VoicesPref, _voicesVolume);
+        }
         private int _testSong = -1, _testMutes;
         private bool _testCalm;
-        private const int OptionRows = 9; // music, sound, microphone, speakers, voice orders, display, size, music test, back
+        private const int OptionRows = 10; // music, sound, voices, microphone, speakers, voice orders, display, size, music test, back
         private List<AudioDevices.Device> _mics = new List<AudioDevices.Device>(), _speakers = new List<AudioDevices.Device>();
         private int _micAt = -1, _speakerAt = -1;
         private string _deviceNote;
@@ -131,17 +137,18 @@ namespace Coachbots.Viewer
                 int dir = k.rightArrowKey.wasPressedThisFrame ? 1 : k.leftArrowKey.wasPressedThisFrame ? -1 : 0;
                 if (dir != 0 && _optionsFocus == 0) SetMusicVolume(_musicVolume + 0.05f * dir);
                 if (dir != 0 && _optionsFocus == 1) SetSoundVolume(_soundVolume + 0.05f * dir);
-                if (dir != 0 && (_optionsFocus == 2 || _optionsFocus == 3)) StepDevice(_optionsFocus == 2, dir);
-                if (dir != 0 && _optionsFocus == 5) DisplaySettings.ToggleFullscreen();
-                if (dir != 0 && _optionsFocus == 6) DisplaySettings.StepSize(dir);
+                if (dir != 0 && _optionsFocus == 2) SetVoicesVolume(_voicesVolume + 0.05f * dir);
+                if (dir != 0 && (_optionsFocus == 3 || _optionsFocus == 4)) StepDevice(_optionsFocus == 3, dir);
+                if (dir != 0 && _optionsFocus == 6) DisplaySettings.ToggleFullscreen();
+                if (dir != 0 && _optionsFocus == 7) DisplaySettings.StepSize(dir);
                 if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)
                 {
-                    if (_optionsFocus == 2 || _optionsFocus == 3) StepDevice(_optionsFocus == 2, 1);
-                    if (_optionsFocus == 4) VoiceRowPressed();
-                    if (_optionsFocus == 5) DisplaySettings.ToggleFullscreen();
-                    if (_optionsFocus == 6) DisplaySettings.StepSize(DisplaySettings.CanStep(1) ? 1 : -1);
-                    if (_optionsFocus == 7) { OpenMusicTest(); return; }
-                    if (_optionsFocus == 8) { CloseOptions(); return; }
+                    if (_optionsFocus == 3 || _optionsFocus == 4) StepDevice(_optionsFocus == 3, 1);
+                    if (_optionsFocus == 5) VoiceRowPressed();
+                    if (_optionsFocus == 6) DisplaySettings.ToggleFullscreen();
+                    if (_optionsFocus == 7) DisplaySettings.StepSize(DisplaySettings.CanStep(1) ? 1 : -1);
+                    if (_optionsFocus == 8) { OpenMusicTest(); return; }
+                    if (_optionsFocus == 9) { CloseOptions(); return; }
                 }
             }
 
@@ -154,10 +161,12 @@ namespace Coachbots.Viewer
                 {
                     if (GrowSlider(_musicSlider).Contains(at)) { _sliderDragging = 0; _optionsFocus = 0; }
                     else if (GrowSlider(_soundSlider).Contains(at)) { _sliderDragging = 1; _optionsFocus = 1; }
+                    else if (GrowSlider(_voicesSlider).Contains(at)) { _sliderDragging = 2; _optionsFocus = 2; }
                 }
                 if (!m.leftButton.isPressed) _sliderDragging = -1;
                 if (_sliderDragging == 0) SetMusicVolume(Mathf.InverseLerp(_musicSlider.xMin, _musicSlider.xMax, at.x));
                 if (_sliderDragging == 1) SetSoundVolume(Mathf.InverseLerp(_soundSlider.xMin, _soundSlider.xMax, at.x));
+                if (_sliderDragging == 2) SetVoicesVolume(Mathf.InverseLerp(_voicesSlider.xMin, _voicesSlider.xMax, at.x));
                 if (_sliderDragging >= 0) return;
             }
             ClickNetHits();
@@ -175,44 +184,46 @@ namespace Coachbots.Viewer
             if (_musicTestOpen) { DrawMusicTest(c); return; }
 
             // One grid for every row: labels down the left, each control across the same band on the right.
-            _canvas.FillRect(c + new Vector2(-400f, -390f), c + new Vector2(400f, 350f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.92f));
-            _canvas.Rect(c + new Vector2(-400f, -390f), c + new Vector2(400f, 350f), 2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.9f), 1f);
-            _canvas.Text("OPTIONS", c + new Vector2(0f, 286f), 30f, NeonPalette.Bright, TextAlign.Center, 1.2f, 0.15f);
+            _canvas.FillRect(c + new Vector2(-400f, -420f), c + new Vector2(400f, 380f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.92f));
+            _canvas.Rect(c + new Vector2(-400f, -420f), c + new Vector2(400f, 380f), 2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.9f), 1f);
+            _canvas.Text("OPTIONS", c + new Vector2(0f, 318f), 30f, NeonPalette.Bright, TextAlign.Center, 1.2f, 0.15f);
 
-            _musicSlider = DrawSlider(c + new Vector2(0f, 210f), "MUSIC", _musicVolume, _optionsFocus == 0);
-            _soundSlider = DrawSlider(c + new Vector2(0f, 150f), "SOUND", _soundVolume, _optionsFocus == 1);
-            DrawDevicePicker(c + new Vector2(0f, 90f), "MICROPHONE", true, _optionsFocus == 2);
-            DrawDevicePicker(c + new Vector2(0f, 30f), "SPEAKERS", false, _optionsFocus == 3);
+            _musicSlider = DrawSlider(c + new Vector2(0f, 244f), "MUSIC", _musicVolume, _optionsFocus == 0);
+            _soundSlider = DrawSlider(c + new Vector2(0f, 186f), "SOUND", _soundVolume, _optionsFocus == 1);
+            _voicesSlider = DrawSlider(c + new Vector2(0f, 128f), "VOICES", _voicesVolume, _optionsFocus == 2);
+            DrawDevicePicker(c + new Vector2(0f, 70f), "MICROPHONE", true, _optionsFocus == 3);
+            DrawDevicePicker(c + new Vector2(0f, 12f), "SPEAKERS", false, _optionsFocus == 4);
 
             // Voice orders: Windows dictation, or the game's own listening (LocalEar) once its model is on this PC.
-            OptionLabel(c + new Vector2(0f, -30f), "VOICE", _optionsFocus == 4);
+            OptionLabel(c + new Vector2(0f, -46f), "VOICE", _optionsFocus == 5);
             string voice = LocalEar.Downloading ? $"DOWNLOADING {Mathf.RoundToInt(LocalEar.DownloadProgress * 100f)}%  ·  CANCEL"
                 : LocalEar.On ? "THE GAME LISTENS"
                 : LocalEar.HasModel ? "WINDOWS LISTENS"
                 : "WINDOWS LISTENS  ·  GET THE GAME'S OWN (488 MB)";
-            NetButton(new Rect(c.x + BandLeft, c.y - 50f, BandRight - BandLeft, 40f), voice, LocalEar.On ? NeonPalette.Energy : NeonPalette.Amber, true, VoiceRowPressed, _optionsFocus == 4, 11f);
+            NetButton(new Rect(c.x + BandLeft, c.y - 66f, BandRight - BandLeft, 40f), voice, LocalEar.On ? NeonPalette.Energy : NeonPalette.Amber, true, VoiceRowPressed, _optionsFocus == 5, 11f);
 
             // The window: fullscreen or not, and how big.
-            OptionLabel(c + new Vector2(0f, -90f), "DISPLAY", _optionsFocus == 5);
-            NetButton(new Rect(c.x + BandLeft, c.y - 110f, BandRight - BandLeft, 40f), DisplaySettings.Fullscreen ? "FULLSCREEN" : "WINDOW", NeonPalette.Energy, true, DisplaySettings.ToggleFullscreen, _optionsFocus == 5, 11f);
-            OptionLabel(c + new Vector2(0f, -150f), "SIZE", _optionsFocus == 6);
-            NetButton(new Rect(c.x + BandLeft, c.y - 170f, 40f, 40f), "<", NeonPalette.Energy, DisplaySettings.CanStep(-1), () => DisplaySettings.StepSize(-1), false, 12f);
-            _canvas.Text($"{DisplaySettings.Size.x} X {DisplaySettings.Size.y}", c + new Vector2((BandLeft + BandRight) * 0.5f, -155f), 11f, NeonPalette.Bright, TextAlign.Center, _optionsFocus == 6 ? 0.7f : 0.35f);
-            NetButton(new Rect(c.x + BandRight - 40f, c.y - 170f, 40f, 40f), ">", NeonPalette.Energy, DisplaySettings.CanStep(1), () => DisplaySettings.StepSize(1), false, 12f);
+            OptionLabel(c + new Vector2(0f, -104f), "DISPLAY", _optionsFocus == 6);
+            NetButton(new Rect(c.x + BandLeft, c.y - 124f, BandRight - BandLeft, 40f), DisplaySettings.Fullscreen ? "FULLSCREEN" : "WINDOW", NeonPalette.Energy, true, DisplaySettings.ToggleFullscreen, _optionsFocus == 6, 11f);
+            OptionLabel(c + new Vector2(0f, -162f), "SIZE", _optionsFocus == 7);
+            NetButton(new Rect(c.x + BandLeft, c.y - 182f, 40f, 40f), "<", NeonPalette.Energy, DisplaySettings.CanStep(-1), () => DisplaySettings.StepSize(-1), false, 12f);
+            _canvas.Text($"{DisplaySettings.Size.x} X {DisplaySettings.Size.y}", c + new Vector2((BandLeft + BandRight) * 0.5f, -167f), 11f, NeonPalette.Bright, TextAlign.Center, _optionsFocus == 7 ? 0.7f : 0.35f);
+            NetButton(new Rect(c.x + BandRight - 40f, c.y - 182f, 40f, 40f), ">", NeonPalette.Energy, DisplaySettings.CanStep(1), () => DisplaySettings.StepSize(1), false, 12f);
 
             // One note, about whichever row is chosen (or what just went wrong).
             string problem = _deviceNote ?? LocalEar.DownloadProblem;
-            string note = problem ?? (_optionsFocus == 2 ? (LocalEar.On ? "THIS GAME ONLY" : "CHANGES IT FOR THE WHOLE PC")
-                : _optionsFocus == 3 ? "CHANGES IT FOR THE WHOLE PC"
-                : _optionsFocus == 4 ? (LocalEar.On ? "YOUR VOICE STAYS ON THIS PC  ·  CLICK TO USE WINDOWS" : "CLICK TO LET THE GAME LISTEN  ·  NEEDS A GRAPHICS CARD")
-                : _optionsFocus == 6 && DisplaySettings.Fullscreen ? "FULLSCREEN DRAWS AT THIS SIZE AND STRETCHES IT TO THE SCREEN"
-                : (_optionsFocus == 5 || _optionsFocus == 6) && Application.isEditor ? "TAKES EFFECT IN THE BUILT GAME, NOT THE EDITOR"
+            string note = problem ?? (_optionsFocus == 2 ? "FIGHTERS, CORNERS AND THE BOOKIE IN PUNCH!"
+                : _optionsFocus == 3 ? (LocalEar.On ? "THIS GAME ONLY" : "CHANGES IT FOR THE WHOLE PC")
+                : _optionsFocus == 4 ? "CHANGES IT FOR THE WHOLE PC"
+                : _optionsFocus == 5 ? (LocalEar.On ? "YOUR VOICE STAYS ON THIS PC  ·  CLICK TO USE WINDOWS" : "CLICK TO LET THE GAME LISTEN  ·  NEEDS A GRAPHICS CARD")
+                : _optionsFocus == 7 && DisplaySettings.Fullscreen ? "FULLSCREEN DRAWS AT THIS SIZE AND STRETCHES IT TO THE SCREEN"
+                : (_optionsFocus == 6 || _optionsFocus == 7) && Application.isEditor ? "TAKES EFFECT IN THE BUILT GAME, NOT THE EDITOR"
                 : "");
-            if (note.Length > 0) _canvas.Text(note, c + new Vector2(0f, -210f), 10f, problem != null ? NeonPalette.Amber : NeonPalette.Text, TextAlign.Center, 0.3f);
+            if (note.Length > 0) _canvas.Text(note, c + new Vector2(0f, -226f), 10f, problem != null ? NeonPalette.Amber : NeonPalette.Text, TextAlign.Center, 0.3f);
 
-            NetButton(new Rect(c.x - 250f, c.y - 292f, 240f, 48f), "MUSIC TEST", NeonPalette.Energy, _music != null, OpenMusicTest, _optionsFocus == 7);
-            NetButton(new Rect(c.x + 10f, c.y - 292f, 240f, 48f), "BACK", NeonPalette.Text, true, CloseOptions, _optionsFocus == 8);
-            _canvas.Text("ARROWS CHOOSE AND SET  ·  ENTER  ·  ESC BACK", c + new Vector2(0f, -356f), 10f, NeonPalette.Text, TextAlign.Center, 0.2f);
+            NetButton(new Rect(c.x - 250f, c.y - 312f, 240f, 48f), "MUSIC TEST", NeonPalette.Energy, _music != null, OpenMusicTest, _optionsFocus == 8);
+            NetButton(new Rect(c.x + 10f, c.y - 312f, 240f, 48f), "BACK", NeonPalette.Text, true, CloseOptions, _optionsFocus == 9);
+            _canvas.Text("ARROWS CHOOSE AND SET  ·  ENTER  ·  ESC BACK", c + new Vector2(0f, -386f), 10f, NeonPalette.Text, TextAlign.Center, 0.2f);
         }
 
         // Every row's label starts at LabelLeft; every control runs from BandLeft to BandRight (from the centre).

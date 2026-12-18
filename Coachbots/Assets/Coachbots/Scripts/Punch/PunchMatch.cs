@@ -324,7 +324,16 @@ namespace Coachbots.Punch
             float dist = toward.Length;
             CVec dir = toward.Normalized;
             float speed = _cfg.WalkSpeed * Fatigue(f) * factor * (f.Stunned ? _cfg.StunMoveFactor : 1f);
-            float err = dist - DesiredDistance(f.Orders.Range);
+            float want = DesiredDistance(f.Orders.Range);
+            // A called combination has to be thrown from where its first punch reaches. Told to stay further out than
+            // that (a hook to open, or a one-two to the body, from the outside), he comes in as far as it takes; otherwise
+            // he would stand out of range with it on his card and never throw it.
+            if (f.Orders.Combo == ComboStyle.Combos && f.Orders.PatternLength >= 2 && !f.Stunned)
+            {
+                PunchSpec first = PatternPunch(f, 0);
+                want = Math.Min(want, first.Reach + f.Style.Reach + first.Lunge * 0.8f - _cfg.PatternStepIn);
+            }
+            float err = dist - want;
             float radial = Math.Clamp(err * 4f, -speed, speed);
             CVec v = dir * radial;
 

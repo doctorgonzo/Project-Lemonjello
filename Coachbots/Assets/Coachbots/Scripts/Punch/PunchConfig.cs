@@ -186,6 +186,8 @@ namespace Coachbots.Punch
         /// <summary>The same, for a called combination: thrown over and over, he reads it like any other punch.</summary>
         public float PatternReact = 1f;
         /// <summary>How often he starts one, against his usual rate of single punches.</summary>
+        /// <summary>How far inside a called combination's opening reach he stands to throw it, in cm.</summary>
+        public float PatternStepIn = 8f;
         public float ComboStartRate = 0.55f;
         /// <summary>Single shots: a good deal harder, and a good deal fewer.</summary>
         public float SinglesDamage = 1.15f, SinglesRate = 0.6f, SinglesRecover = 1f;

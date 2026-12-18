@@ -204,6 +204,7 @@ namespace Coachbots.PunchViewer
             clip.SetData(crunched, 0);
             if (_rivalOut.clip != null && _rivalOut.clip.name == "punch-rival") Destroy(_rivalOut.clip);
             _rivalOut.clip = clip;
+            _rivalOut.volume = VoiceGain(0.55f);
             _rivalOut.Play();
         }
 
