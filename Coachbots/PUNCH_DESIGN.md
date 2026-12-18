@@ -509,3 +509,17 @@ The designer asked for knockouts well above real life ("this is a video game"): 
 
 ## Still open
 - The final name.
+
+## Fight music (2026-12-18)
+
+The designer's calls: the music follows **your fighter's fortunes**, with real tempo changes, in the match songs' synth
+style with a Rocky-style brass undertheme; the crowd ducks under the swells; a watcher hears the fighter they bet on.
+
+- One song, TEN COUNT (`Audio/PunchSongs.cs`), driven by `PunchViewer.Music.cs`. Made on each PC, so online each coach
+  hears their own fighter's version. Nothing goes over the wire.
+- Tempo follows the action and his fortunes (about 0.6x to 1.3x of 112 BPM). Layers: brass fanfare when well ahead,
+  extra drums when pressing, a lift in a round's last ten seconds, a heartbeat when hurt. Losing drops the bright
+  instruments; on the canvas it is pad, kick and heartbeat.
+- A haymaker landing (either man's) triggers a brass-and-crash hit on the next sixteenth, so it stays in time.
+- Your fighter stunned: the music goes drunk and underwater (heavy low-pass, a pitch sway, tempo 0.62x).
+- Stun visual: stars wheel round the head, the body flickers amber, and STUNNED beats large under the bars.

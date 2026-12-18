@@ -21,6 +21,8 @@ namespace Coachbots.Audio
         public const int VoiceBit = 1 << 9;
         /// <summary>The match layers (Part.Layer, and bits of Layers): the zone is up, the last seconds, your robot is badly hurt.</summary>
         public const int LayerZone = 1, LayerFinal = 2, LayerHurt = 3;
+        /// <summary>Punch!: your fighter is on top (the brass theme comes forward).</summary>
+        public const int LayerGlory = 4;
         private const int Block = 256;
         private const int VoiceCount = 64;
 
@@ -162,6 +164,20 @@ namespace Coachbots.Audio
 
         /// <summary>Muted layers: bit (int)Bus, and HissBit.</summary>
         public int Mutes { get => _mutes; set => _mutes = value; }
+
+        /// <summary>How fast the song plays against its written tempo (0.6 to 1.5; 1 as written). It eases there over a few beats.</summary>
+        public float Tempo { get => _tempoTarget; set => _tempoTarget = Math.Clamp(value, 0.6f, 1.5f); }
+        private volatile float _tempoTarget = 1f;
+        private float _tempo = 1f;
+
+        /// <summary>A big hit (the song's HitChord on the chord, and its HitDrums) on the next sixteenth, so it lands in time.</summary>
+        public void Hit() => _hitRequested = true;
+        private volatile bool _hitRequested;
+
+        /// <summary>0 to 1: drunk and underwater. The top goes, and the pitch sways like a warped record.</summary>
+        public float Daze { get => _dazeTarget; set => _dazeTarget = Math.Clamp(value, 0f, 1f); }
+        private volatile float _dazeTarget;
+        private float _daze;
 
         /// <summary>Jumps to the next section at the next bar line.</summary>
         public void SkipSection() => _skipRequested = true;
@@ -349,7 +365,8 @@ namespace Coachbots.Audio
                 if (!NextSection()) return;
             }
             int s = _step;
-            float stepLen = 60f / _song.Bpm / 4f * _rate;
+            _tempo += (_tempoTarget - _tempo) * 0.06f; // a step at a time: no lurch
+            float stepLen = 60f / (_song.Bpm * _tempo) / 4f * _rate;
             ChordChange(s, stepLen);
             if (s % 16 == 0) { NowBar = s / 16 + 1; NowChord = _sec.Timeline[_chordIndex].Chord.Name; }
             if (_sec.Pump && s % 4 == 0) _pump = 1f - _song.PumpDepth;
@@ -361,6 +378,13 @@ namespace Coachbots.Audio
                 int bar = s / 16;
                 if (bar < p.From || (p.To > 0 && bar >= p.To) || !LayerOn(p)) { ReleaseMono(i); continue; }
                 PlayPart(i, p, s, stepLen);
+            }
+            if (_hitRequested)
+            {
+                _hitRequested = false;
+                if (_song.HitChord != null)
+                    for (int k = 0; k < _toneCount && k < 5; k++) Start(_song.HitChord, _tones[k] + (k >= 3 ? 12 : 0), 1f, (int)(stepLen * 3.5f));
+                foreach (Patch d in _song.HitDrums) Start(d, 60f, 1f, (int)(stepLen * 0.5f));
             }
             _step++;
             float swing = (s & 1) == 0 ? 1f + _song.Swing : 1f - _song.Swing;
@@ -563,9 +587,11 @@ namespace Coachbots.Audio
             int layers = _layers;
             _dark += Math.Min(1f, Dsp.Coef(0.8f, _rate) * n) * (((layers & (1 << LayerHurt)) != 0 ? 1f : 0f) - _dark);
             _lift += Math.Min(1f, Dsp.Coef(1.5f, _rate) * n) * (((layers & (1 << LayerFinal)) != 0 ? 1f : 0f) - _lift);
+            _daze += Math.Min(1f, Dsp.Coef(0.35f, _rate) * n) * (_dazeTarget - _daze);
+            float daze = _daze;
             if (_song != null)
             {
-                float tone = _song.Tone * (1f - 0.78f * _dark) * (1f + 0.25f * _lift);
+                float tone = _song.Tone * (1f - Math.Max(0.78f * _dark, 0.93f * daze)) * (1f + 0.25f * _lift);
                 _toneL.Set(tone, _rate); _toneR.Set(tone, _rate);
             }
             if (_sec != null)
@@ -654,12 +680,13 @@ namespace Coachbots.Audio
                 l += gl * _gate * gateLevel * 1.4f; r += gr * _gate * gateLevel * 1.4f;
 
                 // The tape: wow, flutter and a slow wander, as a moving delay.
-                _wowPhase += 0.33f * dt; if (_wowPhase >= 1f) _wowPhase -= 1f;
+                _wowPhase += (0.33f + 0.45f * daze) * dt; if (_wowPhase >= 1f) _wowPhase -= 1f;
                 _flutterPhase += 5.7f * dt; if (_flutterPhase >= 1f) _flutterPhase -= 1f;
                 if (++_driftCounter >= 2048) { _driftCounter = 0; _driftTarget = _rng.Bipolar(); }
                 _drift += 0.00004f * (_driftTarget - _drift);
-                float wob = (0.0011f * MathF.Sin(Dsp.TwoPi * _wowPhase) + 0.00005f * MathF.Sin(Dsp.TwoPi * _flutterPhase) + 0.0012f * _drift) * wobble;
-                float wd = (0.006f + wob) * _rate;
+                float wob = (0.0011f * MathF.Sin(Dsp.TwoPi * _wowPhase) + 0.00005f * MathF.Sin(Dsp.TwoPi * _flutterPhase) + 0.0012f * _drift) * wobble
+                    + 0.008f * daze * MathF.Sin(Dsp.TwoPi * _wowPhase); // dazed: a sway of most of a semitone
+                float wd = (0.006f + 0.012f * daze + wob) * _rate;
                 _wl.Write(l); _wr.Write(r);
                 l = _wl.Read(wd); r = _wr.Read(wd + 3f);
 

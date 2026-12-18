@@ -92,8 +92,12 @@ namespace Coachbots.PunchViewer
             Bar(at + new Vector2(0f, -54f), dir, 9f, gas, gas < 0.25f ? NeonPalette.Amber : NeonPalette.Energy, "GAS");
 
             Diagram(f, at + new Vector2(dir * (BarW + 80f), -26f), team);
-            if (f.Stunned && !f.Down && Mathf.Repeat(Time.unscaledTime, 0.5f) < 0.33f)
-                _canvas.Text("STUNNED", at + new Vector2(0f, -78f), 12f, NeonPalette.Red, align, 0.9f);
+            if (f.Stunned && !f.Down)
+            {
+                // Loud on purpose (designer 2026-12-18: "something very obvious"): big, and beating.
+                float beat = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 14f);
+                _canvas.Text("STUNNED", at + new Vector2(0f, -86f), 24f + 3f * beat, beat > 0.5f ? NeonPalette.Amber : NeonPalette.Red, align, 1f);
+            }
             // Phase 10: the ref's book on him, and a cut.
             string book = "";
             if (f.Stats.Warnings > 0) book += $"WARNED x{f.Stats.Warnings}";

@@ -138,6 +138,7 @@ namespace Coachbots.PunchWire
                 OpponentMax = new P2(MathF.Max(OpponentMax.X, q.X), MathF.Max(OpponentMax.Y, q.Y));
             }
             Head(them, out OpponentHead, out OpponentHeadDepth, out OpponentHeadVisible);
+            Stars(them, list);
             if (referee != null && !refFirst)
             {
                 // In the lens's way (nearer than our own fighter): faint, like our ghost, so he never hides the fight.
@@ -152,6 +153,7 @@ namespace Coachbots.PunchWire
             if (Mode == CameraMode.Behind && !Corner) EmitGhost(me, m.Fighters[me.Index], Style.Fighters[me.Index], list);
             else EmitSolid(me, m.Fighters[me.Index], Style.Fighters[me.Index], list);
             Head(me, out PlayerHead, out _, out _);
+            Stars(me, list);
         }
 
         private void Head(WireRig r, out P2 screen, out float depth, out bool visible) =>
@@ -715,11 +717,35 @@ namespace Coachbots.PunchWire
             bool glove = face.Part == WirePart.GloveL || face.Part == WirePart.GloveR;
             if (glove && rig.GloveFlash > 0.02f) c = Rgba.Lerp(c, Style.Flash, rig.GloveFlash);
             // Stunned: the whole figure flickers, like a bad signal.
-            if (rig.Stun > 0.02f) c = Rgba.Lerp(c, Style.Swelling, rig.Stun * (0.18f + 0.18f * MathF.Sin(_time * 23f + (int)face.Part)));
+            if (rig.Stun > 0.02f) c = Rgba.Lerp(c, Style.Tell, rig.Stun * (0.45f + 0.35f * MathF.Sin(_time * 23f + (int)face.Part)));
             bool flashHere = rig.FlashZone == Zone.Head ? face.Part == WirePart.Head || face.Part == WirePart.Neck : face.Part == WirePart.Torso;
             if (flashHere && rig.Flash > 0.02f) c = Rgba.Lerp(c, Style.Flash, rig.Flash);
             return c;
         }
+
+        /// <summary>Stunned: stars wheeling round his head on a tilted ring, so nobody can miss it.</summary>
+        private void Stars(WireRig r, DrawList list)
+        {
+            if (r.Stun <= 0.02f) return;
+            V3 head = r.World[(int)Joint.Head];
+            V3 c = new V3(head.X, head.Y + 24f, head.Z);
+            const int Ring = 20, Count = 5;
+            const float Radius = 22f, Tilt = 5f;
+            Rgba ring = Style.Tell.Scaled(0.55f * r.Stun), star = Style.Flash.Scaled(r.Stun);
+            float spin = _time * 5.5f;
+            V3 At(float a, float rad) => new V3(c.X + MathF.Cos(a) * rad, c.Y + MathF.Sin(a + spin * 0.3f) * Tilt, c.Z + MathF.Sin(a) * rad);
+            for (int i = 0; i < Ring; i++) Line(At(i * Dsp2Pi / Ring, Radius), At((i + 1) * Dsp2Pi / Ring, Radius), ring, 1.5f, list);
+            for (int i = 0; i < Count; i++)
+            {
+                float a = spin + i * Dsp2Pi / Count;
+                V3 p = At(a, Radius);
+                float size = 5.5f + 2f * MathF.Sin(_time * 12f + i * 2f);
+                Line(new V3(p.X, p.Y - size, p.Z), new V3(p.X, p.Y + size, p.Z), star, 2.6f, list);
+                Line(At(a - size / Radius, Radius), At(a + size / Radius, Radius), star, 2.6f, list);
+                Line(At(a, Radius - size * 0.6f), At(a, Radius + size * 0.6f), Style.Tell.Scaled(r.Stun), 2f, list);
+            }
+        }
+        private const float Dsp2Pi = 6.2831853f;
 
         private void Line(V3 a, V3 b, Rgba colour, float width, DrawList list)
         {

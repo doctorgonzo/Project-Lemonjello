@@ -95,6 +95,9 @@ namespace Coachbots.Audio
         // The tape.
         public float Wobble = 1f, Hiss = 1f, Crackle = 1f, Drive = 1.2f, Tone = 9000f;
         public float Gain = 1f;
+        /// <summary>MusicEngine.Hit: the chord stab's sound and the drums that land with it (null: no hits).</summary>
+        public Patch HitChord;
+        public Patch[] HitDrums = Array.Empty<Patch>();
         /// <summary>Level of each bus (by Bus), 1 if not given.</summary>
         public float[] BusLevels = { 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f };
 
