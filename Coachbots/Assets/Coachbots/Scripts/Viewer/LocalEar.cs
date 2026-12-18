@@ -30,7 +30,10 @@ namespace Coachbots.Viewer
         private const int Rate = 16000, LoopSeconds = 30;
         private const float LeadSeconds = 0.35f, TailSeconds = 0.15f;
         /// <summary>The game's own words, so the model spells them the way the order reader expects.</summary>
-        private const string Hint = "Boxing corner orders: jab, hook, uppercut, haymaker, body, head, guard high, guard low, counter right, tie him up, finish him, slip, weave, ropes, patient, all out, breathe.";
+        private const string PunchWords = "Boxing corner orders: jab, hook, uppercut, haymaker, body, head, guard high, guard low, counter right, tie him up, finish him, slip, weave, ropes, patient, all out, breathe.";
+
+        /// <summary>What the mode being played expects to hear (SALVO sets its own); null = Punch!'s corner orders.</summary>
+        public static string Vocabulary;
 
         public static bool On
         {
@@ -149,7 +152,7 @@ namespace Coachbots.Viewer
                 WhisperWrapper w = await Model();
                 if (w == null) return;
                 WhisperParams p = WhisperParams.GetDefaultParams();
-                p.Language = "en"; p.NoContext = true; p.SingleSegment = true; p.InitialPrompt = Hint;
+                p.Language = "en"; p.NoContext = true; p.SingleSegment = true; p.InitialPrompt = Vocabulary ?? PunchWords;
                 _busy = true;
                 WhisperResult r = await w.GetTextAsync(samples, rate, 1, p);
                 words = Clean(r?.Result);

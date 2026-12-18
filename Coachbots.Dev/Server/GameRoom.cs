@@ -36,5 +36,8 @@ namespace Coachbots.Server
         // SALVO's
         string SalvoPickItem(Connection c, SalvoItem item);
         string SalvoBuy(Connection c, SalvoItem item);
+        void SalvoHold(Connection c, bool on);
+        void SalvoResync(Connection c);
+        string SalvoSkip(Connection c);
     }
 }

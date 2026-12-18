@@ -22,6 +22,15 @@ namespace Coachbots.Salvo
         /// <summary>Shield points bought for the coming round.</summary>
         public float PendingShield { get; internal set; }
         public bool IsComputer => Gunner != null;
+        /// <summary>What the last finished round paid: for damage, kills and surviving.</summary>
+        public int PaidDamage { get; internal set; }
+        public int PaidKills { get; internal set; }
+        public int PaidSurvival { get; internal set; }
+        /// <summary>Totals over the series: damage dealt to enemies, cannons knocked out, shots fired and shots that hurt an enemy.</summary>
+        public float Damage { get; internal set; }
+        public int Kills { get; internal set; }
+        public int Shots { get; internal set; }
+        public int Hits { get; internal set; }
 
         internal readonly int[] Items = new int[SalvoItems.Count];
 
@@ -286,6 +295,14 @@ namespace Coachbots.Salvo
                 }
                 _shots[e.Cannon].Add(r);
             }
+            var hurt = new HashSet<int>();
+            for (int k = _volleyFirstEvent; k < ev.Count; k++)
+            {
+                SalvoEvent e = ev[k];
+                if (e.Type == SalvoEventType.Launched || e.Type == SalvoEventType.Smothered) _players[e.Cannon].Shots++;
+                else if (e.Type == SalvoEventType.Damage && e.Source >= 0 && TeamOf(e.Source) != TeamOf(e.Cannon)) hurt.Add(e.Source);
+            }
+            foreach (int i in hurt) _players[i].Hits++;
             if (Match.RoundOver) EndRound();
         }
 
@@ -302,6 +319,8 @@ namespace Coachbots.Salvo
                 int alive = c.Alive ? _cfg.MoneySurvival : 0;
                 int total = dmg + kills + alive;
                 p.Money += total;
+                p.PaidDamage = dmg; p.PaidKills = kills; p.PaidSurvival = alive;
+                p.Damage += c.DamageDealt; p.Kills += c.Kills;
                 Log(SalvoSeriesEventType.Earned, i, amount: total, text: $"damage ${dmg}, kills ${kills}, survival ${alive}");
                 for (int k = 1; k < SalvoItems.Count; k++) if (SalvoItems.IsOrderable((SalvoItem)k)) p.Items[k] = c.Count((SalvoItem)k);
                 p.Items[(int)SalvoItem.Parachute] = c.Parachutes;
@@ -387,6 +406,12 @@ namespace Coachbots.Salvo
                 for (int k = 0; k < _counts.Length; k++) _counts[k] = c.Count((SalvoItem)k);
                 Parachutes = c.Parachutes;
                 MyShots = s._shots[me].ToArray();
+                LastHitBy = -1;
+                for (int k = m.Events.Count - 1; k >= 0 && LastHitBy < 0; k--)
+                {
+                    SalvoEvent e = m.Events[k];
+                    if (e.Type == SalvoEventType.Damage && e.Cannon == me && e.Source >= 0 && m.Cannons[e.Source].Team != c.Team) LastHitBy = e.Source;
+                }
             }
 
             private readonly int[] _counts;
@@ -403,6 +428,7 @@ namespace Coachbots.Salvo
             public int Count(SalvoItem item) => (int)item >= 0 && (int)item < _counts.Length ? _counts[(int)item] : 0;
             public int Parachutes { get; }
             public IReadOnlyList<SalvoShotReport> MyShots { get; }
+            public int LastHitBy { get; }
         }
 
         private sealed class ShopView : ISalvoShop

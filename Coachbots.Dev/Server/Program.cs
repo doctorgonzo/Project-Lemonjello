@@ -20,7 +20,7 @@ namespace Coachbots.Server
         /// --fake-coach (with --dev-auth: a deterministic stand-in instead of Claude for code rewrites, for tests),
         /// --rewrites-per-hour N, --break-seconds S, --late-seconds S (with --dev-auth; defaults 20, 150, 60).
         /// SALVO rooms: --fake-orders also swaps the SALVO gunner for a keyword stand-in; with --dev-auth, --salvo-clock S,
-        /// --salvo-grace S, --salvo-shop S, --salvo-pause S (defaults 10, 4, 30, 1.5) and --gunner-orders-per-hour N (300).
+        /// --salvo-grace S, --salvo-shop S, --salvo-pause S (defaults 15, 4, 30, 1.5) and --gunner-orders-per-hour N (300).
         /// Punch! rooms: --fake-orders swaps the fighter's AI for the keyword reading; with --dev-auth, --punch-prefight S and --punch-break S (25, and the settings' BreakSeconds).
         /// Hosting (phase 8; these work with or without --dev-auth): --daily-cap USD (AI spending per day for all players
         /// together, default 10; 0 or less refuses every order and rewrite), --max-connections N (200),

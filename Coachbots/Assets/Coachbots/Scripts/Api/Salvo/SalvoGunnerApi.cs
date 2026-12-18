@@ -182,6 +182,8 @@ namespace Coachbots.Api
         int Parachutes { get; }
         /// <summary>Your own shots this round, oldest first.</summary>
         IReadOnlyList<SalvoShotReport> MyShots { get; }
+        /// <summary>The enemy whose shot last hurt you this round, or -1.</summary>
+        int LastHitBy { get; }
     }
 
     /// <summary>The shop, open between rounds (and before the first).</summary>

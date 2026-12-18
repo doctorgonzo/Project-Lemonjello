@@ -30,16 +30,24 @@ THE THREE GAMES
            orders mid-match.
 
   SALVO  - artillery over the hills (PLAY SALVO on the title).
-           Every cannon fires at once when the 15-second shot
-           clock runs out. You don't aim: you TALK to your gunner.
-           Type things like "a bit more power" or "lob it higher"
-           and press Enter. Whatever you've typed when the clock
-           runs out is sent anyway.
+           Every cannon fires at once, and you don't aim: you TALK
+           to your gunner. Type things like "a bit more power" or
+           "lob it higher" and press Enter, or hold TAB (or the
+           TALK button) and say it. Orders add up, so keep going
+           until you like the aim. The volley fires when everyone
+           has given an order, or when the 15-second clock runs
+           out. Whatever you've typed by then is sent anyway.
+           A repair kit, digout or dirt wall needs no words: pick
+           it and it's used instead of a shot.
 
            F1-F8  pick a weapon or item
+           TAB    hold to talk
            F9     camera follows the shells / shows the whole map
            F10    sound on / off
-           Esc    back
+           Esc    menu (how to play, options, leave)
+
+           The computer gunners come in easy, normal and hard.
+           OPTIONS has the volumes, microphone and window size.
 
            Online, your gunner is a real AI. Playing alone on your
            own computer, a simple stand-in gunner understands

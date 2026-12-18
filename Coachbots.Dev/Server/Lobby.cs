@@ -47,7 +47,7 @@ namespace Coachbots.Server
         public OrderLimiter GunnerOrders { get; set; } = new OrderLimiter(300);
         /// <summary>Punch!'s corner calls (local play): a fight is about 4-8 minutes of shouting.</summary>
         public OrderLimiter CornerOrders { get; set; } = new OrderLimiter(300);
-        /// <summary>SALVO timings in seconds: the shot clock and grace (design: 10 and 4), the shop before each round and the pause after
+        /// <summary>SALVO timings in seconds: the shot clock and grace (15 and 4), the shop before each round and the pause after
         /// a volley lands (my calls: 30 and 1.5). Shorter only on test servers.</summary>
         /// <summary>Punch! rooms' corner: the fighter reading its coach (fake on test servers).</summary>
         public ICornerText Corner { get; set; } = new FakeCornerText();

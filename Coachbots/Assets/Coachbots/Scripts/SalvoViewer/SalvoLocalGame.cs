@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using Coachbots.Api;
@@ -10,7 +11,7 @@ namespace Coachbots.SalvoViewer
 {
     /// <summary>
     /// SALVO against computer gunners on this machine: one player (cannon 0) and sample gunners in the other seats.
-    /// Runs the series and crew itself, with the real 10 s clock and 4 s grace, and hands the screens the same round,
+    /// Runs the series and crew itself, with the same shot clock and grace, and hands the screens the same round,
     /// volley and state messages a server would.
     /// </summary>
     public sealed class SalvoLocalGame : SalvoGame
@@ -25,20 +26,19 @@ namespace Coachbots.SalvoViewer
         private SalvoRoomPhase _phase = SalvoRoomPhase.Shop;
         private bool _ready;
         private float _flyUntil;
-        private string _words = "";
-        private readonly bool[] _ordered;
+        private bool _skip;
 
         public override bool Online => false;
 
         /// <param name="cannons">2 to 6.</param>
         /// <param name="teams">Two sides on alternating seats (4 or 6 cannons).</param>
-        public SalvoLocalGame(string playerName, SalvoGunnerPersonality gunner, int cannons, int bestOf, bool teams, ISalvoTranslator translator, Func<float> clock, int seed)
+        public SalvoLocalGame(string playerName, SalvoGunnerPersonality gunner, int cannons, int bestOf, bool teams, ISalvoTranslator translator, Func<float> clock, int seed, SalvoSkill skill = SalvoSkill.Normal)
         {
             _clock = clock;
             var rng = new Random(seed);
             var players = new SalvoPlayer[cannons];
             _gunners = new string[cannons];
-            _ordered = new bool[cannons];
+            (string Sample, string Title)[] dealt = SalvoSampleGunners.Deal(cannons - 1, rng);
             for (int i = 0; i < cannons; i++)
             {
                 int team = teams ? i % 2 : -1;
@@ -49,13 +49,14 @@ namespace Coachbots.SalvoViewer
                 }
                 else
                 {
-                    string sample = SalvoSampleGunners.Names[rng.Next(SalvoSampleGunners.Names.Length)];
-                    players[i] = new SalvoPlayer { Name = sample.ToUpperInvariant() + (players.Take(i).Any(p => p.Name.StartsWith(sample.ToUpperInvariant())) ? " " + (i + 1) : ""), Team = team, Gunner = SalvoSampleGunners.Make(sample) };
+                    (string sample, string title) = dealt[i - 1];
+                    players[i] = new SalvoPlayer { Name = title, Team = team, Gunner = SalvoSampleGunners.Make(sample, skill) };
                     _gunners[i] = sample;
                 }
             }
             _series = new SalvoSeries(new SalvoConfig { BestOf = bestOf }, rng.Next(), players);
-            _crew = new SalvoCrew(_series, new RadioTap(this, translator), clock);
+            _crew = new SalvoCrew(_series, translator, clock);
+            _crew.Answered += Answered;
             _series.RunComputerShopping();
             Rebuild();
         }
@@ -64,6 +65,7 @@ namespace Coachbots.SalvoViewer
 
         public override void Update(float now)
         {
+            while (_answers.TryDequeue(out SalvoRadioInfo r)) OnRadio(r);
             switch (_phase)
             {
                 case SalvoRoomPhase.Shop:
@@ -71,10 +73,15 @@ namespace Coachbots.SalvoViewer
                     break;
                 case SalvoRoomPhase.Clock:
                     // Out of the round: no clock, the computers fire on.
-                    bool alive = _series.Match.Cannons[0].Alive;
-                    if (!alive || (now >= _crew.Desk.ClockEndsAt && _crew.ReadyToFire())) Fire(now);
+                    if (!_series.Match.Cannons[0].Alive || _crew.ReadyToFire()) Fire(now);
                     break;
                 case SalvoRoomPhase.Flying:
+                    if (_skip)
+                    {
+                        // Straight to the round's last volley, which then plays out on screen.
+                        while (_series.Phase == SalvoSeriesPhase.Playing) { OpenVolley(); Fire(now); }
+                        _skip = false;
+                    }
                     if (now < _flyUntil) break;
                     if (_series.Phase == SalvoSeriesPhase.Playing) OpenVolley();
                     else if (_series.Phase == SalvoSeriesPhase.Shop) { _series.RunComputerShopping(); _ready = false; _phase = SalvoRoomPhase.Shop; }
@@ -95,8 +102,6 @@ namespace Coachbots.SalvoViewer
         private void OpenVolley()
         {
             _crew.OpenVolley();
-            _words = "";
-            Array.Clear(_ordered, 0, _ordered.Length);
             _phase = SalvoRoomPhase.Clock;
         }
 
@@ -121,24 +126,34 @@ namespace Coachbots.SalvoViewer
                 SalvoDeskResult r = _crew.LastResults?[i];
                 if (r == null) { v.Outcomes[i] = SalvoOutcomes.Computer; v.Words[i] = ""; v.Replies[i] = ""; continue; }
                 v.Outcomes[i] = (byte)r.Outcome;
-                v.Words[i] = r.Outcome == SalvoDeskOutcome.Silent ? "" : _words;
+                v.Words[i] = r.Outcome == SalvoDeskOutcome.Silent ? "" : _crew.Members[i].Said;
                 v.Replies[i] = r.Translation != null && r.Translation.Ok ? r.Translation.Reply ?? "" : "";
             }
             OnVolley(v);
             _phase = SalvoRoomPhase.Flying;
-            _flyUntil = now + v.Ticks * m.Config.TickSeconds + AfterVolleySeconds;
+            _flyUntil = now + v.Ticks * m.Config.TickSeconds + AfterVolleySeconds + (_series.Phase != SalvoSeriesPhase.Playing ? _series.Config.RoundOverSeconds : 0f);
         }
 
         public override void Say(string words, float now)
         {
             words = (words ?? "").Trim();
             if (words.Length == 0) return;
-            if (!CanSpeak || now >= _crew.Desk.ClockEndsAt) { SetNote("the shot clock ran out: wait for the next volley", now); return; }
+            if (_phase != SalvoRoomPhase.Clock || !_series.Match.Cannons[0].Alive || !_crew.Desk.CanSubmit(0, now)) { SetNote("the shot clock ran out: wait for the next volley", now); return; }
             LogMyWords(words);
-            _words = words;
-            _ordered[0] = true;
             _ = _crew.SayAsync(0, words);
         }
+
+        // Answers can come back on another thread: they wait here for the next frame.
+        private readonly ConcurrentQueue<SalvoRadioInfo> _answers = new ConcurrentQueue<SalvoRadioInfo>();
+
+        private void Answered(int player, string words, SalvoTranslation t) => _answers.Enqueue(new SalvoRadioInfo
+        {
+            Ok = t.Ok, Words = words, Reply = t.Reply ?? "", Error = t.Ok ? "" : t.Error ?? "", Angle = t.Aim.Angle, Power = t.Aim.Power,
+        });
+
+        public override void Hold(bool on) => _crew.Desk.Hold(0, on);
+
+        public override void Skip() { if (CanSkip) _skip = true; }
 
         public override void PickItem(SalvoItem item)
         {
@@ -181,41 +196,20 @@ namespace Coachbots.SalvoViewer
                 var x = new SalvoPlayerInfo
                 {
                     Name = p.Name, Team = p.Team, Computer = p.IsComputer, Gunner = _gunners[i], Money = p.Money, Wins = p.Wins,
-                    Shield = inPlay ? m.Cannons[i].Shield : p.PendingShield, Ordered = _ordered[i], Connected = !p.IsComputer, Ready = i == 0 && _ready,
+                    Shield = inPlay ? m.Cannons[i].Shield : p.PendingShield, Ordered = inPlay && !p.IsComputer && _crew.Desk.HasOrder(i), Connected = !p.IsComputer, Ready = i == 0 && _ready,
                 };
                 for (int k = 1; k < SalvoItems.Count; k++) x.Items[k] = inPlay ? m.Cannons[i].Count((SalvoItem)k) : p.Count((SalvoItem)k);
+                x.TakeTotals(p);
                 s.Players[i] = x;
             }
+            s.AllIn = s.Phase == SalvoRoomPhase.Clock && inPlay && _crew.AllIn();
+            s.RoundLimits = _series.RoundResults.Select(r => r.Reason == "turn limit" ? 1 : 0).ToArray();
             s.RoundWinners = _series.RoundResults.Select(r => r.Draw ? -1 : r.WinnerTeam).ToArray();
             s.Winner = _series.Over ? _series.WinnerTeam : -1;
-            if (_crew.Members[0] is SalvoCrewMember me)
-            {
-                s.MyItem = _crew.Desk.ItemOf(0);
-                s.MyAngle = me.Aim.Angle; s.MyPower = me.Aim.Power; s.MyReply = me.LastReply ?? "";
-            }
+            s.MyItem = _crew.Desk.ItemOf(0);
+            SalvoAim aim = _crew.AimOf(0);
+            s.MyAngle = aim.Angle; s.MyPower = aim.Power;
             State = s;
-        }
-
-        /// <summary>Passes calls to the translator and logs the answer on the player's radio.</summary>
-        private sealed class RadioTap : ISalvoTranslator
-        {
-            private readonly SalvoLocalGame _game;
-            private readonly ISalvoTranslator _inner;
-            public RadioTap(SalvoLocalGame game, ISalvoTranslator inner) { _game = game; _inner = inner; }
-
-            public async System.Threading.Tasks.Task<SalvoTranslation> TranslateAsync(SalvoTranslationRequest req, System.Threading.CancellationToken ct = default)
-            {
-                SalvoTranslation t;
-                try { t = await _inner.TranslateAsync(req, ct); }
-                catch (Exception e) { t = SalvoTranslation.Failed(e.Message); }
-                t ??= SalvoTranslation.Failed("no answer");
-                _game.OnRadio(new SalvoRadioInfo
-                {
-                    Ok = t.Ok, Words = req.Words, Reply = t.Reply ?? "", Error = t.Ok ? "" : t.Error ?? "",
-                    Angle = Math.Max(0f, Math.Min(180f, t.Aim.Angle)), Power = Math.Max(0f, Math.Min(100f, t.Aim.Power)),
-                });
-                return t;
-            }
         }
     }
 }

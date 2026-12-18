@@ -190,6 +190,30 @@ namespace Coachbots.Dev
                 lateRound.Seed == annRound.Seed && lateMirror.VolleysPlayed == 2 && !lateMirror.Desynced && !annMirror.Desynced
                 && lateMirror.Match.StateHash() == annMirror.Match.StateHash());
 
+            // Volley 3: both players' orders in: it fires without waiting out the clock. Then Ann asks for the round again.
+            await SalvoState(ann, s => s.Phase == SalvoRoomPhase.Clock && s.Turn == 3);
+            var early = Stopwatch.StartNew();
+            ann.Send(SalvoCodec.Hold(true));
+            ann.Send(Codec.Order("more power"));
+            ben.Send(Codec.Order("more power"));
+            SalvoStateInfo newAim = await SalvoState(ben, s => s.Turn == 3 && s.MyPower != 50f);
+            await Task.Delay(700);
+            bool held = !(await ann.Collect(0.05)).Any(m => Codec.TypeOf(m) == MsgType.SalvoVolley);
+            ann.Send(SalvoCodec.Hold(false));
+            SalvoVolleyInfo v3 = await NextVolley(ann);
+            double took = early.Elapsed.TotalSeconds;
+            check($"with both orders in the volley fires early ({took:0.0} s of 2.5), but not while Ann is still typing; Ben's panel shows his gunner's new aim ({newAim.MyPower:0}%) before it fires",
+                held && v3.Turn == 3 && took < 2.3 && v3.Orders[0].Fire && v3.Orders[1].Fire && v3.Orders[1].Power == newAim.MyPower);
+            ann.Send(SalvoCodec.Skip());
+            string noSkip = await ann.Error();
+            ann.Send(SalvoCodec.Resync());
+            SalvoRoundStartInfo reRound = SalvoCodec.ReadRound(Codec.Body(await ann.Expect(MsgType.SalvoRound)));
+            var reMirror = new SalvoMirror(reRound);
+            for (int i = 0; i < 3; i++) reMirror.Push(await NextVolley(ann, 5));
+            reMirror.CatchUp();
+            annMirror.Push(v3); annMirror.CatchUp();
+            check($"asking for a resync brings the round and its volleys again ({reMirror.VolleysPlayed}), in step; skipping is refused while players stand (\"{noSkip}\")",
+                reRound.Seed == annRound.Seed && reMirror.VolleysPlayed == 3 && !reMirror.Desynced && reMirror.Match.StateHash() == annMirror.Match.StateHash() && noSkip.Contains("still in it"));
 
             // The players leave: the computer plays the series out alone, without the clock, and the watchers see it end.
             await ann.DisposeAsync();
@@ -228,7 +252,7 @@ namespace Coachbots.Dev
             {
                 JsonElement status = await AdminStatus(http, server);
                 (int calls, decimal dollars) = Kind(status, "gunner");
-                check($"gunner calls count against the daily AI budget as their own kind (both of Ann's, the late one too: {calls} calls, ${dollars:0.0000})", calls == 2 && dollars > 0m);
+                check($"gunner calls count against the daily AI budget as their own kind (all of Ann's and Ben's, the late one too: {calls} calls, ${dollars:0.0000})", calls == 4 && dollars > 0m);
             }
 
             // The daily AI budget: a server with no budget refuses gunner orders before calling anything.

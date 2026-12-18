@@ -39,6 +39,7 @@ namespace Coachbots.SalvoViewer
         {
             _net?.Dispose();
             Welcomed = false; Room = null;
+            Reset();
             _net = new NetClient(_server, _token);
         }
 
@@ -70,17 +71,42 @@ namespace Coachbots.SalvoViewer
                         Rooms = Codec.ReadRoomList(Codec.Body(msg)).FindAll(r => r.Mode == GameMode.Salvo);
                         break;
                     case MsgType.RoomState:
-                        Room = Codec.ReadRoomState(Codec.Body(msg));
+                    {
+                        // A series starting (or a room just joined): nothing of the last one stays on screen.
+                        RoomStateInfo next = Codec.ReadRoomState(Codec.Body(msg));
+                        if (Room == null || Room.Id != next.Id || (Room.State == 0 && next.State == 1)) { Reset(); _resyncs = 0; }
+                        Room = next;
                         break;
-                    case MsgType.SalvoRound: OnRound(SalvoCodec.ReadRound(Codec.Body(msg))); break;
+                    }
+                    case MsgType.SalvoRound:
+                    {
+                        SalvoRoundStartInfo r = SalvoCodec.ReadRound(Codec.Body(msg));
+                        if (r.Round != _syncRound) { _syncRound = r.Round; _resyncs = 0; }
+                        OnRound(r);
+                        break;
+                    }
                     case MsgType.SalvoVolley: OnVolley(SalvoCodec.ReadVolley(Codec.Body(msg))); break;
                     case MsgType.SalvoState: State = SalvoCodec.ReadState(Codec.Body(msg)); _stateAt = now; break;
                     case MsgType.SalvoRadio: OnRadio(SalvoCodec.ReadRadio(Codec.Body(msg))); break;
                     case MsgType.Error: SetNote(Codec.ReadString(Codec.Body(msg)) ?? "", now); break;
                 }
             }
+            if (OutOfStep && _resyncs < MaxResyncs && now > _nextResync)
+            {
+                _resyncs++;
+                _nextResync = now + 4f;
+                SetNote("out of step with the server: catching up", now);
+                Send(SalvoCodec.Resync());
+            }
             if (Welcomed && Room == null && now > _nextList) { Send(Codec.ListRooms()); _nextList = now + 4f; }
         }
+
+        // Our copy of the round ended a volley somewhere else than the server's: ask for the round again, a few times at most.
+        private const int MaxResyncs = 3;
+        private int _resyncs, _syncRound;
+        private float _nextResync;
+        /// <summary>The field on screen doesn't match the server's (until a resync puts it right).</summary>
+        public bool OutOfStep => Room != null && Room.State == 1 && Mirror != null && Mirror.Desynced;
 
         private float _stateAt;
         /// <summary>Seconds left on the clock now (the state's count, less the time since it came).</summary>
@@ -88,13 +114,13 @@ namespace Coachbots.SalvoViewer
 
         // ------------------------------------------------------------ rooms and seats
 
-        public void CreateRoom(int cannons, int bestOf, bool teams) =>
-            Send(Codec.CreateRoom(new RoomConfig { Mode = GameMode.Salvo, Robots = cannons, BestOf = bestOf, Teams = teams }));
-        public void UpdateRoom(int cannons, int bestOf, bool teams)
+        public void CreateRoom(int cannons, int bestOf, bool teams, int skill) =>
+            Send(Codec.CreateRoom(new RoomConfig { Mode = GameMode.Salvo, Robots = cannons, BestOf = bestOf, Teams = teams, Skill = (byte)skill }));
+        public void UpdateRoom(int cannons, int bestOf, bool teams, int skill)
         {
             if (Room == null) return;
             RoomConfig c = Room.Config.Clone();
-            c.Mode = GameMode.Salvo; c.Robots = cannons; c.BestOf = bestOf; c.Teams = teams;
+            c.Mode = GameMode.Salvo; c.Robots = cannons; c.BestOf = bestOf; c.Teams = teams; c.Skill = (byte)skill;
             Send(Codec.UpdateConfig(c));
         }
         public void Join(string roomId) => Send(Codec.Watch(roomId));
@@ -102,7 +128,7 @@ namespace Coachbots.SalvoViewer
         {
             Send(Codec.Leave());
             Room = null;
-            State = new SalvoStateInfo();
+            Reset();
             Send(Codec.ListRooms());
         }
         public void TakeSeat(int seat) => Send(Codec.TakeSeat(seat));
@@ -125,5 +151,7 @@ namespace Coachbots.SalvoViewer
         public override void PickItem(SalvoItem item) => Send(SalvoCodec.PickItem(item));
         public override void Buy(SalvoItem item) => Send(SalvoCodec.Buy(item));
         public override void SetReady(bool ready) => Send(Codec.SetReady(ready));
+        public override void Hold(bool on) => Send(SalvoCodec.Hold(on));
+        public override void Skip() => Send(SalvoCodec.Skip());
     }
 }

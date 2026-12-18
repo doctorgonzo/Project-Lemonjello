@@ -75,6 +75,17 @@ namespace Coachbots.Net
         public bool Ordered;
         public bool Connected;
         public bool Ready;
+        /// <summary>What the last finished round paid them.</summary>
+        public int PaidDamage, PaidKills, PaidSurvival;
+        /// <summary>Series totals: damage dealt to enemies, cannons knocked out, shots fired, shots that hurt an enemy.</summary>
+        public int Damage, Kills, Shots, Hits;
+
+        /// <summary>A panel line's numbers from a series (the same for a local game and the server).</summary>
+        public void TakeTotals(SalvoPlayer p)
+        {
+            PaidDamage = p.PaidDamage; PaidKills = p.PaidKills; PaidSurvival = p.PaidSurvival;
+            Damage = (int)MathF.Round(p.Damage); Kills = p.Kills; Shots = p.Shots; Hits = p.Hits;
+        }
     }
 
     /// <summary>The SALVO room as one viewer sees it: the public panel, plus their own gunner's aim and pick.</summary>
@@ -88,13 +99,16 @@ namespace Coachbots.Net
         public SalvoPlayerInfo[] Players = Array.Empty<SalvoPlayerInfo>();
         /// <summary>Each finished round's winning team (a cannon index in free-for-all), or -1 for a drawn round.</summary>
         public int[] RoundWinners = Array.Empty<int>();
+        /// <summary>For each finished round: 1 if it went to the volley limit (most health wins), else 0.</summary>
+        public int[] RoundLimits = Array.Empty<int>();
+        /// <summary>Every standing player's order is in: the volley fires in a moment, without waiting for the clock.</summary>
+        public bool AllIn;
         /// <summary>The series winner's team once it is over; -1 while it runs or for a drawn series.</summary>
         public int Winner = -1;
-        /// <summary>The viewer's own cannon (-1 for watchers), weapon pick, gunner aim and last reply.</summary>
+        /// <summary>The viewer's own cannon (-1 for watchers), weapon pick, and their gunner's aim: what would fire right now.</summary>
         public int Me = -1;
         public SalvoItem MyItem;
         public float MyAngle, MyPower;
-        public string MyReply = "";
     }
 
     /// <summary>The gunner's answer to one player's words (to that player only).</summary>
@@ -115,6 +129,10 @@ namespace Coachbots.Net
         // client -> server
         public static byte[] PickItem(SalvoItem item) => Codec.Build(MsgType.SalvoPickItem, w => w.Write((byte)item));
         public static byte[] Buy(SalvoItem item) => Codec.Build(MsgType.SalvoBuy, w => w.Write((byte)item));
+
+        public static byte[] Hold(bool on) => Codec.Build(MsgType.SalvoHold, w => w.Write(on));
+        public static byte[] Resync() => Codec.Build(MsgType.SalvoResync);
+        public static byte[] Skip() => Codec.Build(MsgType.SalvoSkip);
 
         // server -> client
         public static byte[] Round(SalvoRoundStartInfo r) => Codec.Build(MsgType.SalvoRound, w =>
@@ -180,9 +198,11 @@ namespace Coachbots.Net
                 Codec.WriteString(w, p.Name); w.Write(p.Team); w.Write(p.Computer); Codec.WriteString(w, p.Gunner);
                 w.Write(p.Money); w.Write(p.Wins); w.Write(p.Shield); WriteInts(w, p.Items);
                 w.Write(p.Ordered); w.Write(p.Connected); w.Write(p.Ready);
+                w.Write(p.PaidDamage); w.Write(p.PaidKills); w.Write(p.PaidSurvival);
+                w.Write(p.Damage); w.Write(p.Kills); w.Write(p.Shots); w.Write(p.Hits);
             }
-            WriteInts(w, s.RoundWinners);
-            w.Write(s.Winner); w.Write(s.Me); w.Write((byte)s.MyItem); w.Write(s.MyAngle); w.Write(s.MyPower); Codec.WriteString(w, s.MyReply);
+            WriteInts(w, s.RoundWinners); WriteInts(w, s.RoundLimits); w.Write(s.AllIn);
+            w.Write(s.Winner); w.Write(s.Me); w.Write((byte)s.MyItem); w.Write(s.MyAngle); w.Write(s.MyPower);
         });
 
         public static SalvoStateInfo ReadState(BinaryReader r)
@@ -199,12 +219,13 @@ namespace Coachbots.Net
                     Name = Codec.ReadString(r, 64) ?? "", Team = r.ReadInt32(), Computer = r.ReadBoolean(), Gunner = Codec.ReadString(r, 64) ?? "",
                     Money = r.ReadInt32(), Wins = r.ReadInt32(), Shield = r.ReadSingle(), Items = ReadInts(r),
                     Ordered = r.ReadBoolean(), Connected = r.ReadBoolean(), Ready = r.ReadBoolean(),
+                    PaidDamage = r.ReadInt32(), PaidKills = r.ReadInt32(), PaidSurvival = r.ReadInt32(),
+                    Damage = r.ReadInt32(), Kills = r.ReadInt32(), Shots = r.ReadInt32(), Hits = r.ReadInt32(),
                 };
                 s.Players[i] = p;
             }
-            s.RoundWinners = ReadInts(r);
+            s.RoundWinners = ReadInts(r); s.RoundLimits = ReadInts(r); s.AllIn = r.ReadBoolean();
             s.Winner = r.ReadInt32(); s.Me = r.ReadInt32(); s.MyItem = (SalvoItem)r.ReadByte(); s.MyAngle = r.ReadSingle(); s.MyPower = r.ReadSingle();
-            s.MyReply = Codec.ReadString(r, 1024) ?? "";
             return s;
         }
 
@@ -245,7 +266,8 @@ namespace Coachbots.Net
     /// <summary>
     /// The client's copy of a SALVO round: built from SalvoRound, then each SalvoVolley is replayed tick by tick (Advance,
     /// for the viewer at 60 ticks a second) or all at once (CatchUp, for someone joining mid-round). After each volley the
-    /// state hash is compared with the server's; a mismatch sets Desynced.
+    /// state hash is compared with the server's; a mismatch sets Desynced, and the
+    /// screens then ask the server for the round again.
     /// </summary>
     public sealed class SalvoMirror
     {

@@ -4,10 +4,13 @@ using Coachbots.Api;
 
 namespace Coachbots.Salvo.Samples
 {
+    /// <summary>How good the computer gunners are (the player's choice in a local game, the host's online).</summary>
+    public enum SalvoSkill : byte { Easy = 0, Normal = 1, Hard = 2 }
+
     /// <summary>
     /// Shared base for the sample SALVO gunners. It aims the way a person would: pick a target, take a first guess at
-    /// the power, then walk the shots in from where they came down (it gets no physics numbers, only its own shot
-    /// reports). Subclasses choose the angle, the item and what to buy.
+    /// the power, then walk the shots in from where they came down. Subclasses choose who to shoot at, the angle, the
+    /// item and what to buy. <see cref="Skill"/> sets how well it allows for the wind and how steady its hand is.
     /// </summary>
     public abstract class BracketingGunner : ISalvoGunner, ISalvoShopper
     {
@@ -24,11 +27,21 @@ namespace Coachbots.Salvo.Samples
         private bool _pending;
         private int _pendingTarget;
         private float _pendingAngle, _pendingPower;
+        private Random _hand = new Random(1);
+
+        public SalvoSkill Skill = SalvoSkill.Normal;
+        /// <summary>How much of the wind it allows for, and how far its power can be off, as a share.</summary>
+        private float WindSense => Skill == SalvoSkill.Hard ? 1f : Skill == SalvoSkill.Normal ? 0.6f : 0f;
+        private float Shake => Skill == SalvoSkill.Hard ? 0f : Skill == SalvoSkill.Normal ? 0.04f : 0.12f;
 
         public virtual void OnRoundStart(SalvoRoundInfo info)
         {
             Target = -1; LastMiss = float.MaxValue; _angle = -1f; _seen = 0; _pending = false; _missStreak = 0; _angleStep = 0;
             _powers.Clear(); _distances.Clear();
+            // The same for the same seat, round and field, so a seeded series always plays the same.
+            float sum = 0f;
+            foreach (SalvoCannonView c in info.Cannons) sum += c.X;
+            _hand = new Random(info.Me * 7919 + info.Round * 104729 + (int)sum);
         }
 
         public virtual void OnShop(ISalvoShop shop) { }
@@ -60,7 +73,8 @@ namespace Coachbots.Salvo.Samples
             SalvoOrder action = ChooseAction(v);
             if (action.Fire) return action;
 
-            if (Target < 0 || !v.Cannons[Target].Alive) { Target = PickTarget(v); ResetAim(); _missStreak = 0; _angleStep = 0; }
+            int want = Target >= 0 && v.Cannons[Target].Alive ? Switch(v) : PickTarget(v);
+            if (want != Target) { Target = want; ResetAim(); _missStreak = 0; _angleStep = 0; }
             if (Target < 0) return SalvoOrder.Skip;
             SalvoCannonView t = v.Cannons[Target];
             bool right = t.X > v.Me.X;
@@ -70,7 +84,11 @@ namespace Coachbots.Salvo.Samples
             float angle = right ? a : 180f - a;
             if (angle != _angle) { ResetAim(); _angle = angle; }
 
-            float power = NextPower(v, MathF.Abs(t.X - v.Me.X), a);
+            // Aim as if the air were still: the wind's push this volley comes off the distance (as much of it as it can judge).
+            float dir = right ? 1f : -1f, dist = MathF.Abs(t.X - v.Me.X);
+            float guess = NextPower(v, dist, a);
+            float power = NextPower(v, MathF.Max(20f, dist - dir * Drift(v.Wind, a, guess) * WindSense), a);
+            if (Shake > 0f) power = MathF.Max(5f, MathF.Min(100f, power * (1f + Shake * (2f * (float)_hand.NextDouble() - 1f))));
             _pending = true; _pendingTarget = Target; _pendingAngle = angle; _pendingPower = power;
             return SalvoOrder.Shot(angle, power, ChooseItem(v, t));
         }
@@ -79,14 +97,27 @@ namespace Coachbots.Salvo.Samples
 
         private void ResetAim() { _powers.Clear(); _distances.Clear(); LastMiss = float.MaxValue; }
 
-        private int PickTarget(ISalvoView v)
+        /// <summary>How far the wind carries a shell sideways in its flight (positive = right): what practice would teach about this gun.</summary>
+        private static float Drift(float wind, float angle, float power)
         {
-            int best = -1; float bestD = float.MaxValue;
+            float seconds = 2f * (power / 100f * 850f) * MathF.Sin(angle * MathF.PI / 180f) / 300f;
+            return 0.5f * 4f * wind * seconds * seconds;
+        }
+
+        /// <summary>Lower = shot at sooner. Default: the nearest.</summary>
+        protected virtual float TargetScore(ISalvoView v, SalvoCannonView c) => MathF.Abs(c.X - v.Me.X);
+
+        /// <summary>The target for this volley while the current one still stands. Default: stay on it.</summary>
+        protected virtual int Switch(ISalvoView v) => Target;
+
+        protected int PickTarget(ISalvoView v)
+        {
+            int best = -1; float low = float.MaxValue;
             foreach (SalvoCannonView c in v.Cannons)
             {
                 if (!c.Alive || c.Team == v.Me.Team) continue;
-                float d = MathF.Abs(c.X - v.Me.X);
-                if (d < bestD) { bestD = d; best = c.Index; }
+                float d = TargetScore(v, c);
+                if (d < low) { low = d; best = c.Index; }
             }
             return best;
         }
@@ -104,7 +135,8 @@ namespace Coachbots.Salvo.Samples
             SalvoCannonView t = v.Cannons[Target];
             float dir = t.X > v.Me.X ? 1f : -1f;
             _powers.Add(_pendingPower);
-            _distances.Add((r.Landing.X - v.Me.X) * dir);
+            float lob = _pendingAngle > 90f ? 180f - _pendingAngle : _pendingAngle;
+            _distances.Add((r.Landing.X - v.Me.X - Drift(r.Wind, lob, _pendingPower) * WindSense) * dir);
             LastMiss = MathF.Abs(r.Landing.X - t.X);
             _missStreak = LastMiss > 40f ? _missStreak + 1 : 0;
         }

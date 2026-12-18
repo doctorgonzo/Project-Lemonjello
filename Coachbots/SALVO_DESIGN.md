@@ -356,7 +356,7 @@ picker, and the mode choice in the room screens. The game client can't open a SA
 - Weapon hotkeys are **F1–F8**, because letters always go to the order box. Clicking a slot works too.
 - The single-player shop has no timer: it waits for READY (Enter). Online keeps the server's 30 s shop.
 - Watching: in local play the player is always cannon 0. Online sign-in comes only from the arena hand-off (no sign-in screen of SALVO's own). Without it you can watch but not take a seat.
-- Look: daytime "artillery" palette (deep-blue to warm sky, mauve-to-plum hills, brown earth), not the arena's neon. Cannon colours: cyan, pink, lime, amber, white and violet, by seat. The text uses the shared SDF font.
+- Look: "artillery" palette (deep-blue to warm sky, mauve-to-plum hills, brown earth), not the arena's neon. Cannon colours: cyan, pink, lime, amber, white and violet, by seat. The text uses the shared SDF font.
 - Layout numbers (map 2400×900, 200-unit bottom panel, 100-unit top band, text sizes) are constants in `SalvoViewer.cs`.
 - Not built in step 5: sound, a camera that follows the shells, aiming previews (step 6 below).
 
@@ -366,15 +366,10 @@ picker, and the mode choice in the room screens. The game client can't open a SA
 
 You chose this step (the build plan stopped at 5).
 
-- **Sound** (`SalvoViewer.Sound.cs`): every sound is synthesized when the scene starts, so there are no audio files.
-  - Shells: a launch thump, and blasts in three sizes by radius (basic and bomblets, heavy, nuke; a cannon going out uses the biggest).
-  - Dirt: a thud for dirt balls, smothered shots and digouts; a pop for cluster splits.
-  - Clock: a tick at 3, 2 and 1 s, and a buzzer when it ends.
-  - Radio: a blip for each gunner answer (`SalvoGame.RadioReplies` counts them).
-  - Shop: a till sound when you buy or repair.
-  - Results: a rising three notes when you win the series, falling when you lose.
-  - Button clicks have a sound too.
-  - When a caught-up volley raises many events in one frame, it plays at most 4 sounds, each no faster than 25 a second.
+- **Sound** (`SalvoViewer.Sound.cs`): two sources, both made in code, no audio files. (Rewritten 2026-12-18 to match the code.)
+  - The battlefield's own sounds are synthesized when the scene starts: launch thumps, blasts in three sizes by radius, dirt thuds, cluster pops, the last three seconds of the shot clock and its buzzer, the radio blip, the till, button clicks. A caught-up volley plays at most 4 sounds a frame.
+  - Music, and the interface's small sounds (moving between buttons, going back, typing), come from the `MusicEngine` the arena and Punch! share: the menu songs on the menus, SALVO's own groove in a match with layers that come and go with the action, and its stings for results.
+  - Volumes: the MUSIC and SOUND rows in OPTIONS, the same saved settings as the other modes. F10 mutes everything.
 - **Follow camera** (`SalvoViewer.Camera.cs`): while shells fly, the battlefield eases in to frame every shell in the air plus blasts under 0.5 s old. It holds that framing 0.8 s after the last landing, then eases back to the whole map.
   - The view never shows past the map's edges or under the ground.
   - Only the battlefield zooms; the sky, clock and panels stay put.
@@ -404,3 +399,24 @@ You chose this step (the build plan stopped at 5).
   - Protocol 8: Welcome carries the server's settings (the whole text, up to 64 KB), and the game's `NetClient` puts them in force until it disconnects. SALVO needs this: its replays rebuild each match locally (checked: a replay with your own different gravity desyncs, the server's stays in step).
   - Unity: the `Arena Settings` and `SALVO Settings` assets (`Resources/Settings`, made by **Coachbots ▸ Create Settings Assets**). They're loaded at Play, and their Inspector hides the per-room fields and rewrites the server's files on every change (buttons: reset to defaults, import the server's file, show it, write it now).
 - **My calls, flagged:** per-room and per-arena-layout fields are left out of the files and the Inspector (arena size, cover, spawns, teams, drones, see-through cover; SALVO's best-of). The Unity asset is the master for your own server's files, so a hand edit is overwritten by the next Inspector change unless imported first. There are no per-setting descriptions in the files; field names, the header and the code's comments explain them. Field order follows the code (SALVO's money and prices come first because of how its two files compile).
+
+## SALVO polish (2026-12-18)
+
+From a review of the mode; you picked what to fix.
+
+- **No more waiting out the clock.** A volley fires once every standing player's order is in and 2 s have gone by with nothing new (`OrdersInSeconds`). Typing or talking holds it (`SalvoHold`), up to the clock. Away players aren't waited for. Someone mid-sentence at the buzzer gets 1.5 s for the words to land.
+- **Orders add up.** Each one in a volley builds on the last answer. If a newer one fails or comes back late, the last good answer fires. An order said while another is still out goes to the gunner together with it.
+- **The aim on screen is the pending one:** the arrow and the AIM line move as the gunner answers.
+- **Repair kit, digout, dirt wall:** picking one is the order. No words, no AI call.
+- **Skip to the result** once every player's cannon is out: the computers' volleys resolve at once and the last one plays.
+- **Round results** get a banner (`RoundOverSeconds`, 2.5 s) before the shop; the shop says what the round paid; the end panel has damage, knockouts and accuracy for everyone. The volley limit is shown, with a warning for the last five.
+- **Voice:** hold TAB or the TALK button. Same listening as the arena and Punch! (`LocalEar`, or Windows dictation), with SALVO's own vocabulary hint.
+- **Computers:** EASY, NORMAL, HARD (wind sense 0 / 0.6 / 1, power shake 12% / 4% / 0). In simulated rounds 16 / 22 / 32% of their shots hurt someone. BRACKETER goes after whoever hit it, BOMBARDIER the strongest, MOLE the weakest. No two share a name.
+- **Menus:** arrows and Enter everywhere, hover highlight, HOW TO PLAY, OPTIONS, an Esc menu in matches (the first Esc clears half-typed words), room list pages, teams and difficulty for the host.
+- **Drift:** when a replay doesn't match the server's state hash, the game says so and asks for the round again (`SalvoResync`), at most three times a round.
+- **Text** is at least 12 pixels tall where the layout has room (windows from about 1600 wide; a 1280 window gets about 9).
+- **Protocol 15:** hold, resync and skip messages; round pay and totals in the state; `RoomConfig.Skill`.
+
+**My calls, flagged:** the 2 s and 2.5 s; TAB (letters always type, so V can't be the talk key here); NORMAL as the default; who each computer goes after.
+
+**Open, yours:** a buried cannon with no digout can only wait for a blast to free it.

@@ -298,6 +298,30 @@ public class Sneaky : ISalvoGunner
             }
             check($"the Bracketer beats a gunner that never fires ({bracketWins}/5 series)", bracketWins == 5);
 
+            int hard = 0, easy = 0, duels = 24;
+            for (int seed = 1; seed <= duels; seed++)
+            {
+                string kind = SalvoSampleGunners.Names[seed % 3];
+                var s = new SalvoSeries(new SalvoConfig { BestOf = 1 }, 900 + seed, new[]
+                {
+                    Cpu("Hard", SalvoSampleGunners.Make(kind, SalvoSkill.Hard)), Cpu("Easy", SalvoSampleGunners.Make(kind, SalvoSkill.Easy)),
+                });
+                s.RunToEnd();
+                if (s.WinnerTeam == 0) hard++; else if (s.WinnerTeam == 1) easy++;
+            }
+            check($"hard gunners beat easy ones ({hard} to {easy} in {duels} duels)", hard >= easy * 2 && hard > duels / 2);
+            foreach (SalvoSkill k in new[] { SalvoSkill.Easy, SalvoSkill.Normal, SalvoSkill.Hard })
+            {
+                int shots = 0, hits = 0;
+                for (int seed = 1; seed <= 12; seed++)
+                {
+                    var s = new SalvoSeries(new SalvoConfig { BestOf = 1 }, 500 + seed, SalvoSampleGunners.Deal(3, new Random(seed)).Select(x => Cpu(x.Title, SalvoSampleGunners.Make(x.Sample, k))).ToArray());
+                    s.RunToEnd();
+                    shots += s.Players.Sum(p => p.Shots); hits += s.Players.Sum(p => p.Hits);
+                }
+                Console.WriteLine($"   {k}: {100f * hits / shots:0}% of shots hurt someone, {shots / 36f:0.0} shots a cannon a round");
+            }
+
             var ms = new List<double>();
             int limitRounds = 0, rounds = 0, turns = 0, buried = 0, nukes = 0, dirt = 0;
             bool allOver = true, shopped = true, errors = false;

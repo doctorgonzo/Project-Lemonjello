@@ -39,6 +39,8 @@ namespace Coachbots.Viewer
         /// <summary>World units per screen pixel and the world position of a pixel corner, set each frame by the viewer
         /// so unrotated text lands on whole pixels. 0 = no snapping.</summary>
         public float PixelSize;
+        /// <summary>No text is drawn smaller than this (world units); 0 = as asked.</summary>
+        public float MinTextHeight;
         public Vector2 PixelOrigin;
 
         public NeonCanvas()
@@ -241,6 +243,7 @@ namespace Coachbots.Viewer
         public void Text(string text, Vector2 pos, float height, Color color, TextAlign align = TextAlign.Left, float glow = 0.6f, float weight = 0.13f)
         {
             if (string.IsNullOrEmpty(text) || height <= 0f) return;
+            if (height < MinTextHeight) height = MinTextHeight;
             float scale = height / SdfFont.CapHeight;
             float width = SdfFont.Measure(text, height);
             float x = align == TextAlign.Left ? pos.x : align == TextAlign.Center ? pos.x - width * 0.5f : pos.x - width;

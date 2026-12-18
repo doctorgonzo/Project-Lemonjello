@@ -125,6 +125,7 @@ namespace Coachbots.Net
         {
             if (c.Robots < 2 || c.Robots > SalvoMaxSeats) return $"SALVO needs 2 to {SalvoMaxSeats} cannons";
             if (c.Teams && (c.Robots < 4 || c.Robots % 2 != 0)) return "SALVO teams need 4 or 6 cannons";
+            if (c.Skill > 2) return "computer gunners are easy, normal or hard";
             if (!(c.Speed >= 1f && c.Speed <= MaxSpeed) || (!allowFastSpeed && c.Speed != 1f)) return "bad speed";
             if (c.Name != null && c.Name.Length > 40) return "room name too long";
             if (Array.IndexOf(OnlineCoaching.BestOfChoices, c.BestOf) < 0) return "best of 1, 3, 5 or 7";

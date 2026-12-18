@@ -605,5 +605,8 @@ namespace Coachbots.Server
         public string CancelCoach(Connection c) => NotHere;
         public string SalvoPickItem(Connection c, SalvoItem item) => NotHere;
         public string SalvoBuy(Connection c, SalvoItem item) => NotHere;
+        public void SalvoHold(Connection c, bool on) { }
+        public void SalvoResync(Connection c) { }
+        public string SalvoSkip(Connection c) => NotHere;
     }
 }

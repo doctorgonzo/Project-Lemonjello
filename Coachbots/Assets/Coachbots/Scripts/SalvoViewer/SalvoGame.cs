@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using Coachbots.Api;
 using Coachbots.Net;
 using Coachbots.Salvo;
@@ -32,7 +33,7 @@ namespace Coachbots.SalvoViewer
         /// <summary>A short note for the player (refusals, errors), with the time it was set.</summary>
         public string Note { get; private set; } = "";
         public float NoteAt { get; private set; } = -100f;
-        /// <summary>A line under the title saying what drives the gunner (local play without the AI helper says so).</summary>
+        /// <summary>A line over the field saying what drives the gunner (local play without the AI helper says so).</summary>
         public string GunnerNote = "";
 
         public abstract bool Online { get; }
@@ -41,10 +42,27 @@ namespace Coachbots.SalvoViewer
         public abstract void PickItem(SalvoItem item);
         public abstract void Buy(SalvoItem item);
         public abstract void SetReady(bool ready);
+        /// <summary>The player is typing or talking: the volley won't fire early under them.</summary>
+        public abstract void Hold(bool on);
+        /// <summary>Plays the computers' remaining volleys at once (see <see cref="CanSkip"/>).</summary>
+        public abstract void Skip();
+        /// <summary>The player's cannon is out, and so is every other player's: nothing left but to see who wins.</summary>
+        public bool CanSkip
+        {
+            get
+            {
+                if (Me < 0 || Mirror == null || Mirror.Match.RoundOver || State.Phase == SalvoRoomPhase.Shop || State.Phase == SalvoRoomPhase.Over) return false;
+                IReadOnlyList<SalvoCannon> cs = Mirror.Match.Cannons;
+                for (int i = 0; i < cs.Count && i < State.Players.Length; i++)
+                    if (cs[i].Alive && (i == Me || (!State.Players[i].Computer && State.Players[i].Connected))) return false;
+                return true;
+            }
+        }
+        /// <summary>The mirror's event count after it last jumped ahead (a late join, a resync, a skip): nothing before it needs showing.</summary>
+        public int JumpedTo { get; private set; }
         public virtual void Dispose() { }
 
         public int Me => State.Me;
-        public bool Playing => State.Phase == SalvoRoomPhase.Clock || State.Phase == SalvoRoomPhase.Grace || State.Phase == SalvoRoomPhase.Flying;
 
         /// <summary>My cannon is standing and the clock is running: words go to the gunner.</summary>
         public bool CanSpeak
@@ -58,10 +76,25 @@ namespace Coachbots.SalvoViewer
 
         public void SetNote(string text, float now) { Note = (text ?? "").ToUpperInvariant(); NoteAt = now; }
 
+        private int _toldRound, _toldTurn; // the last volley the feed has told
+
+        /// <summary>A clean slate: a new series, or the room left behind.</summary>
+        protected void Reset()
+        {
+            State = new SalvoStateInfo();
+            Mirror = null;
+            Radio.Clear(); Feed.Clear();
+            JumpedTo = 0; _toldRound = 0; _toldTurn = 0;
+        }
+
         protected void OnRound(SalvoRoundStartInfo r)
         {
+            bool again = Mirror != null && Mirror.Round.Round == r.Round && Mirror.Round.Seed == r.Seed; // a resync
             Mirror = new SalvoMirror(r);
-            Feed.Add(new SalvoLogLine($"ROUND {r.Round} OF {(r.BestOf > 1 ? "BEST OF " + r.BestOf : "1")}  ·  A FRESH BATTLEFIELD", -1));
+            JumpedTo = 0;
+            if (again) return;
+            _toldRound = r.Round; _toldTurn = 0;
+            Feed.Add(new SalvoLogLine($"ROUND {r.Round}{(r.BestOf > 1 ? "  ·  BEST OF " + r.BestOf : "")}  ·  A FRESH BATTLEFIELD", -1));
             Trim(Feed);
         }
 
@@ -70,7 +103,13 @@ namespace Coachbots.SalvoViewer
             if (Mirror == null) return;
             Mirror.Push(v);
             // Someone arriving mid-round gets every volley so far at once: play all but the newest straight away.
-            while (Mirror.Queued > 1 || (Mirror.Queued == 1 && Mirror.Current != null)) Mirror.Advance();
+            if (Mirror.Queued > 1 || (Mirror.Queued == 1 && Mirror.Current != null))
+            {
+                while (Mirror.Queued > 1 || (Mirror.Queued == 1 && Mirror.Current != null)) Mirror.Advance();
+                JumpedTo = Mirror.Match.Events.Count;
+            }
+            if (v.Round == _toldRound && v.Turn <= _toldTurn) return; // a resync: already told
+            _toldRound = v.Round; _toldTurn = v.Turn;
             IReadOnlyList<SalvoCannon> cs = Mirror.Match.Cannons;
             for (int i = 0; i < v.Orders.Length && i < cs.Count; i++)
             {
@@ -88,6 +127,9 @@ namespace Coachbots.SalvoViewer
                     case SalvoDeskOutcome.Failed:
                         Feed.Add(new SalvoLogLine($"{name}: \"{v.Words[i]}\"  ·  THE RADIO FAILED", i, true));
                         break;
+                    case SalvoDeskOutcome.Fired when v.Words[i].Length == 0:
+                        Feed.Add(new SalvoLogLine($"{name}: USED A {ItemName(v.Orders[i].Item)}", i));
+                        break;
                     default:
                         Feed.Add(new SalvoLogLine($"{name}: \"{v.Words[i]}\"", i));
                         if (v.Replies[i].Length > 0) Feed.Add(new SalvoLogLine($"   GUNNER: \"{v.Replies[i]}\"", i, true));
@@ -100,7 +142,7 @@ namespace Coachbots.SalvoViewer
         protected void OnRadio(SalvoRadioInfo r)
         {
             RadioReplies++;
-            if (r.Ok) Radio.Add(new SalvoLogLine($"GUNNER: \"{r.Reply}\"  ({r.Angle:0} DEG  ·  {r.Power:0}%)", Me));
+            if (r.Ok) Radio.Add(new SalvoLogLine(string.Format(CultureInfo.InvariantCulture, "GUNNER ({0:0} DEG, {1:0}%): \"{2}\"", r.Angle, r.Power, r.Reply), Me));
             else Radio.Add(new SalvoLogLine("GUNNER: " + (r.Error.Length > 0 ? r.Error : "no answer").ToUpperInvariant(), Me, true));
             Trim(Radio);
         }
@@ -114,6 +156,26 @@ namespace Coachbots.SalvoViewer
         private static void Trim(List<SalvoLogLine> list)
         {
             while (list.Count > 40) list.RemoveAt(0);
+        }
+
+        /// <summary>An item's name on the screens.</summary>
+        public static string ItemName(SalvoItem item)
+        {
+            switch (item)
+            {
+                case SalvoItem.Basic: return "SHELL";
+                case SalvoItem.Heavy: return "HEAVY SHELL";
+                case SalvoItem.Nuke: return "NUKE";
+                case SalvoItem.Cluster: return "CLUSTER";
+                case SalvoItem.DirtBall: return "DIRT BALL";
+                case SalvoItem.DirtWall: return "DIRT WALL";
+                case SalvoItem.RepairKit: return "REPAIR KIT";
+                case SalvoItem.Digout: return "DIGOUT";
+                case SalvoItem.Parachute: return "PARACHUTE";
+                case SalvoItem.LightShield: return "LIGHT SHIELD";
+                case SalvoItem.HeavyShield: return "HEAVY SHIELD";
+                default: return item.ToString().ToUpperInvariant();
+            }
         }
 
         /// <summary>A gunner key's title ("Cocky ace"), or the key itself for computer gunners.</summary>

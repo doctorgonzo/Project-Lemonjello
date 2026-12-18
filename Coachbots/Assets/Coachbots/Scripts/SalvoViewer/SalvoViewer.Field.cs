@@ -52,6 +52,8 @@ namespace Coachbots.SalvoViewer
             SalvoMirror m = _game?.Mirror;
             if (m == null) return;
             if (m != _shown) { ResetField(); _shown = m; _eventCursor = m.Match.Events.Count; }
+            // Volleys caught up on at once (a late join, a resync, a skip): their blasts are history.
+            if (_game.JumpedTo > _eventCursor) { _eventCursor = _game.JumpedTo; _fx.Clear(); _trails.Clear(); _myImpacts.Clear(); _tickClock = 0f; }
             _tickClock += Time.unscaledDeltaTime;
             int steps = 0;
             while (_tickClock >= 1f / TicksPerSecond && steps < 8)
@@ -287,20 +289,20 @@ namespace Coachbots.SalvoViewer
                 SalvoCannon k = m.Cannons[i];
                 Vector2 at = new Vector2(k.X, k.Y + 36f);
                 Color col = k.Alive ? SalvoColors.Of(i) : SalvoColors.Dead;
-                string name = k.Name.ToUpperInvariant() + (i == _game.Me ? " (YOU)" : "");
-                c.Text(name, at + new Vector2(0f, 22f), 16f, col, TextAlign.Center, 0f);
+                string name = Named(k.Name, i == _game.Me);
+                c.Text(name, at + new Vector2(0f, 20f), 18f, col, TextAlign.Center, 0f);
                 if (!k.Alive) continue;
                 float w = 60f, frac = Mathf.Clamp01(k.Health / Mathf.Max(1f, k.MaxHealth));
                 c.FillRect(at + new Vector2(-w * 0.5f - 2f, -2f), at + new Vector2(w * 0.5f + 2f, 8f), SalvoColors.Panel);
                 c.FillRect(at + new Vector2(-w * 0.5f, 0f), at + new Vector2(-w * 0.5f + w * frac, 6f), frac > 0.35f ? SalvoColors.Good : SalvoColors.Bad);
                 if (k.Shield > 0f)
                 {
-                    float sf = Mathf.Clamp01(k.Shield / 60f);
+                    float sf = Mathf.Clamp01(k.Shield / Mathf.Max(1f, m.Config.HeavyShield));
                     c.FillRect(at + new Vector2(-w * 0.5f, 9f), at + new Vector2(-w * 0.5f + w * sf, 12f), SalvoColors.Cannons[0]);
                 }
-                if (i < s.Players.Length && s.Players[i].Ordered && s.Phase != SalvoRoomPhase.Flying)
-                    c.Text("ORDERED", at + new Vector2(0f, 44f), 13f, SalvoColors.InkDim, TextAlign.Center, 0f);
-                if (k.Buried) c.Text("BURIED", at + new Vector2(0f, -60f), 14f, SalvoColors.Warn, TextAlign.Center, 0f);
+                if (i != _game.Me && i < s.Players.Length && s.Players[i].Ordered && s.Phase != SalvoRoomPhase.Flying)
+                    c.Text("ORDERED", at + new Vector2(0f, 46f), 18f, SalvoColors.InkDim, TextAlign.Center, 0f);
+                if (k.Buried) c.Text("BURIED", at + new Vector2(0f, -62f), 18f, SalvoColors.Warn, TextAlign.Center, 0f);
             }
         }
 
@@ -317,7 +319,7 @@ namespace Coachbots.SalvoViewer
         // ------------------------------------------------------------ aim preview
 
         /// <summary>
-        /// The player's own aim, which only they see: a dashed arrow from the barrel (its length is the power) and a faint
+        /// The player's own aim as their gunner last set it, which only they see: a dashed arrow from the barrel (its length is the power) and a faint
         /// one for the last shot, plus crosses where that shot came down. No flight path: reading the landings is the game.
         /// </summary>
         private void DrawAimPreview(NeonCanvas c, SalvoMatch m)
@@ -336,7 +338,7 @@ namespace Coachbots.SalvoViewer
                     AimArrow(c, centre, last.Angle, last.Power, NeonPalette.WithAlpha(SalvoColors.Ink, 0.35f), false);
                 AimArrow(c, centre, s.MyAngle, s.MyPower, NeonPalette.WithAlpha(col, 0.9f), true);
                 Vector2 end = centre + NeonCanvas.Dir(s.MyAngle) * (AimLength(s.MyPower) + 34f);
-                c.Text($"{s.MyAngle:0} DEG  {s.MyPower:0}%", end + new Vector2(0f, -6f), 14f, SalvoColors.Ink, TextAlign.Center, 0f);
+                c.Text($"{s.MyAngle:0} DEG  {s.MyPower:0}%", end + new Vector2(0f, 14f), 18f, SalvoColors.Ink, TextAlign.Center, 0f);
             }
             for (int i = 0; i < _myImpacts.Count; i++)
             {
@@ -344,7 +346,7 @@ namespace Coachbots.SalvoViewer
                 const float r = 9f;
                 c.Line(at + new Vector2(-r, -r), at + new Vector2(r, r), 3f, col, 0f);
                 c.Line(at + new Vector2(-r, r), at + new Vector2(r, -r), 3f, col, 0f);
-                if (i == 0) c.Text(off ? "OFF THE MAP" : "YOUR LAST SHOT", at + new Vector2(0f, 18f), 13f, col, TextAlign.Center, 0f);
+                if (i == 0) c.Text(off ? "OFF THE MAP" : "YOUR LAST SHOT", at + new Vector2(0f, 18f), 18f, col, TextAlign.Center, 0f);
             }
         }
 

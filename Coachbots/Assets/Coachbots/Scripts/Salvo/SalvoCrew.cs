@@ -11,6 +11,7 @@ namespace Coachbots.Salvo
     // personality) turns the words into a new angle and power and radios back. The weapon comes from the picker, not
     // the words. Orders sent before the shot clock ends count; the volley waits a short grace for translations still
     // coming back, then fires. Silence, a translation that's still not back, or one that failed: no shot.
+    // Once every standing player has an order in, the volley fires without waiting out the clock (designer 2026-12-18).
     // ==================================================================================================================
 
     /// <summary>The gunner personalities (doc: the starting roster).</summary>
@@ -146,21 +147,24 @@ namespace Coachbots.Salvo
         public SalvoDeskOutcome Outcome;
         /// <summary>The order to fire (Skip unless Fired).</summary>
         public SalvoOrder Order;
-        /// <summary>The translation (null if silent or late).</summary>
+        /// <summary>The translation (null if silent or late, or for an item used without a word).</summary>
         public SalvoTranslation Translation;
     }
 
     /// <summary>
     /// Collects one volley's human orders against the shot clock. Time is passed in (seconds, any origin) so it runs
     /// the same on a server, in a viewer or in a check. Thread-safe: translations may complete on other threads.
-    /// The latest order a player sends before the clock ends is the one that counts.
+    /// The latest order a player sends before the clock ends is the one that counts; while it's still out, or if it comes
+    /// to nothing, the last one answered this volley stands. A repair kit, digout or dirt wall picked is an order by itself.
     /// </summary>
     public sealed class SalvoOrderDesk
     {
         private readonly object _lock = new object();
         private readonly int[] _ticket;
         private readonly SalvoTranslation[] _done;
+        private readonly SalvoTranslation[] _good;
         private readonly SalvoItem[] _item;
+        private readonly bool[] _hold;
         private int _nextTicket = 1;
 
         public float ClockSeconds { get; }
@@ -169,10 +173,14 @@ namespace Coachbots.Salvo
         public float OpenedAt { get; private set; }
         public float ClockEndsAt => OpenedAt + ClockSeconds;
         public float GraceEndsAt => ClockEndsAt + GraceSeconds;
+        /// <summary>Someone still talking or typing when the clock runs out gets this long to get their words in.</summary>
+        public const float HoldSeconds = 1.5f;
+        /// <summary>Goes up with every order, answer, pick and hold: a host can tell when the desk has gone quiet.</summary>
+        public int Changes { get; private set; }
 
         public SalvoOrderDesk(int players, float clockSeconds, float graceSeconds)
         {
-            _ticket = new int[players]; _done = new SalvoTranslation[players]; _item = new SalvoItem[players];
+            _ticket = new int[players]; _done = new SalvoTranslation[players]; _good = new SalvoTranslation[players]; _item = new SalvoItem[players]; _hold = new bool[players];
             ClockSeconds = clockSeconds; GraceSeconds = graceSeconds;
         }
 
@@ -183,6 +191,8 @@ namespace Coachbots.Salvo
             {
                 Array.Clear(_ticket, 0, _ticket.Length);
                 Array.Clear(_done, 0, _done.Length);
+                Array.Clear(_good, 0, _good.Length);
+                Changes++;
                 OpenedAt = now;
                 IsOpen = true;
             }
@@ -193,18 +203,43 @@ namespace Coachbots.Salvo
         {
             lock (_lock)
             {
-                if (!IsOpen || now > ClockEndsAt || player < 0 || player >= _ticket.Length) return 0;
+                if (!CanSubmit(player, now)) return 0;
                 _ticket[player] = _nextTicket++;
                 _done[player] = null;
+                Changes++;
                 return _ticket[player];
+            }
+        }
+
+        /// <summary>The clock is still running for this player (a little longer if they were mid-sentence at the buzzer).</summary>
+        public bool CanSubmit(int player, float now)
+        {
+            lock (_lock) return IsOpen && player >= 0 && player < _ticket.Length && now <= ClockEndsAt + (_hold[player] ? HoldSeconds : 0f);
+        }
+
+        /// <summary>The player is typing or talking: the volley won't fire early under them.</summary>
+        public void Hold(int player, bool on)
+        {
+            lock (_lock)
+            {
+                if (player < 0 || player >= _hold.Length || _hold[player] == on) return;
+                _hold[player] = on;
+                Changes++;
             }
         }
 
         /// <summary>The weapon picker: what the player's next shot uses. Allowed until the volley closes.</summary>
         public void PickItem(int player, SalvoItem item)
         {
-            lock (_lock) if (player >= 0 && player < _item.Length) _item[player] = item;
+            lock (_lock)
+            {
+                if (player < 0 || player >= _item.Length || _item[player] == item) return;
+                _item[player] = item;
+                Changes++;
+            }
         }
+
+        private static bool IsAction(SalvoItem item) => SalvoItems.IsOrderable(item) && !SalvoItems.IsShot(item);
 
         public SalvoItem ItemOf(int player) { lock (_lock) return _item[player]; }
 
@@ -217,12 +252,31 @@ namespace Coachbots.Salvo
                 int p = Array.IndexOf(_ticket, ticket);
                 if (p < 0) return false;
                 _done[p] = t ?? SalvoTranslation.Failed("no answer");
+                if (_done[p].Ok) _good[p] = _done[p];
+                Changes++;
                 return true;
             }
         }
 
         /// <summary>True when an order is waiting for its translation.</summary>
         public bool Pending(int player) { lock (_lock) return _ticket[player] > 0 && _done[player] == null; }
+
+        /// <summary>The last order answered this volley (what would fire now), or null.</summary>
+        public SalvoTranslation GoodOf(int player) { lock (_lock) return _good[player]; }
+
+        /// <summary>This player needs nothing more: their latest order is answered, or they picked an item that needs no words.</summary>
+        public bool IsIn(int player)
+        {
+            lock (_lock)
+            {
+                if (_hold[player]) return false;
+                if (_ticket[player] > 0) return _done[player] != null && _done[player].Ok;
+                return IsAction(_item[player]);
+            }
+        }
+
+        /// <summary>The player has given an order this volley (words, or an item that needs none).</summary>
+        public bool HasOrder(int player) { lock (_lock) return IsOpen && (_ticket[player] > 0 || IsAction(_item[player])); }
 
         /// <summary>True once the clock has run out and every translation is back, or the grace period is over too.</summary>
         public bool ReadyToFire(float now)
@@ -231,7 +285,11 @@ namespace Coachbots.Salvo
             {
                 if (!IsOpen || now < ClockEndsAt) return false;
                 if (now >= GraceEndsAt) return true;
-                for (int i = 0; i < _ticket.Length; i++) if (_ticket[i] > 0 && _done[i] == null) return false;
+                for (int i = 0; i < _ticket.Length; i++)
+                {
+                    if (_ticket[i] > 0 && _done[i] == null) return false;
+                    if (_hold[i] && now < ClockEndsAt + HoldSeconds) return false;
+                }
                 return true;
             }
         }
@@ -245,15 +303,16 @@ namespace Coachbots.Salvo
                 var r = new SalvoDeskResult[_ticket.Length];
                 for (int i = 0; i < r.Length; i++)
                 {
-                    var x = new SalvoDeskResult { Order = SalvoOrder.Skip, Translation = _done[i] };
-                    if (_ticket[i] == 0) x.Outcome = SalvoDeskOutcome.Silent;
-                    else if (_done[i] == null) x.Outcome = SalvoDeskOutcome.Late;
-                    else if (!_done[i].Ok) x.Outcome = SalvoDeskOutcome.Failed;
-                    else
+                    var x = new SalvoDeskResult { Order = SalvoOrder.Skip, Translation = _good[i] ?? _done[i] };
+                    if (_good[i] != null)
                     {
                         x.Outcome = SalvoDeskOutcome.Fired;
-                        x.Order = SalvoOrder.Shot(_done[i].Aim.Angle, _done[i].Aim.Power, _item[i]);
+                        x.Order = SalvoOrder.Shot(_good[i].Aim.Angle, _good[i].Aim.Power, _item[i]);
                     }
+                    else if (IsAction(_item[i])) { x.Outcome = SalvoDeskOutcome.Fired; x.Order = SalvoOrder.Use(_item[i]); }
+                    else if (_ticket[i] == 0) x.Outcome = SalvoDeskOutcome.Silent;
+                    else if (_done[i] == null) x.Outcome = SalvoDeskOutcome.Late;
+                    else x.Outcome = SalvoDeskOutcome.Failed;
                     r[i] = x;
                 }
                 return r;
@@ -268,6 +327,10 @@ namespace Coachbots.Salvo
         public SalvoGunnerPersonality Personality { get; internal set; }
         public SalvoAim Aim { get; internal set; }
         public string LastReply { get; internal set; } = "";
+        /// <summary>Everything the player has said this volley, in order (orders given in one volley add up).</summary>
+        public string Said { get; internal set; } = "";
+        /// <summary>Words sent whose answer isn't back yet: a newer order goes to the gunner together with them.</summary>
+        internal string Waiting = "";
         public SalvoDeskOutcome LastOutcome { get; internal set; } = SalvoDeskOutcome.Silent;
     }
 
@@ -292,6 +355,12 @@ namespace Coachbots.Salvo
         public IReadOnlyList<SalvoDeskResult> LastResults { get; private set; }
         /// <summary>Every translation that came back, for cost accounting (and late ones too).</summary>
         public event Action<int, SalvoTranslation> Translated;
+        /// <summary>An answer that counts (player, the words it answers, the answer): not one a newer order replaced, nor one that came too late.</summary>
+        public event Action<int, string, SalvoTranslation> Answered;
+
+        // Firing early: the desk has been quiet, with everyone's order in, since this moment.
+        private int _seenChanges = -1;
+        private float _quietSince;
 
         public SalvoCrew(SalvoSeries series, ISalvoTranslator translator, Func<float> clock)
         {
@@ -332,10 +401,26 @@ namespace Coachbots.Salvo
                     Desk.PickItem(m.Player, SalvoItem.Basic);
                 }
             }
+            foreach (SalvoCrewMember m in _members)
+            {
+                if (m == null) continue;
+                m.Said = ""; m.Waiting = "";
+                // Back to the basic shell when the weapon has run out, and after an item: those are picked each time.
+                SalvoItem item = Desk.ItemOf(m.Player);
+                if (_series.Match.Cannons[m.Player].Count(item) <= 0 || !SalvoItems.IsShot(item)) Desk.PickItem(m.Player, SalvoItem.Basic);
+            }
+            _seenChanges = -1;
             Desk.Open(_clock());
         }
 
         public void PickItem(int player, SalvoItem item) => Desk.PickItem(player, item);
+
+        /// <summary>Where a player's barrel points right now: what their gunner last set this volley, else the aim carried over.</summary>
+        public SalvoAim AimOf(int player)
+        {
+            SalvoTranslation t = Desk.IsOpen ? Desk.GoodOf(player) : null;
+            return t != null ? t.Aim : _members[player].Aim;
+        }
 
         /// <summary>
         /// A player's order. Returns false at once if the clock has run out (the words are dropped); otherwise sends
@@ -347,6 +432,11 @@ namespace Coachbots.Salvo
             if (!_series.Match.Cannons[player].Alive) return false;
             int ticket = Desk.Submit(player, _clock());
             if (ticket == 0) return false;
+            SalvoCrewMember me = _members[player];
+            words = words.Trim();
+            me.Said = Join(me.Said, words);
+            // An order still out is replaced by this one, so its words go along: nothing said this volley is lost.
+            lock (me) me.Waiting = words = Join(me.Waiting, words);
             SalvoTranslationRequest req = BuildRequest(player, words);
             SalvoTranslation t;
             try { t = await _translator.TranslateAsync(req, ct).ConfigureAwait(false); }
@@ -355,11 +445,50 @@ namespace Coachbots.Salvo
             if (t == null) t = SalvoTranslation.Failed("no answer");
             if (t.Ok) t.Aim = new SalvoAim(Clamp(t.Aim.Angle, 0f, 180f), Clamp(t.Aim.Power, 0f, 100f));
             Translated?.Invoke(player, t);
-            Desk.Complete(ticket, t);
+            if (Desk.Complete(ticket, t))
+            {
+                lock (me) if (me.Waiting == words) me.Waiting = "";
+                Answered?.Invoke(player, words, t);
+            }
             return true;
         }
 
-        public bool ReadyToFire() => Desk.ReadyToFire(_clock());
+        private const int MaxSaid = 400;
+        private static string Join(string before, string more)
+        {
+            string s = string.IsNullOrEmpty(before) ? more : before.TrimEnd('.', '!', '?', ' ') + ". " + more;
+            return s.Length <= MaxSaid ? s : s.Substring(s.Length - MaxSaid);
+        }
+
+        /// <summary>
+        /// Every standing player's order is in (a player <paramref name="away"/> says isn't here doesn't count). The volley
+        /// then fires once the desk has been quiet for SalvoConfig.OrdersInSeconds: time to say one more thing.
+        /// </summary>
+        public bool AllIn(Func<int, bool> away = null)
+        {
+            if (!Desk.IsOpen) return false;
+            bool any = false;
+            foreach (SalvoCrewMember m in _members)
+            {
+                if (m == null || !_series.Match.Cannons[m.Player].Alive || (away != null && away(m.Player))) continue;
+                if (!Desk.IsIn(m.Player)) return false;
+                any = true;
+            }
+            return any;
+        }
+
+        /// <summary>
+        /// Time to fire: the clock has run out (and the answers are back or the grace is over), or everyone's order has been
+        /// in for a moment. Hosts ask this every frame or poll.
+        /// </summary>
+        public bool ReadyToFire(Func<int, bool> away = null)
+        {
+            float now = _clock();
+            if (Desk.ReadyToFire(now)) return true;
+            if (!AllIn(away)) { _seenChanges = -1; return false; }
+            if (Desk.Changes != _seenChanges) { _seenChanges = Desk.Changes; _quietSince = now; }
+            return now - _quietSince >= _series.Config.OrdersInSeconds;
+        }
 
         /// <summary>Closes the volley and returns the orders for SalvoSeries.BeginVolley (computer players' slots are left as Skip).</summary>
         public SalvoOrder[] CloseVolley()
@@ -374,8 +503,14 @@ namespace Coachbots.Salvo
                 m.LastOutcome = r.Outcome;
                 if (r.Translation != null && r.Translation.Ok) m.LastReply = r.Translation.Reply ?? "";
                 if (r.Outcome != SalvoDeskOutcome.Fired) continue;
-                m.Aim = r.Translation.Aim;
+                if (r.Translation != null && r.Translation.Ok) m.Aim = r.Translation.Aim;
                 SalvoOrder o = r.Order;
+                if (!SalvoItems.IsShot(o.Item))
+                {
+                    // The item's used where the cannon stands; a dirt wall goes up on the side the barrel points to.
+                    o.Angle = m.Aim.Angle; o.Power = m.Aim.Power;
+                    if (_series.Match.Cannons[i].Count(o.Item) <= 0) { r.Outcome = m.LastOutcome = SalvoDeskOutcome.Silent; r.Order = SalvoOrder.Skip; continue; }
+                }
                 // A picked weapon that has run out falls back to the basic shell.
                 if (_series.Match.Cannons[i].Count(o.Item) <= 0) { o.Item = SalvoItem.Basic; Desk.PickItem(i, SalvoItem.Basic); }
                 orders[i] = o;
@@ -395,7 +530,7 @@ namespace Coachbots.Salvo
                 if (c.Index != player) others.Add(new SalvoRadioContact(c.Name, c.X, c.Y, c.Health, c.Alive, c.Team == me.Team));
             return new SalvoTranslationRequest
             {
-                Player = player, Personality = _members[player].Personality, Words = words.Trim(), CannonName = me.Name, Aim = _members[player].Aim,
+                Player = player, Personality = _members[player].Personality, Words = words.Trim(), CannonName = me.Name, Aim = AimOf(player),
                 Item = Desk.ItemOf(player), Wind = m.Wind, MyX = me.X, MyY = me.Y, MapWidth = m.Terrain.Width, Turn = m.Turn,
                 HasLastShot = shots.Count > 0, LastShot = shots.Count > 0 ? shots[shots.Count - 1] : default, Others = others,
             };

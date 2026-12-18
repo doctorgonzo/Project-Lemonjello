@@ -74,7 +74,7 @@ namespace Coachbots.Settings
                 ("Cannons", new[] { "MinCannons", "MaxCannons", "MinCannonSpacing", "EdgeMargin", "CannonHealth", "CannonRadius", "BarrelLength", "BuryDepth", "FallDamagePerUnit", "FallDamageMax", "FallIgnoreBelow" }),
                 ("Shells in flight", new[] { "TickRate", "Gravity", "MaxShellSpeed", "WindMin", "WindMax", "WindAccelPerUnit", "MaxVolleySeconds" }),
                 ("Weapons and items", new[] { "BasicDamage", "BasicRadius", "HeavyRadiusMult", "HeavyDamageMult", "NukeRadiusMult", "NukeDamageMult", "ClusterBomblets", "BombletDamage", "BombletRadius", "ClusterSpread", "DirtBallRadius", "WallGap", "WallWidth", "WallHeight", "RepairAmount", "DigoutRadius", "LightShield", "HeavyShield" }),
-                ("Rounds and timing", new[] { "TurnLimit", "ShotClockSeconds", "TranslationGraceSeconds", "ShopSeconds", "AfterVolleySeconds" }),
+                ("Rounds and timing", new[] { "TurnLimit", "ShotClockSeconds", "OrdersInSeconds", "TranslationGraceSeconds", "ShopSeconds", "AfterVolleySeconds", "RoundOverSeconds" }),
                 ("Money and shop", new[] { "StartingMoney", "MoneyPerDamage", "MoneyPerKill", "MoneySurvival", "PriceHeavy", "PriceNuke", "PriceCluster", "PriceDirtBall", "PriceDirtWall", "PriceLightShield", "PriceHeavyShield", "PriceRepairKit", "PriceParachute", "PriceDigout", "MaxStack" }),
                 ("Coded gunners", new[] { "GunnerVolleyBudget", "GunnerStartBudget", "GunnerShopBudget" }),
             },

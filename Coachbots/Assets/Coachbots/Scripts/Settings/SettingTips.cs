@@ -274,6 +274,8 @@ namespace Coachbots.Settings
             ["SalvoConfig.ShotClockSeconds"] = "Seconds players have to give their gunner orders each volley. Words still in the box when it runs out are sent anyway.",
             ["SalvoConfig.TranslationGraceSeconds"] = "After the clock, how long the volley waits for the AI gunners' answers still coming back.",
             ["SalvoConfig.ShopSeconds"] = "Online: how long the shop stays open between rounds (it ends sooner when everyone presses READY).",
+            ["SalvoConfig.OrdersInSeconds"] = "Once every standing player's order is in, the volley fires after this many quiet seconds instead of waiting out the shot clock.",
+            ["SalvoConfig.RoundOverSeconds"] = "How long a finished round's result stays up before the shop opens.",
             ["SalvoConfig.AfterVolleySeconds"] = "Online: pause after a volley lands before the next shot clock starts.",
             ["SalvoConfig.GunnerVolleyBudget"] = "Operations a coded gunner may use per volley.",
             ["SalvoConfig.GunnerStartBudget"] = "Operations a coded gunner may use at the start of a round.",

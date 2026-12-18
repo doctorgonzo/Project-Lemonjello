@@ -24,6 +24,11 @@ namespace Coachbots.Salvo
         /// <summary>Online only: how long the shop stays open between rounds (players who press READY end it sooner), and the pause after a volley lands before the next clock.</summary>
         public float ShopSeconds = 30f, AfterVolleySeconds = 1.5f;
 
+        /// <summary>Once every standing player's order is in, the volley fires after this many quiet seconds instead of waiting out the clock (designer 2026-12-18; the 2 s is mine: time to add one more thing).</summary>
+        public float OrdersInSeconds = 2f;
+        /// <summary>How long the round's result stays up before the shop or the final results (on top of the pause after a volley).</summary>
+        public float RoundOverSeconds = 2.5f;
+
         /// <summary>Operation budgets for sandboxed gunners: per OnVolley, per OnRoundStart, per OnShop.</summary>
         public long GunnerVolleyBudget = 2_000_000, GunnerStartBudget = 2_000_000, GunnerShopBudget = 500_000;
 

@@ -19,7 +19,7 @@ namespace Coachbots.Server
     /// (PickBot with a gunner key, "" = random) and press READY; the host starts; empty seats get sample computer gunners.
     /// Each round opens with the shop (until its clock runs out or every connected player is READY). Then volleys: the
     /// 15 s shot clock runs, players speak to their gunners (Order) and pick weapons; at the buzzer the volley waits up to
-    /// the 4 s grace for translations, then fires. The server plays the volley at once and sends its orders and state hash
+    /// the 4 s grace for translations, then fires. Once every standing player's order is in, it fires without the rest of the clock. The server plays the volley at once and sends its orders and state hash
     /// (SalvoVolley); clients replay it, and the server waits the flight time before the next clock. Words, picks and
     /// gunner replies go only to their player until the volley fires. Gunner calls count against the daily AI budget and
     /// the player's hourly gunner orders. All series state is touched under the room's lock.
@@ -60,8 +60,9 @@ namespace Coachbots.Server
         private float _shopEnds;
         private string[] _owners = Array.Empty<string>();   // per cannon: the player's account id, or null for a computer
         private string[] _gunners = Array.Empty<string>();  // per cannon: gunner key or sample gunner name
-        private string[] _words = Array.Empty<string>();    // per cannon: the latest words this volley
-        private bool[] _ordered = Array.Empty<bool>();
+        private bool _allIn;                                 // the last panel sent said every order is in
+        private bool _skip;                                  // the players are all out and one asked for the result
+        private readonly Dictionary<string, float> _resyncs = new Dictionary<string, float>(); // per watcher or player: their last resync
         private SalvoRoundStartInfo _roundInfo;
         private readonly List<SalvoVolleyInfo> _volleys = new List<SalvoVolleyInfo>();
         private Claim _claim;
@@ -153,20 +154,24 @@ namespace Coachbots.Server
                 var x = new SalvoPlayerInfo
                 {
                     Name = p.Name, Team = p.Team, Computer = p.IsComputer, Gunner = _gunners[i], Money = p.Money, Wins = p.Wins,
-                    Shield = inPlay ? m.Cannons[i].Shield : p.PendingShield, Ordered = _ordered[i],
+                    Shield = inPlay ? m.Cannons[i].Shield : p.PendingShield, Ordered = inPlay && !p.IsComputer && _crew.Desk.HasOrder(i),
                     Connected = !p.IsComputer && IsConnected(_owners[i]),
                     Ready = !p.IsComputer && SeatOf(_owners[i]) is int seat && seat >= 0 && _seats[seat].Ready,
                 };
                 for (int k = 1; k < SalvoItems.Count; k++) x.Items[k] = inPlay ? m.Cannons[i].Count((SalvoItem)k) : p.Count((SalvoItem)k);
+                x.TakeTotals(p);
                 s.Players[i] = x;
             }
+            s.AllIn = s.Phase == SalvoRoomPhase.Clock && inPlay && _crew.AllIn(Away);
+            s.RoundLimits = _series.RoundResults.Select(r => r.Reason == "turn limit" ? 1 : 0).ToArray();
             s.RoundWinners = _series.RoundResults.Select(r => r.Draw ? -1 : r.WinnerTeam).ToArray();
             s.Winner = _series.Over ? _series.WinnerTeam : -1;
             s.Me = viewer == null ? -1 : Array.IndexOf(_owners, viewer);
-            if (s.Me >= 0 && _crew?.Members[s.Me] is SalvoCrewMember me)
+            if (s.Me >= 0 && _crew?.Members[s.Me] != null)
             {
                 s.MyItem = _crew.Desk.ItemOf(s.Me);
-                s.MyAngle = me.Aim.Angle; s.MyPower = me.Aim.Power; s.MyReply = me.LastReply ?? "";
+                SalvoAim aim = _crew.AimOf(s.Me);
+                s.MyAngle = aim.Angle; s.MyPower = aim.Power;
             }
             return s;
         }
@@ -207,11 +212,28 @@ namespace Coachbots.Server
                 }
                 Changed();
                 // Joining mid-round: the round and its volleys so far, for the mirror to catch up.
-                if (_state == 1 && _roundInfo != null)
-                {
-                    c.Send(SalvoCodec.Round(_roundInfo));
-                    foreach (SalvoVolleyInfo v in _volleys) c.Send(SalvoCodec.Volley(v));
-                }
+                SendRoundSoFar(c);
+                c.Send(SalvoCodec.State(SalvoStateFor(c.User?.Id)));
+            }
+        }
+
+        private void SendRoundSoFar(Connection c)
+        {
+            if (_state != 1 || _roundInfo == null) return;
+            c.Send(SalvoCodec.Round(_roundInfo));
+            foreach (SalvoVolleyInfo v in _volleys) c.Send(SalvoCodec.Volley(v));
+        }
+
+        /// <summary>Their copy of the round drifted from ours: the round and its volleys again (at most every 3 s each).</summary>
+        public void SalvoResync(Connection c)
+        {
+            lock (_lock)
+            {
+                string who = c.User?.Id ?? "#" + c.Id;
+                if (_resyncs.TryGetValue(who, out float at) && Now - at < 3f) return;
+                _resyncs[who] = Now;
+                _log.LogWarning("Room {Id}: {User}'s copy of round {Round} drifted; sending it again", Id, c.User?.Name ?? "a watcher", _series?.Round ?? 0);
+                SendRoundSoFar(c);
                 c.Send(SalvoCodec.State(SalvoStateFor(c.User?.Id)));
             }
         }
@@ -226,6 +248,8 @@ namespace Coachbots.Server
                 string uid = c.User?.Id;
                 if (uid != null && !IsConnected(uid))
                 {
+                    int cannon = Array.IndexOf(_owners, uid);
+                    if (cannon >= 0) _crew?.Desk.Hold(cannon, false);
                     // Waiting: their seat opens. Playing: their cannon stays (silent) and the seat stays theirs.
                     int seat = SeatOf(uid);
                     if (seat >= 0 && _state == 0) _seats[seat].Clear();
@@ -349,7 +373,9 @@ namespace Coachbots.Server
         {
             int n = _config.Robots;
             var players = new SalvoPlayer[n];
-            _owners = new string[n]; _gunners = new string[n]; _words = new string[n]; _ordered = new bool[n];
+            _owners = new string[n]; _gunners = new string[n];
+            (string Sample, string Title)[] dealt = SalvoSampleGunners.Deal(_seats.Take(n).Count(s => s.UserId == null), _rng);
+            int computers = 0;
             for (int i = 0; i < n; i++)
             {
                 Seat s = _seats[i];
@@ -362,18 +388,20 @@ namespace Coachbots.Server
                 }
                 else
                 {
-                    string sample = SalvoSampleGunners.Names[_rng.Next(SalvoSampleGunners.Names.Length)];
-                    players[i] = new SalvoPlayer { Name = sample.ToUpperInvariant(), Team = team, Gunner = SalvoSampleGunners.Make(sample) };
+                    (string sample, string title) = dealt[computers++];
+                    players[i] = new SalvoPlayer { Name = title, Team = team, Gunner = SalvoSampleGunners.Make(sample, (SalvoSkill)_config.Skill) };
                     _gunners[i] = sample;
                 }
-                _words[i] = "";
             }
             var cfg = new SalvoConfig
             {
                 BestOf = _config.BestOf, ShotClockSeconds = _lobby.SalvoClockSeconds, TranslationGraceSeconds = _lobby.SalvoGraceSeconds,
             };
+            cfg.OrdersInSeconds /= Math.Max(1f, _config.Speed); // fast only on test servers
             _series = new SalvoSeries(cfg, _rng.Next(), players);
             _crew = new SalvoCrew(_series, new RoomGunner(this), () => Now);
+            _crew.Answered += Answered;
+            _skip = false; _allIn = false;
             _roundInfo = null;
             _volleys.Clear();
             _lastWinner = -2; _lastReason = ""; _lastWinnerName = "";
@@ -401,16 +429,29 @@ namespace Coachbots.Server
             }
         }
 
-        /// <summary>A real-time wait scaled by the room's speed (fast only on test servers); false if the series went stale.</summary>
-        private async Task<bool> Pause(int id, float seconds)
+        /// <summary>
+        /// The wait while a volley flies, scaled by the room's speed (fast only on test servers); cut short when the players
+        /// ask for the result and there's more to play. False if the series went stale.
+        /// </summary>
+        private Task<bool> Pause(int id, float seconds)
         {
-            int ms = (int)(seconds * 1000f / Math.Max(1f, _config.Speed));
-            if (ms > 0) await Task.Delay(ms);
-            lock (_lock) return !Stale(id);
+            float until = Now + seconds / Math.Max(1f, _config.Speed);
+            return WaitUntil(id, () => Now >= until || (_skip && _series.Phase == SalvoSeriesPhase.Playing));
         }
 
         /// <summary>True when every seated, connected player is READY (or nobody is connected).</summary>
         private bool AllReady() => _owners.Where(o => o != null && IsConnected(o)).All(o => SeatOf(o) is int s && s >= 0 && _seats[s].Ready);
+
+        /// <summary>A player who isn't here: the volley doesn't wait for their order.</summary>
+        private bool Away(int cannon) => !IsConnected(_owners[cannon]);
+
+        /// <summary>Under the lock, while the clock runs: time to fire? Tells everyone when the last order comes in (or is taken back).</summary>
+        private bool ReadyToFire()
+        {
+            bool ready = _crew.ReadyToFire(Away), allIn = _crew.AllIn(Away);
+            if (!ready && allIn != _allIn) { _allIn = allIn; Broadcast(); }
+            return ready;
+        }
 
         /// <summary>Some player still able to speak: a standing cannon whose player is here.</summary>
         private bool AnyoneToOrder()
@@ -444,6 +485,7 @@ namespace Coachbots.Server
                     {
                         if (Stale(id)) return;
                         foreach (Seat s in _seats) s.Ready = false;
+                        _skip = false;
                         _series.StartRound();
                         _roundInfo = new SalvoRoundStartInfo { Round = _series.Round, BestOf = _series.Config.BestOf, Seed = _series.RoundSeed, Setups = _series.RoundSetups.ToArray() };
                         _volleys.Clear();
@@ -458,24 +500,31 @@ namespace Coachbots.Server
                         {
                             if (Stale(id)) return;
                             _crew.OpenVolley();
-                            for (int i = 0; i < _words.Length; i++) { _words[i] = ""; _ordered[i] = false; }
+                            _allIn = false;
                             _phase = SalvoRoomPhase.Clock;
                             // No one here to speak (everyone out or gone): the volley fires without the clock.
                             wait = AnyoneToOrder();
-                            Broadcast();
+                            if (!_skip) Broadcast();
                         }
                         if (wait)
                         {
-                            if (!await WaitUntil(id, () => Now >= _crew.Desk.ClockEndsAt)) return;
-                            lock (_lock) Broadcast(); // the grace (if anyone's translation is still out)
-                            if (!await WaitUntil(id, () => _crew.ReadyToFire())) return;
+                            // If the last player able to speak leaves, the computers don't wait for the clock either.
+                            bool fire = false;
+                            if (!await WaitUntil(id, () => (fire = ReadyToFire() || !AnyoneToOrder()) || Now >= _crew.Desk.ClockEndsAt)) return;
+                            if (!fire)
+                            {
+                                lock (_lock) Broadcast(); // the grace (if anyone's translation is still out)
+                                if (!await WaitUntil(id, () => _crew.ReadyToFire(Away))) return;
+                            }
                         }
                         float flight;
                         lock (_lock)
                         {
                             if (Stale(id)) return;
                             flight = FireVolley();
-                            Broadcast();
+                            // The round's result gets its moment before the shop.
+                            if (_series.Phase != SalvoSeriesPhase.Playing) flight += _series.Config.RoundOverSeconds;
+                            if (!_skip || _series.Phase != SalvoSeriesPhase.Playing) Broadcast();
                         }
                         if (!await Pause(id, flight + _lobby.SalvoAfterVolleySeconds)) return;
                         lock (_lock) if (_series.Phase != SalvoSeriesPhase.Playing) break;
@@ -515,7 +564,7 @@ namespace Coachbots.Server
                 SalvoDeskResult r = _crew.LastResults?[i];
                 if (r == null) { v.Outcomes[i] = SalvoOutcomes.Computer; v.Words[i] = ""; v.Replies[i] = ""; continue; }
                 v.Outcomes[i] = (byte)r.Outcome;
-                v.Words[i] = r.Outcome == SalvoDeskOutcome.Silent ? "" : _words[i] ?? "";
+                v.Words[i] = r.Outcome == SalvoDeskOutcome.Silent ? "" : _crew.Members[i].Said;
                 v.Replies[i] = r.Translation != null && r.Translation.Ok ? r.Translation.Reply ?? "" : "";
             }
             _volleys.Add(v);
@@ -568,7 +617,7 @@ namespace Coachbots.Server
                 if (bad != null) return bad;
                 if (words.Length == 0) return "say something first";
                 if (words.Length > Room.MaxOrderChars) return $"orders are {Room.MaxOrderChars} characters at most";
-                if (_phase != SalvoRoomPhase.Clock || !_crew.Desk.IsOpen || Now >= _crew.Desk.ClockEndsAt) return "the shot clock ran out: wait for the next volley";
+                if (_phase != SalvoRoomPhase.Clock || !_crew.Desk.CanSubmit(cannon, Now)) return "the shot clock ran out: wait for the next volley";
                 // The daily budget comes before the player's hourly count, so a refusal here doesn't use one up.
                 string who = WhoIs(uid);
                 if (!_lobby.Spend.TryBegin(SpendTracker.Gunner, who, out decimal held)) return SpendTracker.UsedUp;
@@ -587,9 +636,27 @@ namespace Coachbots.Server
                     _claim = null;
                     return "the shot clock ran out: wait for the next volley";
                 }
-                _words[cannon] = words;
-                _ordered[cannon] = true;
                 Broadcast();
+                return null;
+            }
+        }
+
+        /// <summary>The player started or stopped typing or talking (no reply: it's sent as they go).</summary>
+        public void SalvoHold(Connection c, bool on)
+        {
+            lock (_lock)
+                if (PlayerCannon(c, "hold the volley", out _, out int cannon) == null) _crew.Desk.Hold(cannon, on);
+        }
+
+        /// <summary>With every player's cannon out, any of them can ask for the round's result: the computers' volleys play at once.</summary>
+        public string SalvoSkip(Connection c)
+        {
+            lock (_lock)
+            {
+                if (_state != 1 || _series == null || _series.Phase != SalvoSeriesPhase.Playing) return "there's no round to skip";
+                if (c.User == null || Array.IndexOf(_owners, c.User.Id) < 0) return "only players can skip to the result";
+                if (AnyoneToOrder()) return "someone is still in it: the round plays on";
+                _skip = true;
                 return null;
             }
         }
@@ -604,7 +671,7 @@ namespace Coachbots.Server
                 if (!SalvoItems.IsOrderable(item)) return "that can't be fired or used";
                 if (_series.Match.Cannons[cannon].Count(item) <= 0) return "you have none of those left";
                 _crew.PickItem(cannon, item);
-                c.Send(SalvoCodec.State(SalvoStateFor(uid)));
+                Broadcast(); // an item that needs no words counts as the order, and everyone sees who has ordered
                 return null;
             }
         }
@@ -627,9 +694,10 @@ namespace Coachbots.Server
             }
         }
 
-        /// <summary>After RoomGunner's call: the answer to the player who spoke (aim clamped as the crew will).</summary>
-        private void SendRadio(string uid, string words, SalvoTranslation t)
+        /// <summary>A gunner's answer that counts: radioed to the player who spoke, and their panel shows the new aim.</summary>
+        private void Answered(int player, string words, SalvoTranslation t)
         {
+            string uid = player < _owners.Length ? _owners[player] : null;
             if (uid == null) return;
             var info = new SalvoRadioInfo
             {
@@ -637,12 +705,16 @@ namespace Coachbots.Server
                 Angle = Math.Clamp(t.Aim.Angle, 0f, 180f), Power = Math.Clamp(t.Aim.Power, 0f, 100f), Milliseconds = (int)t.Milliseconds,
                 OrdersLeft = _lobby.GunnerOrders.Left(uid),
             };
-            SendTo(uid, SalvoCodec.Radio(info));
+            lock (_lock)
+            {
+                SendTo(uid, SalvoCodec.Radio(info));
+                SendTo(uid, SalvoCodec.State(SalvoStateFor(uid)));
+            }
         }
 
         /// <summary>
         /// The crew's translator for this room: the lobby's gunner service (Claude, or the fake), with the call's cost
-        /// settled against the daily budget and the answer radioed to the player.
+        /// settled against the daily budget.
         /// </summary>
         private sealed class RoomGunner : ISalvoTranslator
         {
@@ -651,10 +723,9 @@ namespace Coachbots.Server
 
             public async Task<SalvoTranslation> TranslateAsync(SalvoTranslationRequest req, CancellationToken ct = default)
             {
-                // Still on Order's thread, under the room's lock: take the claim and who is asking before awaiting.
+                // Still on Order's thread, under the room's lock: take the claim before awaiting.
                 Claim claim = _room._claim;
                 _room._claim = null;
-                string uid = req.Player >= 0 && req.Player < _room._owners.Length ? _room._owners[req.Player] : null;
                 var clock = Stopwatch.StartNew();
                 SalvoTranslation t;
                 try
@@ -672,7 +743,6 @@ namespace Coachbots.Server
                 if (claim != null)
                     _room._lobby.Spend.Finish(SpendTracker.Gunner, claim.Held, t.Model ?? AiPricing.FallbackModel, t.InputTokens, t.OutputTokens,
                         t.CacheReadTokens, t.CacheWriteTokens, claim.Who, _room.Id, clock.ElapsedMilliseconds, t.Ok);
-                _room.SendRadio(uid, req.Words, t);
                 return t;
             }
         }

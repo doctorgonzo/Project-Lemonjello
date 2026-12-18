@@ -136,6 +136,19 @@ namespace Coachbots.Dev
             bool oldIgnored = !d.Complete(first, Ok(10f, 10f));
             r = d.Close();
             check("the latest order counts; an earlier one's answer is ignored", oldIgnored && r[0].Order.Angle == 60f);
+
+            d.Open(400f);
+            d.PickItem(0, SalvoItem.Basic);
+            d.Complete(d.Submit(0, 401f), Ok(55f, 65f));
+            d.Complete(d.Submit(0, 402f), SalvoTranslation.Failed("static"));
+            bool failedNotIn = !d.IsIn(0);
+            d.PickItem(1, SalvoItem.Digout);
+            bool actionIn = d.IsIn(1) && d.HasOrder(1);
+            d.Hold(2, true);
+            check("someone mid-sentence at the buzzer gets a moment longer; the others don't", d.CanSubmit(2, 411f) && !d.CanSubmit(2, 411.6f) && !d.CanSubmit(0, 410.1f) && !d.ReadyToFire(411f) && d.ReadyToFire(411.6f));
+            r = d.Close();
+            check("when a second order fails, the one already answered still fires", failedNotIn && r[0].Outcome == SalvoDeskOutcome.Fired && r[0].Order.Power == 65f);
+            check("a digout, repair kit or dirt wall picked is an order without words", actionIn && r[1].Outcome == SalvoDeskOutcome.Fired && r[1].Order.Item == SalvoItem.Digout && r[1].Translation == null);
         }
 
         // ------------------------------------------------------------ crew on a real series
@@ -212,6 +225,39 @@ namespace Coachbots.Dev
             check("a translation still out after the 4 s grace: the volley fires without that shot",
                 waiting && fires && !orders[1].Fire && crew.LastResults[1].Outcome == SalvoDeskOutcome.Late && crew.Members[1].Aim.Power != 90f);
             check("every translation, late ones included, is reported for cost accounting", tokens == 3 * (FakeSalvoTranslator.FakeInputTokens + FakeSalvoTranslator.FakeOutputTokens));
+
+            // Orders in one volley add up, and the volley fires once everyone's is in.
+            now = 80f;
+            crew.OpenVolley();
+            float p0 = crew.Members[0].Aim.Power, a0 = crew.Members[0].Aim.Angle;
+            await crew.SayAsync(0, "more power");
+            float p1 = crew.AimOf(0).Power;
+            await crew.SayAsync(0, "a bit higher");
+            SalvoAim both = crew.AimOf(0);
+            check($"a second order builds on the first ({p0:0}% {a0:0}deg, then {both})", p1 > p0 && both.Power == p1 && both.Angle != a0 && crew.Members[0].Said == "more power. a bit higher");
+            bool notYet = !crew.AllIn() && !crew.ReadyToFire();
+            fake.DelayMs = 60;
+            Task<bool> one = crew.SayAsync(1, "power 40");
+            Task<bool> two = crew.SayAsync(1, "90 degrees");
+            bool outStill = !crew.AllIn();
+            await one; await two;
+            fake.DelayMs = 0;
+            check("an order said while the last is still out goes to the gunner with it: neither is lost", crew.AimOf(1).Power == 40f && crew.AimOf(1).Angle == 90f && outStill);
+            now = 82f;
+            bool settling = crew.AllIn() && !crew.ReadyToFire();
+            now = 83f;
+            await crew.SayAsync(0, "fire");
+            now = 84.5f;
+            bool again = !crew.ReadyToFire() && !crew.ReadyToFire();
+            now = 86.6f;
+            check("with everyone's order in, the volley fires after 2 quiet seconds, and another word starts them again", notYet && settling && again && crew.ReadyToFire() && now < crew.Desk.ClockEndsAt);
+            orders = crew.CloseVolley();
+            check("...and fires what the orders add up to", orders[0].Power == both.Power && orders[0].Angle == both.Angle);
+            now = 90f;
+            crew.OpenVolley();
+            await crew.SayAsync(0, "same again");
+            check("a player who isn't here isn't waited for", !crew.AllIn() && crew.AllIn(p => p == 1));
+            crew.CloseVolley();
 
             // Next round: aims reset.
             s.Match.Cannons[1].Health = 1f; s.Match.Cannons[2].Health = 1f;

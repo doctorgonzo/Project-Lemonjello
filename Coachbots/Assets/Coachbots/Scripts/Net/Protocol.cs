@@ -42,6 +42,9 @@ namespace Coachbots.Net
         PunchFlashAnswer = 26, // protocol 12: int round, int option: a watcher's answer to the bookie's question (before its lock)
         PunchListen = 27, // protocol 12: bool: a watcher hears both coaches' live voices (listen in) or stops
         PunchVoice = 28,  // protocol 12: PunchVoiceChunk: a coach's voice while the talk button is held (relayed to listening watchers only, never stored)
+        SalvoHold = 30,   // protocol 15: bool: this player is typing or talking, so the volley doesn't fire early under them
+        SalvoResync = 31, // protocol 15: the player's copy of the round drifted: send the round and its volleys again
+        SalvoSkip = 32,   // protocol 15: every player's cannon is out: play the computers' remaining volleys at once
         PunchVoiceShare = 29, // protocol 12: bool: this player lets watchers hear their voice (the opt-out setting; off until the client says so)
 
         // server -> client
@@ -357,6 +360,8 @@ namespace Coachbots.Net
         public GameMode Mode = GameMode.Arena;
         /// <summary>Punch! rooms: a title fight (PunchConfig.TitleRounds instead of Rounds).</summary>
         public bool Title;
+        /// <summary>SALVO rooms: how good the computer gunners are (SalvoSkill: 0 easy, 1 normal, 2 hard).</summary>
+        public byte Skill = 1;
 
         public RoomConfig Clone() => (RoomConfig)MemberwiseClone();
     }
@@ -634,7 +639,7 @@ namespace Coachbots.Net
     /// </summary>
     public static class Codec
     {
-        public const int ProtocolVersion = 14; // 14: Punch! combinations and single shots in the orders and the state; 13: Punch! heavy hands (new fight numbers, so an older build's copy of a fight would drift) and three more fight totals in the state; 12: Punch! betting and listen-in (phase 11), the crowd and showboating in the state and orders (phase 12); 8: Welcome carries the server's game settings; 9: Punch! rooms; 10: Punch! phase 9 (head orders, stuns, haymakers in the state)
+        public const int ProtocolVersion = 15; // 15: SALVO fires once everyone's order is in (hold, resync and skip messages), round pay and series totals in the state, the computer gunners' skill in the room settings; 14: Punch! combinations and single shots in the orders and the state; 13: Punch! heavy hands (new fight numbers, so an older build's copy of a fight would drift) and three more fight totals in the state; 12: Punch! betting and listen-in (phase 11), the crowd and showboating in the state and orders (phase 12); 8: Welcome carries the server's game settings; 9: Punch! rooms; 10: Punch! phase 9 (head orders, stuns, haymakers in the state)
         /// <summary>Largest message a client may send; anything bigger is refused (bot uploads are the big ones).</summary>
         public const int MaxClientMessage = 320 * 1024;
 
@@ -941,13 +946,13 @@ namespace Coachbots.Net
         public static void Write(BinaryWriter w, RoomConfig c)
         {
             WriteString(w, c.Name); w.Write(c.Robots); w.Write(c.Teams); w.Write(c.Arena); w.Write(c.Drones);
-            w.Write(c.RadarThroughCover); w.Write(c.RadarMoving); w.Write(c.RadarStill); w.Write(c.Speed); w.Write(c.BestOf); w.Write((byte)c.Mode); w.Write(c.Title);
+            w.Write(c.RadarThroughCover); w.Write(c.RadarMoving); w.Write(c.RadarStill); w.Write(c.Speed); w.Write(c.BestOf); w.Write((byte)c.Mode); w.Write(c.Title); w.Write(c.Skill);
         }
 
         public static RoomConfig ReadConfig(BinaryReader r) => new RoomConfig
         {
             Name = ReadString(r, 64) ?? "", Robots = r.ReadInt32(), Teams = r.ReadBoolean(), Arena = r.ReadInt32(), Drones = r.ReadInt32(),
-            RadarThroughCover = r.ReadBoolean(), RadarMoving = r.ReadSingle(), RadarStill = r.ReadSingle(), Speed = r.ReadSingle(), BestOf = r.ReadInt32(), Mode = (GameMode)r.ReadByte(), Title = r.ReadBoolean(),
+            RadarThroughCover = r.ReadBoolean(), RadarMoving = r.ReadSingle(), RadarStill = r.ReadSingle(), Speed = r.ReadSingle(), BestOf = r.ReadInt32(), Mode = (GameMode)r.ReadByte(), Title = r.ReadBoolean(), Skill = r.ReadByte(),
         };
 
         public static void Write(BinaryWriter w, RoomStateInfo s)

@@ -1202,5 +1202,8 @@ namespace Coachbots.Server
 
         public string SalvoPickItem(Connection c, SalvoItem item) => "this room plays the arena, not SALVO";
         public string SalvoBuy(Connection c, SalvoItem item) => "this room plays the arena, not SALVO";
+        public void SalvoHold(Connection c, bool on) { }
+        public void SalvoResync(Connection c) { }
+        public string SalvoSkip(Connection c) => "this room plays the arena, not SALVO";
     }
 }

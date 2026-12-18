@@ -189,6 +189,9 @@ namespace Coachbots.Server
                 case MsgType.PickAbility: { var a = (Api.AbilityType)body.ReadByte(); Reply(Room == null ? "not in a room" : Room.PickAbility(this, a)); break; }
                 case MsgType.SalvoPickItem: { var it = (Api.SalvoItem)body.ReadByte(); Reply(Room == null ? "not in a room" : Room.SalvoPickItem(this, it)); break; }
                 case MsgType.SalvoBuy: { var it = (Api.SalvoItem)body.ReadByte(); Reply(Room == null ? "not in a room" : Room.SalvoBuy(this, it)); break; }
+                case MsgType.SalvoHold: { bool on = body.ReadBoolean(); Room?.SalvoHold(this, on); break; }
+                case MsgType.SalvoResync: Room?.SalvoResync(this); break;
+                case MsgType.SalvoSkip: Reply(Room == null ? "not in a room" : Room.SalvoSkip(this)); break;
                 case MsgType.ListBots:
                     if (User == null) Send(Codec.Error("sign in to see your bots"));
                     else Send(Codec.BotList(_lobby.Library.List(User.Id)));
