@@ -119,6 +119,34 @@ Every friend build is also published as an update on your server: it goes into `
 - If the game's folder can't be written to (say it's in Program Files), the title says so: move the folder, e.g. to the Desktop.
 - A different folder: `--updates D:\my-updates` when starting the server. To stop offering an update, delete `latest.json`.
 
+## Releasing a new version
+
+Pushing a git tag named `release-...` makes a release. Ordinary pushes do nothing.
+
+The easy way: double-click `Coachbots.Dev\Release.cmd`. It shows the commit that is checked out, asks, pushes it,
+tags it `release-<date>-<time>` (local time) and pushes the tag. By hand: `git tag release-something` then
+`git push origin release-something`.
+
+The pushed tag opens a window (`Coachbots.Dev\release.ps1`) that:
+
+1. Checks the tag is the commit that is checked out, that nothing is uncommitted, and that the tag reached GitHub.
+   The build is made from the files on disk, so it stops if they are not what the tag says.
+2. Builds the friend build. With the Unity editor open it builds inside it (not while in play mode); with the editor
+   closed it starts Unity in the background.
+3. Checks a new update was published.
+4. Waits until nobody is connected (up to 30 minutes), restarts the server so it runs the same code, and checks it
+   is offering the new version. If people are still playing after 30 minutes it leaves the server alone and says so.
+
+Two things to know:
+
+- An update built for a different protocol number than the running server is **held back**: the server does not
+  offer it until it has been restarted on the same code. So friends never get a game the server cannot talk to.
+- The hook lives in `.githooks`, and git on this PC is pointed at it with `git config core.hooksPath .githooks`.
+  A fresh clone needs that command run once. The build and the server both run on this PC; nothing runs on GitHub.
+
+`powershell -File Coachbots.Dev\release.ps1 -Tag release-something -DryRun` runs the checks and says what it would
+do without building or restarting anything.
+
 ## What it costs you
 
 - **AI calls** are on your Anthropic key. Each player gets about 60 live orders and 20 rewrites an hour. The server also stops all AI calls for the day once the total reaches **$10** (change it with `-DailyCap`).

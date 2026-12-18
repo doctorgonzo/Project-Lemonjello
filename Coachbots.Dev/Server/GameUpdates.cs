@@ -43,10 +43,15 @@ namespace Coachbots.Server
             });
         }
 
-        /// <summary>latest.json as stored, if it's well formed and its zip is there; else null.</summary>
-        public static string ReadLatest(string dir, out long version)
+        /// <summary>latest.json as stored, if it's well formed, its zip is there, and it was built for the protocol this
+        /// server speaks; else null. A build made for another protocol is held back until the server is restarted on the
+        /// same code (review 2026-12-18), so nobody downloads a game this server can't talk to; <paramref name="heldFor"/>
+        /// is that build's protocol then, else 0. A latest.json without a protocol (older builds) is offered as before.</summary>
+        public static string ReadLatest(string dir, out long version) => ReadLatest(dir, out version, out _);
+
+        public static string ReadLatest(string dir, out long version, out int heldFor)
         {
-            version = 0;
+            version = 0; heldFor = 0;
             try
             {
                 string path = Path.Combine(dir, LatestFile);
@@ -60,12 +65,14 @@ namespace Coachbots.Server
                 long size = root.GetProperty("size").GetInt64();
                 if (version <= 0 || !ZipName.IsMatch(file) || !Sha.IsMatch(sha) || size <= 0) return null;
                 if (!File.Exists(Path.Combine(dir, file))) return null;
+                if (root.TryGetProperty("protocol", out JsonElement p) && p.TryGetInt32(out int built) && built != Coachbots.Net.Codec.ProtocolVersion) { heldFor = built; return null; }
                 return text;
             }
             catch (Exception) { return null; }
         }
 
         private static string Describe(string dir) =>
-            ReadLatest(dir, out long v) != null ? "version " + v + " ready for players" : "none yet (a friend build in Unity puts one here)";
+            ReadLatest(dir, out long v, out int held) != null ? "version " + v + " ready for players"
+            : held != 0 ? $"version {v} is HELD BACK: it speaks protocol {held}, this server {Coachbots.Net.Codec.ProtocolVersion}. Restart the server on the same code to release it" : "none yet (a friend build in Unity puts one here)";
     }
 }

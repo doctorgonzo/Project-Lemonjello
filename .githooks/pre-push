@@ -1,0 +1,17 @@
+#!/bin/sh
+# Pushing a tag named release-... makes a release: the friend build is built and published, and the live server is
+# restarted on the same code (Coachbots.Dev/release.ps1, in a window of its own). Any other push does nothing here.
+# Git uses this folder because of: git config core.hooksPath .githooks
+root=$(git rev-parse --show-toplevel)
+while read local_ref local_sha remote_ref remote_sha; do
+    case "$remote_ref" in
+        refs/tags/release-*)
+            # All zeros means the tag is being deleted on the remote: not a release.
+            case "$local_sha" in *[!0]*) ;; *) continue ;; esac
+            tag=${remote_ref#refs/tags/}
+            echo "Release tag $tag: starting the release in its own window."
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$root/Coachbots.Dev/release.ps1" -Tag "$tag" -Spawn
+            ;;
+    esac
+done
+exit 0

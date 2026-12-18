@@ -108,6 +108,19 @@ namespace Coachbots.BuildTools
             else if (error != null) throw new InvalidOperationException(error);
         }
 
+        /// <summary>
+        /// For release.ps1 (a pushed release- tag), run in the open editor: builds and publishes, and answers "ok VERSION"
+        /// or "failed: why". Refuses in play mode, where a build would stop the designer's game.
+        /// </summary>
+        public static string ReleaseBuild(string serverAddress)
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return "failed: the editor is in play mode. Stop it and run the release again.";
+            if (EditorApplication.isCompiling) return "failed: the editor is compiling. Try again in a moment.";
+            if (!NetClient.TryHttpBase(serverAddress, out string address)) return "failed: not a server address: " + serverAddress;
+            string error = Build(address, out _);
+            return error != null ? "failed: " + error : LastPublished > 0 ? "ok " + LastPublished : "failed: built, but not published";
+        }
+
         private const string ReadmeTemplate = "Assets/Coachbots/Editor/FriendReadme.txt";
 
         /// <summary>The friends' README (Editor/FriendReadme.txt, edit it freely) with the server address filled in and Windows line endings.</summary>
@@ -158,7 +171,7 @@ namespace Coachbots.BuildTools
                 using (FileStream f = File.OpenRead(target))
                     sha = string.Concat(hash.ComputeHash(f).Select(b => b.ToString("x2")));
                 long size = new FileInfo(target).Length;
-                string json = "{\n  \"version\": " + version + ",\n  \"file\": \"" + file + "\",\n  \"sha256\": \"" + sha + "\",\n  \"size\": " + size + "\n}\n";
+                string json = "{\n  \"version\": " + version + ",\n  \"file\": \"" + file + "\",\n  \"sha256\": \"" + sha + "\",\n  \"size\": " + size + ",\n  \"protocol\": " + Codec.ProtocolVersion + "\n}\n";
                 string latest = Path.Combine(dir, "latest.json");
                 File.WriteAllText(latest + ".tmp", json);
                 if (File.Exists(latest)) File.Delete(latest);

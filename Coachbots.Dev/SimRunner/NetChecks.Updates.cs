@@ -62,6 +62,15 @@ namespace Coachbots.Dev
                     .Select(async n => (int)(await http.GetAsync(server.HttpBase + "/update/" + n)).StatusCode));
                 check($"nothing else in the folder can be downloaded ({string.Join(", ", refused)})", refused.All(c => c == 404));
 
+                // A build made for another protocol waits for the server to be restarted on the same code.
+                string With(int protocol) => json.Replace("\n}\n", $",\n  \"protocol\": {protocol}\n}}\n");
+                File.WriteAllText(Path.Combine(dir, "latest.json"), With(Coachbots.Net.Codec.ProtocolVersion + 1));
+                HttpResponseMessage held = await http.GetAsync(server.HttpBase + "/update/latest");
+                File.WriteAllText(Path.Combine(dir, "latest.json"), With(Coachbots.Net.Codec.ProtocolVersion));
+                HttpResponseMessage same = await http.GetAsync(server.HttpBase + "/update/latest");
+                check($"a build for a newer protocol is held back until the server speaks it, and one for this protocol is offered ({(int)held.StatusCode}, {(int)same.StatusCode})",
+                    held.StatusCode == HttpStatusCode.NotFound && same.IsSuccessStatusCode);
+
                 File.Delete(Path.Combine(dir, file));
                 HttpResponseMessage gone = await http.GetAsync(server.HttpBase + "/update/latest");
                 check("a latest.json whose zip is missing isn't offered", gone.StatusCode == HttpStatusCode.NotFound);
