@@ -212,7 +212,7 @@ namespace Coachbots.PunchViewer
 
         // ------------------------------------------------------------ hold V
 
-        private bool CanTalk => _screen == Screen.Fight && _introLeft <= 0f && !_match.IsOver;
+        private bool CanTalk => _screen == Screen.Fight && _introLeft <= 0f && !_match.IsOver && !_spectating;
 
         private void UpdateVoice()
         {

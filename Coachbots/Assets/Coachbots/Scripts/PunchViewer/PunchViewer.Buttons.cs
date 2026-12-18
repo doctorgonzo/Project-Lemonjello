@@ -85,7 +85,7 @@ namespace Coachbots.PunchViewer
         /// <summary>The hold-to-talk button, bottom left: press and hold, speak, let go (the same as holding V).</summary>
         private void DrawTalkButton()
         {
-            if (!CanTalk || _voiceUnavailable || (Online && _watching)) return;
+            if (!CanTalk || _voiceUnavailable || (Online && _watching) || _spectating) return;
             Rect r = new Rect(-HalfW + 40f, -530f, 260f, 74f);
             _talkRect = r;
             bool live = _voiceHeld;
@@ -111,7 +111,8 @@ namespace Coachbots.PunchViewer
                 row.Add(($"SPEED x{_speed:0}", NeonPalette.Bright, CycleSpeed, 110f));
             }
             row.Add(("CAMERA", NeonPalette.Bright, CycleCamera, 100f));
-            if (!Online && !_career) row.Add(("REMATCH", NeonPalette.Bright, Rematch, 110f));
+            if (_spectating) row.Add(("NEXT FIGHT", NeonPalette.Bright, NextOnCard, 120f));
+            else if (!Online && !_career) row.Add(("REMATCH", NeonPalette.Bright, Rematch, 110f));
             row.Add((Online ? "ROOM" : "MENU", NeonPalette.Amber, LeaveFight, 90f));
             float total = -gap;
             foreach (var b in row) total += b.Item4 + gap;
@@ -155,9 +156,10 @@ namespace Coachbots.PunchViewer
                     bool champion = won && CareerBeaten >= Punch.PunchOpponents.Ladder().Count;
                     if (!champion) row.Add((won ? "NEXT FIGHT" : "TRY AGAIN", NeonPalette.Amber, StartCareerFight, 170f));
                 }
+                else if (_spectating) row.Add((_cardIndex + 1 < _card.Count ? $"NEXT FIGHT ({_cardIndex + 2} OF {_card.Count})" : "A NEW CARD", NeonPalette.Amber, NextOnCard, 260f));
                 else row.Add(("REMATCH", NeonPalette.Amber, Rematch, 150f));
             }
-            row.Add((_showReport ? "THE RESULT" : "COACHING REPORT", NeonPalette.Bright, () => _showReport = !_showReport, 200f));
+            row.Add((_showReport ? "THE RESULT" : _spectating ? "FIGHT REPORT" : "COACHING REPORT", NeonPalette.Bright, () => _showReport = !_showReport, 200f));
             row.Add((Online ? "BACK TO THE ROOM" : "MENU", NeonPalette.Bright, LeaveFight, Online ? 200f : 120f));
             ButtonRow(0f, y, 36f, 12f, row.ToArray());
         }

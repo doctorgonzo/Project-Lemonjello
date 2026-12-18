@@ -24,6 +24,17 @@ namespace Coachbots.PunchViewer
             if (_introLeft > 0f) { DrawIntro(); Button(Box(0f, -440f, 160f, 36f), "SKIP", NeonPalette.Bright, () => _introLeft = 0.01f); return; }
             DrawTop();
             DrawCommentary();
+            if (_spectating)
+            {
+                DrawCentreMessages();
+                if (_match.IsOver) DrawResult();
+                DrawRivalBark();
+                if (!_match.IsOver || !_showReport) DrawSpectatorHud();
+                DrawHelp();
+                if (!_match.IsOver) DrawBellButton();
+                DrawToolbar();
+                return;
+            }
             DrawOrdersCard();
             DrawCentreMessages();
             DrawVoice();
@@ -257,7 +268,8 @@ namespace Coachbots.PunchViewer
         private void DrawHelp()
         {
             if (_match.IsOver) return;
-            string text = _voiceUnavailable ? "VOICE IS OFF IN WINDOWS SETTINGS  ·  THE CORNER CAN'T BE HEARD"
+            string text = _spectating ? (InBreak || PreFight ? "CLICK A PRICE TO BET  ·  PICK YOUR STAKE FIRST" : "THE BOOKIE ASKS ONE A ROUND: CLICK AN ANSWER OR PRESS 1-3")
+                : _voiceUnavailable ? "VOICE IS OFF IN WINDOWS SETTINGS  ·  THE CORNER CAN'T BE HEARD"
                 : Online && _watching ? "WATCHING  ·  YOU HEAR BOTH CORNERS"
                 : (InBreak ? "HOLD THE TALK BUTTON (OR V) AND TALK TO YOUR FIGHTER" : "HOLD THE SHOUT BUTTON (OR V) AND SHOUT TO YOUR FIGHTER") + (_aiReady || Online ? "" : "  ·  OFFLINE: SIMPLE ORDERS ONLY");
             _canvas.Text(text, new Vector2(0f, -478f), 10f, _voiceUnavailable ? NeonPalette.Red : NeonPalette.Text, TextAlign.Center, 0.2f);
@@ -321,7 +333,7 @@ namespace Coachbots.PunchViewer
             }
             FighterLine[] all = PunchReport.Lines(_match.Events);
             Columns(all, n > 0 ? 100f : 180f);
-            _canvas.Text(CareerLine(), new Vector2(0f, -150f), 11f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+            _canvas.Text(_spectating ? BookResultLine() : CareerLine(), new Vector2(0f, -150f), 11f, _spectating ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Center, 0.2f);
             DrawResultButtons(-240f);
         }
 

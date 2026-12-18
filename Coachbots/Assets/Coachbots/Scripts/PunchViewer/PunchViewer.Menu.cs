@@ -19,7 +19,8 @@ namespace Coachbots.PunchViewer
         private const float PreFightSeconds = 25f;
 
         private enum Screen { Menu, Fight, Lobby }
-        private enum MenuItem { Career, Exhibition, Online, Back }
+        private enum MenuItem { Career, Exhibition, Online, Spectate, Back }
+        private const int MenuItems = 5;
 
         private Screen _screen = Screen.Menu;
         private MenuItem _menuItem;
@@ -50,8 +51,8 @@ namespace Coachbots.PunchViewer
 
         private void MenuKeys(Keyboard k)
         {
-            if (k.upArrowKey.wasPressedThisFrame || k.wKey.wasPressedThisFrame) _menuItem = (MenuItem)(((int)_menuItem + 3) % 4);
-            if (k.downArrowKey.wasPressedThisFrame || k.sKey.wasPressedThisFrame) _menuItem = (MenuItem)(((int)_menuItem + 1) % 4);
+            if (k.upArrowKey.wasPressedThisFrame || k.wKey.wasPressedThisFrame) _menuItem = (MenuItem)(((int)_menuItem + MenuItems - 1) % MenuItems);
+            if (k.downArrowKey.wasPressedThisFrame || k.sKey.wasPressedThisFrame) _menuItem = (MenuItem)(((int)_menuItem + 1) % MenuItems);
             int n = ExhibitionChoices().Count;
             if (_menuItem == MenuItem.Exhibition)
             {
@@ -66,6 +67,7 @@ namespace Coachbots.PunchViewer
                     case MenuItem.Career: StartCareerFight(); break;
                     case MenuItem.Exhibition: StartFight(ExhibitionChoices()[_exhibitionPick], _title, false); break;
                     case MenuItem.Online: OpenOnline(); break;
+                    case MenuItem.Spectate: OpenSpectator(); break;
                     default: PunchLaunch.BackToArena(); break;
                 }
             }
@@ -88,6 +90,7 @@ namespace Coachbots.PunchViewer
             _opponent = opponent;
             _title = title;
             _career = career;
+            CloseSpectator();
             _screen = Screen.Fight;
             NewFight();
         }
@@ -95,6 +98,7 @@ namespace Coachbots.PunchViewer
         private void ToMenu()
         {
             _screen = Screen.Menu;
+            CloseSpectator();
             if (_inCorner) EndCorner();
             _preFightLeft = 0f;
             _sayQueue.Clear();
@@ -148,7 +152,12 @@ namespace Coachbots.PunchViewer
             bool onOn = _menuItem == MenuItem.Online;
             _canvas.Text("ONLINE", new Vector2(omin.x + 28f, omax.y - 40f), 20f, onOn ? NeonPalette.Amber : NeonPalette.Bright, TextAlign.Left, onOn ? 0.8f : 0.3f);
             _canvas.Text("COACH AGAINST ANOTHER CORNER, OR WATCH A FIGHT", new Vector2(omin.x + 28f, omax.y - 74f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
-            Vector2 bmin = new Vector2(40f, -330f), bmax = new Vector2(760f, -170f);
+            Vector2 smin = new Vector2(40f, -260f), smax = new Vector2(760f, -160f);
+            MenuPanel(smin, smax, MenuItem.Spectate, OpenSpectator);
+            bool spOn = _menuItem == MenuItem.Spectate;
+            _canvas.Text("SPECTATE  ·  THE BOOK", new Vector2(smin.x + 28f, smax.y - 40f), 20f, spOn ? NeonPalette.Amber : NeonPalette.Bright, TextAlign.Left, spOn ? 0.8f : 0.3f);
+            _canvas.Text($"WATCH A CARD OF COMPUTER CORNERS AND BET PLAY CHIPS  ·  YOU HAVE {LoadWallet().Chips:N0}", new Vector2(smin.x + 28f, smax.y - 74f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
+            Vector2 bmin = new Vector2(40f, -440f), bmax = new Vector2(760f, -280f);
             MenuPanel(bmin, bmax, MenuItem.Back, () => PunchLaunch.BackToArena());
             bool backOn = _menuItem == MenuItem.Back;
             _canvas.Text("BACK TO THE ARENA", new Vector2(bmin.x + 28f, bmax.y - 40f), 20f, backOn ? NeonPalette.Amber : NeonPalette.Bright, TextAlign.Left, backOn ? 0.8f : 0.3f);
@@ -156,8 +165,8 @@ namespace Coachbots.PunchViewer
             _canvas.Text("BETWEEN ROUNDS, HOLD IT AND TALK IT THROUGH WITH YOUR FIGHTER.", new Vector2(bmin.x + 28f, bmax.y - 100f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
             _canvas.Text("LISTEN TO THE OTHER CORNER: THEY SHOUT THEIR PLAN.", new Vector2(bmin.x + 28f, bmax.y - 124f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
 
-            if (Time.unscaledTime < _noteUntil) _canvas.Text(_note, new Vector2(0f, -420f), 13f, NeonPalette.Amber, TextAlign.Center, 0.5f);
-            _canvas.Text("CLICK TO CHOOSE  ·  KEYS WORK TOO: ARROWS, ENTER, ESC", new Vector2(0f, -470f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            if (Time.unscaledTime < _noteUntil) _canvas.Text(_note, new Vector2(0f, -462f), 13f, NeonPalette.Amber, TextAlign.Center, 0.5f);
+            _canvas.Text("CLICK TO CHOOSE  ·  KEYS WORK TOO: ARROWS, ENTER, ESC", new Vector2(0f, -490f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
         }
 
         /// <summary>A menu panel: hovering picks it, clicking it does its thing (null: its own buttons do).</summary>

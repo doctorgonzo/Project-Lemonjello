@@ -139,6 +139,7 @@ namespace Coachbots.PunchViewer
             NewFight();
             SetUpVoice();
             SetUpRivalVoice();
+            SetUpSpectatorAudio();
             SetUpSound();
         }
 
@@ -172,6 +173,7 @@ namespace Coachbots.PunchViewer
             if (Online) AdvanceOnline(Time.deltaTime);
             else if (_screen != Screen.Lobby || _online?.Mirror?.Match != _match) Advance(dt);
             UpdateCorner();
+            UpdateSpectator();
             if (_match.IsOver && !_endHandled) { _endHandled = true; FightEnded(); }
             foreach (WireRig r in _rigs) r.Update(_match, dt, Mathf.Clamp01(_accumulator * _match.Config.TickRate));
             if (_match.Ref != null) _refRig.UpdateRef(_match, dt);
@@ -210,6 +212,7 @@ namespace Coachbots.PunchViewer
                     _roundBanner = 1.6f;
                     RingBell();
                     RivalBark(_firstBark);
+                    if (_spectating) { RedBark(_firstBark0); BookieSays("Book's closed.", "B UH1 K S _ K L OW1 Z D"); }
                 }
                 return;
             }
@@ -220,6 +223,7 @@ namespace Coachbots.PunchViewer
                 if (_breakLeft <= 0f)
                 {
                     RivalNextRound(); // the other corner's plan, shouted across the ring
+                    if (_spectating) RedNextRound();
                     _match.StartNextRound();
                     RingBell();
                     _breakLeft = _match.Config.BreakSeconds;
@@ -233,6 +237,7 @@ namespace Coachbots.PunchViewer
             while (_accumulator >= tick && steps < 32 && _match.Phase == PunchPhase.Fighting)
             {
                 RivalCornerTick();
+                if (_spectating) RedCornerTick();
                 _match.Step();
                 _accumulator -= tick;
                 steps++;

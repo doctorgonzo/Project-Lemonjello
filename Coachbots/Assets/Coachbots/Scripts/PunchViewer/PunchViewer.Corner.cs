@@ -36,6 +36,7 @@ namespace Coachbots.PunchViewer
 
         private void UpdateCorner()
         {
+            if (_spectating) return; // nobody's corner: the book instead
             if (InBreak && !_inCorner) StartCorner();
             else if (!InBreak && _inCorner) EndCorner();
             if (!_inCorner) return;

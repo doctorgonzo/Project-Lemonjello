@@ -26,6 +26,27 @@ namespace Coachbots.Dev
         /// <summary>`SimRunner punch-p11 [fights] [sims]`: how honest the pre-fight board is, by price bucket.</summary>
         public static int Calibration(string[] args)
         {
+            if (args.Length > 1 && args[1] == "hurt")
+            {
+                foreach (bool cpu in new[] { true, false })
+                {
+                    FightSpec spec = Spec(77);
+                    spec.Cpu = new[] { cpu, cpu };
+                    PunchMatch f = spec.Build();
+                    var cs = new[] { new PunchCpuCorner(0, spec.Styles[0], 3), new PunchCpuCorner(1, spec.Styles[1], 4) };
+                    for (int i = 0; i < 2; i++) f.GiveOrders(i, cs[i].PlanFor(f, 1, out _), out _);
+                    while (!f.IsOver && f.Phase == PunchPhase.Fighting) { for (int i = 0; i < 2; i++) cs[i].During(f, out _); f.Step(); }
+                    Console.WriteLine($"cpu={cpu} {spec.Names[0]} vs {spec.Names[1]}: after r1 health {f.Fighters[0].Health:0}/{f.Fighters[1].Health:0} orders1 {f.Fighters[1].Orders}");
+                    foreach (float h in new[] { 1f, 0.5f, 0.3f, 0.12f })
+                    {
+                        PunchMatch g = PunchOdds.Play(spec, PunchOdds.Snapshot(f), 0, x => true); // a copy at this moment
+                        g.Fighters[1].Health = h * g.Config.MaxHealth;
+                        PunchBoard b = PunchOdds.Price(spec, PunchOdds.Snapshot(g), 200, 9, g);
+                        Console.WriteLine($"   blue at {h:P0} health: blue wins {b.Prob[0][1]:P0}, red {b.Prob[0][0]:P0}, KO/TKO {b.Prob[1][0]:P0}");
+                    }
+                }
+                return 0;
+            }
             int fights = args.Length > 1 ? int.Parse(args[1]) : 200, sims = args.Length > 2 ? int.Parse(args[2]) : 80;
             var buckets = new (int n, int won, double p)[5];
             double ll = 0; int drawsReal = 0; double drawP = 0;
@@ -262,18 +283,15 @@ namespace Coachbots.Dev
             }
             check("betting never changes the fight (same state hash with and without pricing and flash questions)", Run(false) == Run(true));
 
-            // Live prices move: the same moment, priced as it is and with one man badly hurt going back to the stool.
+            // Live prices move: the same moment, priced as it is and with one man badly hurt going back to the stool (both
+            // keeping their orders, so the price shows the damage, not a corner's change of plan).
+            spec = new FightSpec { Seed = 77, Names = new[] { "ANN", "BEN" }, Styles = new[] { PunchStyle.Standard, PunchStyle.Standard }, Cpu = new[] { false, false } };
             PunchMatch f = spec.Build();
-            var cs = new[] { new PunchCpuCorner(0, spec.Styles[0], 3), new PunchCpuCorner(1, spec.Styles[1], 4) };
-            for (int i = 0; i < 2; i++) f.GiveOrders(i, cs[i].PlanFor(f, 1, out _), out _);
-            while (!f.IsOver && f.Phase == PunchPhase.Fighting) { for (int i = 0; i < 2; i++) cs[i].During(f, out _); f.Step(); }
-            if (f.IsOver) { check("live prices move with the fight (fight ended in round 1: skipped)", true); return; }
             PunchBoard asIs = PunchOdds.Price(spec, PunchOdds.Snapshot(f), 160, 9, f);
-            f.Fighters[1].Health = 0.12f * f.Config.MaxHealth;
-            f.Fighters[1].Stamina = 0.15f * f.Config.MaxStamina;
+            f.Fighters[1].Health = 0.3f * f.Config.MaxHealth;
             PunchBoard hurt = PunchOdds.Price(spec, PunchOdds.Snapshot(f), 160, 9, f);
-            check($"live prices move with the fight: the same moment with him badly hurt drifts from {asIs.Odds[0][1]:0.00} to {hurt.Odds[0][1]:0.00}, and KO/TKO shortens from {asIs.Odds[1][0]:0.00} to {hurt.Odds[1][0]:0.00}",
-                hurt.Odds[0][1] > asIs.Odds[0][1] * 1.3f && hurt.Odds[1][0] < asIs.Odds[1][0]);
+            check($"live prices move with the fight: an even fight, and the same fight with one man starting badly hurt: his chance drops from {asIs.Prob[0][1]:P0} to {hurt.Prob[0][1]:P0} and KO/TKO goes from {asIs.Prob[1][0]:P0} to {hurt.Prob[1][0]:P0}",
+                hurt.Prob[0][1] < asIs.Prob[0][1] - 0.15f && hurt.Prob[1][0] > asIs.Prob[1][0]);
         }
 
         private static void WalletChecks(Action<string, bool> check)
