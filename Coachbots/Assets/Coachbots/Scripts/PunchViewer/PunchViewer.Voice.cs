@@ -39,6 +39,10 @@ namespace Coachbots.PunchViewer
         private string _aiNote;
         private PunchReply _bubble;
         private float _bubbleUntil;
+        /// <summary>Every spoken voice in Punch! plays at this much of its old level (designer 2026-12-18: "turn down the
+        /// volume of all voices in Punch! by 50%"): your fighter, the other corner, the bookie, and corners you listen in on.</summary>
+        private const float VoiceVolume = 0.5f;
+
         private AudioSource _voiceOut;
         private readonly Dictionary<PunchReply, AudioClip> _clips = new Dictionary<PunchReply, AudioClip>();
         /// <summary>The same lines, said stunned (phase 9, designer: properly garbled, still understandable).</summary>
@@ -108,7 +112,7 @@ namespace Coachbots.PunchViewer
         {
             _voiceOut = gameObject.AddComponent<AudioSource>();
             _voiceOut.playOnAwake = false;
-            _voiceOut.volume = 0.9f;
+            _voiceOut.volume = 0.9f * VoiceVolume;
             // Every line, checked and rendered once up front: a bad phoneme fails here, loudly, not mid-fight.
             foreach (PunchReply r in Enum.GetValues(typeof(PunchReply)))
             {

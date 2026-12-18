@@ -96,7 +96,7 @@ namespace Coachbots.PunchViewer
             {
                 if (hearing && !_listenOut.isPlaying) _listenOut.Play();
                 else if (!hearing && _listenOut.isPlaying) { _listenOut.Stop(); _listenJitter.Clear(); }
-                _listenOut.volume = Mathf.Clamp01(_soundVolume * 1.25f);
+                _listenOut.volume = Mathf.Clamp01(_soundVolume * 1.25f * VoiceVolume);
             }
 
             // Out: the microphone, only while the talk button's held, someone's listening, and we're sharing.

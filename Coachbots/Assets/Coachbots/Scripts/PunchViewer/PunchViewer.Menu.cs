@@ -186,7 +186,7 @@ namespace Coachbots.PunchViewer
         {
             _rivalOut = gameObject.AddComponent<AudioSource>();
             _rivalOut.playOnAwake = false;
-            _rivalOut.volume = 0.55f;
+            _rivalOut.volume = 0.55f * VoiceVolume;
             _rivalOut.panStereo = 0.45f; // across the ring
         }
 

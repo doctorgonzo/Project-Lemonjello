@@ -133,9 +133,9 @@ namespace Coachbots.PunchViewer
         private void SetUpSpectatorAudio()
         {
             _redOut = gameObject.AddComponent<AudioSource>();
-            _redOut.playOnAwake = false; _redOut.volume = 0.55f; _redOut.panStereo = -0.45f;
+            _redOut.playOnAwake = false; _redOut.volume = 0.55f * VoiceVolume; _redOut.panStereo = -0.45f;
             _bookieOut = gameObject.AddComponent<AudioSource>();
-            _bookieOut.playOnAwake = false; _bookieOut.volume = 0.7f;
+            _bookieOut.playOnAwake = false; _bookieOut.volume = 0.7f * VoiceVolume;
         }
 
         private void RedBark(CornerLine bark)
@@ -169,7 +169,7 @@ namespace Coachbots.PunchViewer
             clip.SetData(crunched, 0);
             if (src.clip != null && src.clip.name == name) Destroy(src.clip);
             src.clip = clip;
-            src.volume = (name == "punch-bookie" ? 0.7f : 0.55f) * _soundVolume;
+            src.volume = (name == "punch-bookie" ? 0.7f : 0.55f) * _soundVolume * VoiceVolume;
             src.Play();
         }
 
