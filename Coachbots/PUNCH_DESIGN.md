@@ -354,6 +354,7 @@ Watch fights you aren't coaching and bet on them with play money. During each ro
   - Before each fight: the tale of the tape (record, style, scouting, the ref).
   - During it, you hear both corners' barks (already there).
   - Speed buttons to skip ahead; bets on a skipped round still settle.
+- **Spectators per fight** (designer, 2026-12-17): up to 12 watchers/bettors per online match (coaches don't count). A 13th is turned away with a clear reason; the room list shows N/12. The voice relay stays at about 32 kbps per stream, so 12 listeners × 2 coaches fits a home connection.
 - **Online**: watchers bet on live fights with server-held chips. The server prices and settles them (it runs the real fight, so nobody can cheat by being a step ahead). The two coaches can't bet on their own fight, and they can't see watchers' bets.
 - **Listen in** (designer, 2026-12-17): on a live online fight, a button toggles hearing both corners **live, in the coaches' real voices**.
   - The mic is recorded only while a coach holds push-to-talk, alongside the dictation. It's compressed and sent to the server, which relays it to watchers who are listening. It's **never stored**: no file, no log. Captions of the words and the fighter's 8-bit reply come with it.
@@ -375,6 +376,22 @@ Watch fights you aren't coaching and bet on them with play money. During each ro
    - Flash questions are never already settled.
    - The wallet survives a restart.
    - Betting leaves the fight unchanged (same state hash).
+
+### Phase 11 status (2026-12-17): in progress
+- **Done**:
+  - The betting core: wallet, markets, simulated odds, flash bets, settling. SimRunner `punch-bets` is all green; `punch-p11 [fights] [sims]` prints calibration.
+  - Spectator mode offline: SPECTATE · THE BOOK on the menu runs a 5-fight AI card with the board, stakes, the slip, flash bets (click or 1-3), and the bookie (placeholder name and look, 8-bit voice). The wallet is saved in PlayerPrefs.
+- **Calibration over 200 fights**:
+
+  | Priced at | Won |
+  |---|---|
+  | 20-40% | 36% |
+  | 40-60% | 47% |
+  | 60-80% | 62% |
+
+  Draws were priced at 12% and happened 14% of the time.
+- **Balance finding**: a computer corner's protect-yourself plan (under 35% health) is too strong in some matchups. Oren Tull goes from 5% to win when healthy to 57% once hurt, against The Echo. It's not a betting bug (with fixed orders the prices behave), but it's worth a balance pass.
+- **In progress**: the online half (protocol 12, server-held wallets and bets, the 12-watcher cap, live voice Listen in), built in parallel.
 
 ## Risks
 - **Shouted speech** trips up recognition. The keyword fallback and the on-screen "HEARD" line keep it honest.
