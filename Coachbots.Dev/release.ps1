@@ -22,6 +22,7 @@ $status = 'http://localhost:5280/admin/status'
 if ($Spawn) {
     $list = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Tag', $Tag, '-ServerUrl', $ServerUrl)
     if ($DryRun) { $list += '-DryRun' }
+    if ($NoPause) { $list += '-NoPause' }
     Start-Process -FilePath 'powershell.exe' -ArgumentList $list
     exit 0
 }
@@ -41,22 +42,23 @@ function Done($code, $text, $colour) {
     exit $code
 }
 function Stop-Release($text) { Done 1 "RELEASE STOPPED: $text" 'Red' }
-function Git { & git -C $repo @args 2>$null }
+# (Continue: under 'Stop', Windows PowerShell turns a program's harmless stderr line into an exception.)
+function RepoGit { $ErrorActionPreference = 'Continue'; & git.exe -C $repo @args 2>$null }
 
 try {
     # ---------------------------------------------------------------- 1: is this tag what is on disk?
     Step 1 'Checking the tag against the files on disk'
     if ($Tag -notmatch '^release-[A-Za-z0-9._-]+$') { Stop-Release "'$Tag' is not a release tag (release-something)." }
-    $tagCommit = Git rev-parse --verify --quiet "refs/tags/$Tag^{commit}"
+    $tagCommit = RepoGit rev-parse --verify --quiet "refs/tags/$Tag^{commit}"
     if (-not $tagCommit) { Stop-Release "there is no tag $Tag here." }
-    $head = Git rev-parse HEAD
+    $head = RepoGit rev-parse HEAD
     if ($tagCommit -ne $head) { Stop-Release "tag $Tag is commit $($tagCommit.Substring(0,7)) but $($head.Substring(0,7)) is checked out. The build is made from the files on disk: check out the tagged commit, or tag this one." }
-    $dirty = @(Git status --porcelain | Where-Object { $_ -and $_ -notmatch 'ProjectSettings/ProjectSettings\.asset$' })
+    $dirty = @(RepoGit status --porcelain | Where-Object { $_ -and $_ -notmatch 'ProjectSettings/ProjectSettings\.asset$' })
     if ($dirty.Count -gt 0) { Stop-Release "there are $($dirty.Count) uncommitted change(s), which would go into the build but not the tag:`n  $($dirty -join "`n  ")" }
     # The hook runs just before git sends the tag: give the push a moment, and don't release a tag that never arrived.
     $onRemote = $false
     for ($i = 0; $i -lt $(if ($DryRun) { 1 } else { 12 }) -and -not $onRemote; $i++) {
-        if (Git ls-remote --tags origin "refs/tags/$Tag") { $onRemote = $true } else { Start-Sleep -Seconds 5 }
+        if (RepoGit ls-remote --tags origin "refs/tags/$Tag") { $onRemote = $true } else { Start-Sleep -Seconds 5 }
     }
     if (-not $onRemote -and $DryRun) { Write-Host "  DRY RUN: $Tag is not on GitHub; a real release would stop here." -ForegroundColor Yellow; $onRemote = $true }
     if (-not $onRemote) { Stop-Release "tag $Tag did not reach GitHub (the push failed?). Nothing was built." }
@@ -66,6 +68,7 @@ try {
     $before = if (Test-Path $latestFile) { (Get-Content $latestFile -Raw | ConvertFrom-Json).version } else { 0 }
 
     # ---------------------------------------------------------------- 2: build and publish
+    $ErrorActionPreference = 'Continue'
     $editor = @(& unity status --project-path $project 2>$null | Where-Object { $_ -match [regex]::Escape($project) })
     $where = if ($editor.Count -gt 0) { 'in the open Unity editor' } else { 'with Unity started in the background (the editor is closed)' }
     Step 2 "Building the friend build $where. A few minutes"
@@ -83,6 +86,8 @@ try {
         $p = Start-Process -FilePath $unity -Wait -PassThru -ArgumentList '-batchmode', '-quit', '-projectPath', "`"$project`"", '-executeMethod', 'Coachbots.BuildTools.FriendBuild.BuildFromCommandLine', '-serverUrl', $ServerUrl, '-logFile', "`"$log`""
         if ($p.ExitCode -ne 0) { Stop-Release "the build failed (exit code $($p.ExitCode)). The log is $log" }
     }
+
+    $ErrorActionPreference = 'Stop'
 
     # ---------------------------------------------------------------- 3: did it publish?
     Step 3 'Checking the update was published'
@@ -118,6 +123,6 @@ try {
     $served = $null
     try { $served = Invoke-RestMethod -Uri 'http://localhost:5280/update/latest' -TimeoutSec 5 } catch { }
     if (-not $served -or $served.version -ne $after) { Stop-Release "the server is back (protocol $($up.protocol)) but is not offering version $after. Its window says why." }
-    Done 0 "RELEASED $Tag: version $after is live, and the server is back on the same code (protocol $($up.protocol))." 'Green'
+    Done 0 "RELEASED ${Tag}: version $after is live, and the server is back on the same code (protocol $($up.protocol))." 'Green'
 }
 catch { Stop-Release $_.Exception.Message }
