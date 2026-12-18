@@ -8,6 +8,8 @@ namespace Coachbots.Punch
     public sealed class FighterLine
     {
         public int Thrown, Landed, HeadLanded, BodyLanded, Blocked, Evaded, Counters, KnockdownsScored, Clinches;
+        /// <summary>Phase 9: perfect blocks (also in Blocked), head shots weaved (also in Evaded), stuns caused, haymakers thrown and landed.</summary>
+        public int Parried, Weaved, StunsScored, Haymakers, HaymakersLanded;
         public float Damage;
         public readonly int[] ThrownByType = new int[7];
 
@@ -42,6 +44,11 @@ namespace Coachbots.Punch
                     case PunchEventType.Countered: me.Counters++; break;
                     // Defence events name the defender.
                     case PunchEventType.Blocked: me.Blocked++; break;
+                    case PunchEventType.Parried: me.Blocked++; me.Parried++; break;
+                    case PunchEventType.Weaved: me.Evaded++; me.Weaved++; break;
+                    case PunchEventType.Stunned: them.StunsScored++; break;
+                    case PunchEventType.Haymaker: me.Haymakers++; break;
+                    case PunchEventType.HaymakerLanded: me.HaymakersLanded++; break;
                     case PunchEventType.Slipped:
                     case PunchEventType.Ducked:
                     case PunchEventType.SteppedBack: me.Evaded++; break;
@@ -94,6 +101,8 @@ namespace Coachbots.Punch
             }
             if (o.Range == RangePref.Inside) chips.Add("INSIDE");
             else if (o.Range == RangePref.Outside) chips.Add("OUTSIDE");
+            if (o.Head == HeadMove.Weave) chips.Add("BOB AND WEAVE");
+            else if (o.Head == HeadMove.Still) chips.Add("PLANTED");
             if (o.Tempo == Tempo.Busy) chips.Add("BUSY");
             else if (o.Tempo == Tempo.Slow) chips.Add("SLOW");
             string focus = FocusName(o.Focus);
@@ -113,6 +122,10 @@ namespace Coachbots.Punch
             Focus.StayOffRopes => "OFF THE ROPES",
             Focus.ProtectLeft => "PROTECT LEFT",
             Focus.ProtectRight => "PROTECT RIGHT",
+            Focus.Parry => "PARRY",
+            Focus.CounterJab => "COUNTER THE JAB",
+            Focus.CounterHook => "COUNTER THE HOOK",
+            Focus.CounterAny => "COUNTER ANYTHING",
             _ => null,
         };
 

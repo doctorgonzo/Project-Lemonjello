@@ -547,7 +547,7 @@ namespace Coachbots.Server
             }
             PunchFighter me = _match.Fighters[seat];
             PunchOrders basis = me.PendingOrders ?? me.Orders;
-            PunchOrders ai = PunchVoice.FromWire(k.Basis ?? basis, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt);
+            PunchOrders ai = PunchVoice.FromWire(k.Basis ?? basis, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt, r.Head);
             PunchReply said = PunchVoice.ReplyFromWire(r.Reply, PunchReply.GotIt);
             if (k.Understood)
             {
@@ -566,7 +566,7 @@ namespace Coachbots.Server
                 FighterSays(seat, k.Understood ? k.KeywordReply : PunchReply.SayAgain);
                 return;
             }
-            PunchOrders ai = PunchVoice.FromWire(k.Basis ?? _match.Fighters[seat].Orders, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt);
+            PunchOrders ai = PunchVoice.FromWire(k.Basis ?? _match.Fighters[seat].Orders, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt, r.Head);
             _match.GiveOrders(seat, ai, out _);
             // The bell may have rung while it thought: then the plan went in as an ordinary shout, and shows when it lands.
             if (_phase != PunchRoomPhase.Fighting) SyncOrders(PunchOrdersKind.Stool);
@@ -585,7 +585,7 @@ namespace Coachbots.Server
         }
 
         private static bool Same(PunchOrders a, PunchOrders b) =>
-            a.Guard == b.Guard && a.Aggression == b.Aggression && a.Target == b.Target && a.Range == b.Range && a.Tempo == b.Tempo
+            a.Guard == b.Guard && a.Aggression == b.Aggression && a.Target == b.Target && a.Range == b.Range && a.Tempo == b.Tempo && a.Head == b.Head
             && a.Focus == b.Focus && a.GetUpAtCount == b.GetUpAtCount;
 
         // ------------------------------------------------------------------ the other games' features

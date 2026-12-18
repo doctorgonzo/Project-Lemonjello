@@ -596,7 +596,11 @@ namespace Coachbots.PunchWire
                 case WireRegion.RibsR: c = Rgba.Lerp(c, Style.Hurt, f.Ribs[1] * 0.85f * flicker); break;
             }
             float tell = TellAmount(rig, face.Part);
-            if (tell > 0f) c = Rgba.Lerp(c, Style.Tell, tell);
+            if (tell > 0f) c = Rgba.Lerp(c, rig.TellHaymaker ? Style.Hurt : Style.Tell, MathF.Min(1f, tell * (rig.TellHaymaker ? 1.3f : 1f)));
+            bool glove = face.Part == WirePart.GloveL || face.Part == WirePart.GloveR;
+            if (glove && rig.GloveFlash > 0.02f) c = Rgba.Lerp(c, Style.Flash, rig.GloveFlash);
+            // Stunned: the whole figure flickers, like a bad signal.
+            if (rig.Stun > 0.02f) c = Rgba.Lerp(c, Style.Swelling, rig.Stun * (0.18f + 0.18f * MathF.Sin(_time * 23f + (int)face.Part)));
             bool flashHere = rig.FlashZone == Zone.Head ? face.Part == WirePart.Head || face.Part == WirePart.Neck : face.Part == WirePart.Torso;
             if (flashHere && rig.Flash > 0.02f) c = Rgba.Lerp(c, Style.Flash, rig.Flash);
             return c;

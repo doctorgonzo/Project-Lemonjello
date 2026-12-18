@@ -195,7 +195,7 @@ Code: `Scripts/Punch/PunchReport.cs` (engine-free: per-round and whole-fight lin
 - **Camera fix:** with your fighter's back to the ropes, the camera swings round over the ring instead of sitting in the seats (checked: it never leaves the ring), and spectators right on the lens aren't drawn.
 - **RNG fix:** Punch!'s seeds are now mixed before use. Before, seed k+1 was seed k's fight one random draw later, so nearby seeds gave near-identical fights. The arena and SALVO RNGs have the same flaw; left alone because fixing them changes every existing replay and the live server's fights (designer's call).
 
-## Phase 9 plan: defence craft (designer asked 2026-12-17; not started)
+## Phase 9 plan: defence craft (designer asked 2026-12-17; built, pending the designer's look)
 Perfect blocks, weaving, counter-striking and stunned states. All four sit on code that's already there, so this deepens the fight rather than bolting on a new one. The coach still only talks: every new mechanic is something you can *order*, and something you can *see* go right or wrong.
 
 ### What's there today
@@ -237,6 +237,18 @@ Perfect blocks, weaving, counter-striking and stunned states. All four sit on co
 - **The other corner:** "he's hurt, finish him!" switches its fighter to go for the knockout (more power punches, less defence), which can also be countered.
 - **Seen and heard:** a wobble on the rig (knees bend, upper body sways), a flicker on the wireframe, a STUNNED tag on the HUD, the crowd on its feet. His voice goes slurred: the 8-bit voice slower and more garbled until he clears his head.
 
+### 5. Haymakers (designer, 2026-12-17)
+- **What:** every punch type can be thrown as a haymaker: harder to block, more damage, more gas, and a short cooldown before that fighter can throw another.
+- **Numbers (first guesses, in the settings asset's *Haymakers* group):**
+  - damage x1.6;
+  - an active block stops it less often (x0.6), a passive guard x0.5, and the chip through a block doubles;
+  - gas x1.8;
+  - the wind-up is longer (x1.3, a bigger tell: easier to *see*, harder to *stop*, so it's slipped and weaved about as often as a normal punch);
+  - a 2.5 s cooldown per fighter.
+- **When he throws one:** "go for the KO" and all-out make it likelier, and a stunned opponent makes it much likelier. Patient, survive or a slow tempo make it rarer. New phrases point at the KO focus: "throw bombs", "haymaker", "sit down on it".
+- **Stuns:** a haymaker that lands clean is the most likely shot to stun.
+- **Seen and heard:** a bigger wind-up on the rig, a heavier impact sound, the crowd rising, commentary, and haymakers thrown and landed in the round panel and the report.
+
 ### How it lands (build steps, each checked in SimRunner before the next)
 1. **Sim:**
    - add `Stunned` to `FighterState` (or a stun timer beside the state), the perfect-block test, the Head axis, and counter type choice;
@@ -252,13 +264,53 @@ Perfect blocks, weaving, counter-striking and stunned states. All four sit on co
 6. **Online:** bump the protocol (the state snapshot grows), then re-run punch-net.
 7. **Balance:** sweep every order against every opponent like the earlier phases, with a target for each mechanic. Rough starting targets: a parry on about 1 in 10 blocks, a stun or two per fight, about 1 in 4 counters landing.
 
-### Calls for the designer (options, not decisions)
-- **Parry reward:** (a) the counter window only, (b) the window plus the longer recovery for the attacker *(proposed)*, (c) an automatic free counter every time.
-- **Weave as its own order axis or as a focus:** a new axis lets you weave *and* counter the jab at once *(proposed)*; a focus is simpler but they'd exclude each other.
-- **How long a stun lasts and how often:** short and frequent (1 s, a few per fight: lots of little moments) or rarer and longer (2-3 s, one or two per fight: big dramatic swings). I'd start with the rarer, longer stun.
-- **Stunned fighters mishearing:** fun and on-theme, but it can feel unfair. Keep it, keep it mild, or leave it out?
-- **Slurred voice when stunned:** how far to push it. A light wobble, or properly garbled?
-- **Player-visible numbers:** show parries, weaves and counters as a live tally on the HUD, or only in the round panel and the report?
+### Calls made (designer, 2026-12-17)
+- **Parry reward:** the counter window plus a longer recovery for the attacker.
+- **Weaving:** its own orders axis (Head: still / move / weave), so it combines with any focus.
+- **Stuns:** rare and long: 2-3 s, about one or two per fight.
+- **Mishearing while stunned:** mild. He may only half-follow an order and says so; he never does the opposite.
+- **Stunned voice:** properly garbled: slower, the pitch wobbling, extra crunch and dropouts, still understandable.
+- **Haymakers** (added the same day): every punch type has a haymaker version; see 5 above.
+- **Numbers:** parries, weaves and counters show in the round panel and the coaching report only, not as a live tally on the fight HUD.
+
+### Phase 9 status (2026-12-17): done, pending the designer's look
+- **Parry:** about 1 block in 15 by default and about 1 in 4 on the parry focus. It fades with gas and a closing eye, and fighters with good timing (Marrow, Sato) parry more. A parry slows the attacker's recovery and opens a counter.
+- **Head axis:** still, move or weave. Weave dodges head shots with no reaction (hooks most, uppercuts least), costs gas, and drops back to move when the tank is low ("my legs are gone"). Still blocks more, never slips, and throws a bit less.
+- **Counters:** you can wait on the jab, the hook or anything, and each choice reads that punch sooner and fires when it comes. Waiting on the wrong punch mostly lets it go. Fighters that adapt throw a punch less once it's been countered.
+- **Stun:** a head shot's chance to stun is (damage / StunDamage)², or several shots close together can add up (burst). Hurt fighters stun more easily, and there's a 6 s immunity afterwards. Default vs default comes to about 2 a fight (one each), lasting about 2.1 s.
+  - While stunned: slow to react, slower feet, a weak guard, and fewer punches. Orders are half-heard: only the most urgent change goes in, and the fighter says "what...?".
+  - "Tie him up" gets a fighter through it.
+- **Haymakers:** every punch type has one. Each is 1.6× damage, 1.8× gas and a longer wind-up, is harder to block (about 16% blocked vs 32%), and has a 2.5 s cooldown. Go-for-the-KO throws about 3× as many, patient a lot fewer. The wind-up glows red.
+- **Opponents:** Tull's scouting now points at the haymaker, and his answer is "hands up, parry". Kettle weaves, and Sato parries in round 2 and weaves in round 3.
+- **Gym talk:** the voice rules and both AI prompts know the usual corner lingo, for example get on your bicycle, box and move, bob and weave, slip and rip, tuck your chin, check hook, sit down on it, tie him up, steal the round and spit it out.
+- **View:** the weave sway, the planted crouch and the stun wobble, with the figure flickering. The gloves flash on a parry, and a haymaker's wind-up is bigger and red.
+  - A STUNNED tag flashes under the bars. That's state, not a tally; the counts are in the round panel and the report only.
+  - Sounds: a high tock on a parry, a deep thump on a haymaker, and a ring in the ears on a stun. The commentary has lines for these too.
+  - Stunned, the fighter's voice is slower and lower, with a seasick warble, smears and dropouts.
+- **Protocol 10:** orders carry the head move. The live server needs a restart to pick it up.
+
+## Phase 10 plan: dirty moves and a ref who responds (designer asked 2026-12-17)
+
+### Calls made (designer, 2026-12-17)
+- **Fouls:** low blows, headbutts, rabbit punches (behind the head), holding and hitting in the clinch, and late shots (on the break, after the bell).
+- **Who fouls:** the coach can order it ("go low", "use your head", "rough him up inside"). Some rivals are dirty by style. Any fighter gets desperate and fouls on their own when losing badly.
+- **The ref's eyes:** a real ref figure in the ring with a sightline. He moves to keep both fighters in view, and fouls on his blind side or buried in a clinch can be missed. He's drawn in the wireframe view.
+- **Working the ref:** the ref hears the corner. "Ref, he's going low!" makes him watch closer. Overdo it and he gets annoyed and warns your corner instead. The AI reads ref talk like any other order.
+
+### Proposed (designer to confirm or change)
+- **What each foul does:**
+  - Low blow: gas and body damage; a clean one doubles the fighter over (a stun-like window).
+  - Headbutt: a cut that feeds the eye and cheek damage, and can stun.
+  - Rabbit punch: head damage when he's turned or ducking.
+  - Holding and hitting: free shots in the clinch.
+  - Late shots: free damage, but very easy to see.
+- **Punishment:** a warning, then a point off on the cards, then a DQ. Blatant fouls skip straight to a point. A fouled fighter gets a short breather, a few seconds with the clock stopped.
+- **The ref's other duties:**
+  - He breaks clinches faster when one fighter keeps holding, and warns for it.
+  - He stops it sooner when a stunned fighter is eating clean shots.
+  - A bad clash of heads brings in the doctor; stopped on a cut early, it's a no-contest, later on it goes to the cards.
+- **Refs per fight:** strict, lenient, or "lets them fight". Scouting says which one you've got.
+- **Fair play stat** in the report: fouls thrown and seen, warnings, points lost.
 
 ## Risks
 - **Shouted speech** trips up recognition. The keyword fallback and the on-screen "HEARD" line keep it honest.

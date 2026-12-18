@@ -153,7 +153,7 @@ namespace Coachbots.Net
         private static void WriteOrders(BinaryWriter w, PunchOrders o)
         {
             w.Write((byte)o.Guard); w.Write((byte)o.Aggression); w.Write((byte)o.Target); w.Write((byte)o.Range);
-            w.Write((byte)o.Tempo); w.Write((byte)o.Focus); w.Write(o.GetUpAtCount);
+            w.Write((byte)o.Tempo); w.Write((byte)o.Focus); w.Write(o.GetUpAtCount); w.Write((byte)o.Head);
         }
 
         private static PunchOrders ReadOrdersBody(BinaryReader r)
@@ -164,6 +164,8 @@ namespace Coachbots.Net
                 Range = Clamp<RangePref>(r.ReadByte()), Tempo = Clamp<Tempo>(r.ReadByte()), Focus = Clamp<Focus>(r.ReadByte()),
             };
             o.GetUpAtCount = Math.Clamp(r.ReadInt32(), 0, 9);
+            byte head = r.ReadByte(); // protocol 10 (phase 9)
+            o.Head = head <= (byte)HeadMove.Weave ? (HeadMove)head : HeadMove.Move;
             return o;
         }
 

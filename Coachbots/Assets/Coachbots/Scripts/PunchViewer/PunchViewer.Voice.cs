@@ -41,6 +41,8 @@ namespace Coachbots.PunchViewer
         private float _bubbleUntil;
         private AudioSource _voiceOut;
         private readonly Dictionary<PunchReply, AudioClip> _clips = new Dictionary<PunchReply, AudioClip>();
+        /// <summary>The same lines, said stunned (phase 9, designer: properly garbled, still understandable).</summary>
+        private readonly Dictionary<PunchReply, AudioClip> _dazedClips = new Dictionary<PunchReply, AudioClip>();
 
         /// <summary>The fighter's lines as phonemes (ARPAbet, 1 = stress, _ = pause), one per PunchReply.</summary>
         private static readonly Dictionary<PunchReply, string> Phonemes = new Dictionary<PunchReply, string>
@@ -73,6 +75,16 @@ namespace Coachbots.PunchViewer
             [PunchReply.TooTired] = "AY M _ G AE1 S T _ K OW1 CH",
             [PunchReply.CantSee] = "K AE1 N T _ S IY1 _ AW1 T _ AH V _ IH T",
             [PunchReply.Ribs] = "M AY _ R IH1 B Z _ K OW1 CH",
+            [PunchReply.Parry] = "P IH1 K IH NG _ DH EH M _ AO1 F",
+            [PunchReply.Weave] = "M UW1 V IH NG _ M AY _ HH EH1 D",
+            [PunchReply.Plant] = "P L AE1 N T IH NG _ M AY _ F IY1 T",
+            [PunchReply.CounterJab] = "W EY1 T IH NG _ AA N DH AH _ JH AE1 B",
+            [PunchReply.CounterHook] = "W EY1 T IH NG _ AA N DH AH _ HH UH1 K",
+            [PunchReply.CounterAny] = "M EY1 K _ HH IH M _ P EY1",
+            [PunchReply.LegsGone] = "L EH1 G Z _ AA R _ G AO1 N _ K OW1 CH",
+            [PunchReply.Dazed] = "W AH1 T _ _ Y EH1 _ _ Y EH1",
+            [PunchReply.FireBack] = "F AY1 ER IH NG _ B AE1 K",
+            [PunchReply.GetOut] = "G EH1 T IH NG _ AW1 T _ AH V _ HH IH1 R",
         };
 
         /// <summary>How much faster than the shared synthesizer's pace the fighter talks (a Punch! setting).</summary>
@@ -96,6 +108,10 @@ namespace Coachbots.PunchViewer
                 AudioClip clip = AudioClip.Create("punch-" + r, crunched.Length, 1, Speech.Rate, false);
                 clip.SetData(crunched, 0);
                 _clips[r] = clip;
+                float[] dazed = Grunge(Daze(Speech.Say(ph, false, 1000 + (int)r, 74f, VoiceSpeed * 0.72f), 2000 + (int)r), 2000 + (int)r);
+                AudioClip dz = AudioClip.Create("punch-dazed-" + r, dazed.Length, 1, Speech.Rate, false);
+                dz.SetData(dazed, 0);
+                _dazedClips[r] = dz;
             }
             // The AI: the coach helper on this machine, or the game server with the arena's sign-in.
             _link = new CoachLink { Server = () => (PunchLaunch.ServerBase, PunchLaunch.Token) };
@@ -144,6 +160,44 @@ namespace Coachbots.PunchViewer
             }
             for (int i = 0; i < y.Count; i++) y[i] *= 0.8f;
             return y.ToArray();
+        }
+
+        /// <summary>
+        /// Stunned: the pitch wobbles and sags (a slow, uneven warble), words smear, and the line drops out here and
+        /// there, as if the cartridge is losing contact. Still readable: the wobble is slow and the dropouts short.
+        /// </summary>
+        public static float[] Daze(float[] x, int seed)
+        {
+            var rng = new System.Random(seed);
+            var y = new List<float>(x.Length * 5 / 4);
+            double pos = 0;
+            double rate1 = 2.6 + rng.NextDouble(), rate2 = 0.9 + rng.NextDouble() * 0.4;
+            int dropUntil = -1;
+            for (int i = 0; pos < x.Length - 1; i++)
+            {
+                double t = i / (double)Speech.Rate;
+                // Playback speed wobbles around 0.88: slower, lower, and seasick.
+                double speed = 0.88 + 0.1 * Math.Sin(2 * Math.PI * rate1 * t) + 0.06 * Math.Sin(2 * Math.PI * rate2 * t + 1.3);
+                int k = (int)pos;
+                float v = (float)(x[k] + (x[k + 1] - x[k]) * (pos - k));
+                // Smear: a little of what was said 30 ms ago under the voice.
+                int back = y.Count - 660;
+                if (back >= 0) v = v * 0.8f + y[back] * 0.25f;
+                // Dropouts: 30-70 ms of near silence now and then.
+                if (i > dropUntil && rng.NextDouble() < 0.00018) dropUntil = i + 660 + rng.Next(880);
+                if (i <= dropUntil) v *= 0.08f;
+                y.Add(v);
+                pos += speed;
+            }
+            return y.ToArray();
+        }
+
+        /// <summary>The clip for a line: garbled while the fighter is stunned.</summary>
+        private AudioClip ClipFor(PunchReply r)
+        {
+            bool dazed = _match != null && _me >= 0 && _me < 2 && _match.Fighters[_me].Stunned;
+            if (dazed && _dazedClips.TryGetValue(r, out AudioClip d)) return d;
+            return _clips.TryGetValue(r, out AudioClip c) ? c : null;
         }
 
         // ------------------------------------------------------------ hold V
@@ -284,7 +338,7 @@ namespace Coachbots.PunchViewer
             }
             PunchFighter me = _match.Fighters[_me];
             PunchOrders basis = me.PendingOrders ?? me.Orders;
-            PunchOrders ai = PunchVoice.FromWire(_aiBasis ?? basis, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt);
+            PunchOrders ai = PunchVoice.FromWire(_aiBasis ?? basis, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt, r.headMove);
             PunchReply said = PunchVoice.ReplyFromWire(r.replyId, PunchReply.GotIt);
             if (_keywordUnderstood)
             {
@@ -309,14 +363,15 @@ namespace Coachbots.PunchViewer
         }
 
         private static bool Same(PunchOrders a, PunchOrders b) =>
-            a.Guard == b.Guard && a.Aggression == b.Aggression && a.Target == b.Target && a.Range == b.Range && a.Tempo == b.Tempo
+            a.Guard == b.Guard && a.Aggression == b.Aggression && a.Target == b.Target && a.Range == b.Range && a.Tempo == b.Tempo && a.Head == b.Head
             && a.Focus == b.Focus && a.GetUpAtCount == b.GetUpAtCount;
 
         private void Reply(PunchReply r)
         {
             _bubble = r;
             _bubbleUntil = Time.unscaledTime + 2.8f;
-            if (_clips.TryGetValue(r, out AudioClip clip) && _voiceOut != null)
+            AudioClip clip = ClipFor(r);
+            if (clip != null && _voiceOut != null)
             {
                 _voiceOut.Stop();
                 _voiceOut.clip = clip;

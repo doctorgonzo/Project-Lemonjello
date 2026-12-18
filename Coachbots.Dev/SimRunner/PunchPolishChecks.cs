@@ -74,18 +74,18 @@ namespace Coachbots.Dev
             {
                 var f = new PunchMatch(new PunchConfig(), seed, O(a: Aggression.Pressure, t: Target.Head, r: RangePref.Inside), O(a: Aggression.AllOut), false, "YOU", "OREN TULL");
                 var c = new PunchCommentary(seed);
-                var said = new List<(int tick, string line)>();
+                var said = new List<(int tick, string line, int priority)>();
                 while (!f.IsOver)
                 {
                     if (f.Phase == PunchPhase.BetweenRounds) { c.Update(f); f.StartNextRound(); continue; }
                     f.Step();
-                    if (c.Update(f)) said.Add((c.LineTick, c.Line));
+                    if (c.Update(f)) said.Add((c.LineTick, c.Line, c.Priority));
                 }
                 c.Update(f);
-                if (said.Count == 0 || said[^1].line != c.Line) said.Add((c.LineTick, c.Line));
+                if (said.Count == 0 || said[^1].line != c.Line) said.Add((c.LineTick, c.Line, c.Priority));
                 lines += said.Count;
                 foreach (var s in said) { all.Add(s.line); if (s.line.Contains("YOU ") && !s.line.Contains("YOUR")) namesOk = false; }
-                for (int i = 1; i < said.Count; i++) { gaps++; if (said[i].tick - said[i - 1].tick >= (int)(PunchCommentary.MinGap * f.Config.TickRate) || said[i].line.Contains("DOWN") || said[i].line.Contains("OVER") || said[i].line.Contains("UP")) gapsOk++; }
+                for (int i = 1; i < said.Count; i++) { gaps++; if (said[i].tick - said[i - 1].tick >= (int)(PunchCommentary.MinGap * f.Config.TickRate) || said[i].priority >= 4) gapsOk++; }
                 foreach (PunchEvent e in f.Events.Where(e => e.Type == PunchEventType.Knockdown))
                 {
                     knockdowns++;

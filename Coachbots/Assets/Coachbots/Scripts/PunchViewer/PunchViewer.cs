@@ -244,6 +244,8 @@ namespace Coachbots.PunchViewer
                 PunchEvent e = _match.Events[_eventsSeen];
                 if (e.Type == PunchEventType.OrdersApplied && e.Fighter == _me) _cardFlash = 1f;
                 SoundFor(e);
+                if (e.Type == PunchEventType.Misheard && e.Fighter == _me) Reply(PunchReply.Dazed);
+                if (e.Type == PunchEventType.Stunned || e.Type == PunchEventType.HaymakerLanded) _excitement = Mathf.Max(_excitement, 0.9f);
                 if (e.Type == PunchEventType.Landed) _excitement += 0.05f + e.Value * 0.04f;
                 else if (e.Type == PunchEventType.Knockdown) _excitement = 1.2f;
                 else if (e.Type == PunchEventType.KnockOut || e.Type == PunchEventType.TechnicalKnockOut) _excitement = 1.5f;

@@ -35,6 +35,12 @@ namespace Coachbots.Punch
         /// <summary>Head punches that came at each side of this fighter, and how many it stopped (blocked, slipped, ducked).</summary>
         public readonly int[] HeadPunchesAt = new int[2];
         public readonly int[] HeadPunchesStopped = new int[2];
+        /// <summary>Phase 9: perfect blocks, head shots weaved without reacting, stuns taken and caused, orders half-heard while stunned.</summary>
+        public int Parried, Weaved, StunsTaken, StunsCaused, Misheard;
+        /// <summary>Haymakers thrown and landed (phase 9).</summary>
+        public int HaymakersThrown, HaymakersLanded, HaymakersBlocked;
+        /// <summary>Counters this fighter ate, by the punch of his that they answered.</summary>
+        public readonly int[] CounteredOff = new int[7];
 
         public float AverageDistance => DistanceSamples > 0 ? (float)(DistanceSum / DistanceSamples) : 0f;
         public float AverageWindUp => WindUps > 0 ? (float)WindUpTicks / WindUps : 0f;
@@ -73,6 +79,17 @@ namespace Coachbots.Punch
         public float PunchDamageMultiplier = 1f;
         public bool PunchIsCounter;
         public int CounterReadyUntil = -1;
+        /// <summary>What opened the counter window, and the punch it made miss (an adapting fighter throws that one less).</summary>
+        public CounterOpening CounterOff;
+        public PunchType CounterAgainst;
+        /// <summary>How often each of its punches has been countered lately (halves each break): an adapting fighter throws those less.</summary>
+        public readonly float[] Countered = new float[7];
+        /// <summary>The current punch is a haymaker; no haymaker before this tick.</summary>
+        public bool PunchIsHaymaker;
+        public int HaymakerReadyAt;
+        /// <summary>Stunned (phase 9): ticks left, and how long it was set to last (the view's wobble). Recent head damage, fading.</summary>
+        public int StunTicks, StunTotal, StunImmuneUntil;
+        public float Burst;
         public Defense Defense;
         public int DefenseFrom, DefenseUntil;
         public bool Moving;
@@ -99,6 +116,7 @@ namespace Coachbots.Punch
         }
 
         public bool Down => State == FighterState.Down;
+        public bool Stunned => StunTicks > 0;
         public bool Busy => State == FighterState.WindUp || State == FighterState.Recover;
     }
 }

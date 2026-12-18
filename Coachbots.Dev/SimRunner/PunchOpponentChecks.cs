@@ -92,8 +92,8 @@ namespace Coachbots.Dev
             ("marrow", _ => O(a: Aggression.Pressure, t: Target.Body, r: RangePref.Inside)),
             // The body-snatcher: elbows in, and keep him at the end of the jab.
             ("kettle", _ => O(Guard.Low, r: RangePref.Outside)),
-            // The giant: read the tell, make the right hand miss and pay for it.
-            ("tull", _ => O(Guard.High, f: Focus.CounterRight)),
+            // The giant: hands up and catch the haymaker on the gloves (phase 9), then fire back.
+            ("tull", _ => O(Guard.High, f: Focus.Parry)),
             // The southpaw: circle left, away from his power hand.
             ("duarte", _ => O(f: Focus.CircleLeft)),
             // The switch-hitter: read him again each round (his plan for round r is known after you've seen it).

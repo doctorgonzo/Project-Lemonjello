@@ -624,7 +624,7 @@ namespace Coachbots.Net
     /// </summary>
     public static class Codec
     {
-        public const int ProtocolVersion = 9; // 8: Welcome carries the server's game settings; 9: Punch! rooms
+        public const int ProtocolVersion = 10; // 8: Welcome carries the server's game settings; 9: Punch! rooms; 10: Punch! phase 9 (head orders, stuns, haymakers in the state)
         /// <summary>Largest message a client may send; anything bigger is refused (bot uploads are the big ones).</summary>
         public const int MaxClientMessage = 320 * 1024;
 

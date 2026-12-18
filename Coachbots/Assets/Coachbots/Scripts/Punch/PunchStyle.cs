@@ -32,6 +32,8 @@ namespace Coachbots.Punch
         public float React;
         /// <summary>Added to the chance a primed counter is thrown (a counterpuncher's whole game).</summary>
         public float CounterInstinct;
+        /// <summary>Added to the chance a block is a perfect one (a parrier's eye for timing; phase 9).</summary>
+        public float Timing;
         /// <summary>Right hand leads: every punch comes from the other hand, and an orthodox fighter reads it late.</summary>
         public bool Southpaw;
         /// <summary>How much it likes each punch (jab, cross, lead hook, rear hook, uppercut, lead body, rear body).</summary>
@@ -52,8 +54,8 @@ namespace Coachbots.Punch
     /// <summary>The six opponents of the career ladder (all original), in ladder order. Built per call (no static tables).</summary>
     public static class PunchOpponents
     {
-        private static PunchOrders O(Guard g = Guard.Normal, Aggression a = Aggression.Steady, Target t = Target.Mixed, RangePref r = RangePref.Mid, Tempo te = Tempo.Normal, Focus f = Focus.None) =>
-            new PunchOrders { Guard = g, Aggression = a, Target = t, Range = r, Tempo = te, Focus = f };
+        private static PunchOrders O(Guard g = Guard.Normal, Aggression a = Aggression.Steady, Target t = Target.Mixed, RangePref r = RangePref.Mid, Tempo te = Tempo.Normal, Focus f = Focus.None, HeadMove h = HeadMove.Move) =>
+            new PunchOrders { Guard = g, Aggression = a, Target = t, Range = r, Tempo = te, Focus = f, Head = h };
 
         private static CornerLine L(string text, string ph) => new CornerLine { Text = text, Phonemes = ph };
 
@@ -62,25 +64,25 @@ namespace Coachbots.Punch
             new PunchStyle
             {
                 Id = "marrow", Name = "SILAS MARROW", Nickname = "THE WAIT",
-                Scouting = "A patient counterpuncher. Lead lazy and he makes you pay.",
+                Scouting = "A patient counterpuncher who catches everything on the gloves. Lead lazy and he makes you pay.",
                 PreFight = L("He waits for me to miss. He can't slip what goes to the body.", "HH IY _ W EY1 T S _ F ER _ M IY _ T UW _ M IH1 S _ _ HH IY _ K AE1 N T _ S L IH1 P _ W AH T _ G OW1 Z _ T UW _ DH AH _ B AA1 D IY"),
-                React = 0.16f, CounterInstinct = 0.3f, HandSpeed = 1.1f, Adapts = false,
+                React = 0.16f, CounterInstinct = 0.3f, HandSpeed = 1.1f, Adapts = false, Timing = 0.12f,
                 PunchBias = new[] { 0.8f, 1.3f, 1f, 1f, 0.8f, 0.6f, 0.6f },
                 RoundPlans = new[] { O(Guard.High, Aggression.Patient, r: RangePref.Outside, f: Focus.CounterRight) },
             },
             new PunchStyle
             {
                 Id = "kettle", Name = "MO KETTLE", Nickname = "GUT CHECK",
-                Scouting = "A body-snatcher. He'll empty your tank by the third.",
+                Scouting = "A body-snatcher who bobs and weaves his way in. Hooks roll off him; uppercuts don't.",
                 PreFight = L("He lives downstairs. Keep my elbows tight.", "HH IY _ L IH1 V Z _ D AW1 N S T EH1 R Z _ _ K IY1 P _ M AY _ EH1 L B OW Z _ T AY1 T"),
                 Engine = 1.0f,
                 PunchBias = new[] { 0.7f, 0.7f, 0.8f, 0.8f, 0.7f, 2.4f, 2.2f },
-                RoundPlans = new[] { O(a: Aggression.Pressure, t: Target.Body, r: RangePref.Inside, te: Tempo.Busy) },
+                RoundPlans = new[] { O(a: Aggression.Pressure, t: Target.Body, r: RangePref.Inside, te: Tempo.Busy, h: HeadMove.Weave) },
             },
             new PunchStyle
             {
                 Id = "tull", Name = "OREN TULL", Nickname = "BIG",
-                Scouting = "A slow giant with a huge right hand. You'll see it coming.",
+                Scouting = "A slow giant who swings for the fences. You'll see the haymaker coming.",
                 PreFight = L("He's huge. But that right hand takes forever. I can make it miss.", "HH IY Z _ HH Y UW1 JH _ _ B AH T _ DH AE T _ R AY1 T _ HH AE1 N D _ T EY1 K S _ F ER EH1 V ER _ _ AY _ K AE N _ M EY1 K _ IH T _ M IH1 S"),
                 Power = 1.5f, Chin = 1.25f, HandSpeed = 0.8f, Tell = 1.6f, Engine = 0.8f, Reach = 15f, Adapts = false,
                 PunchBias = new[] { 0.6f, 1.2f, 0.8f, 3.2f, 1.6f, 0.6f, 0.8f },
@@ -104,8 +106,8 @@ namespace Coachbots.Punch
                 RoundPlans = new[]
                 {
                     O(a: Aggression.Pressure, t: Target.Body, r: RangePref.Inside, te: Tempo.Busy),
-                    O(Guard.High, Aggression.Patient, r: RangePref.Outside, f: Focus.CounterRight),
-                    O(a: Aggression.Pressure, r: RangePref.Outside, te: Tempo.Busy, f: Focus.WorkJab),
+                    O(Guard.High, Aggression.Patient, r: RangePref.Outside, f: Focus.Parry, h: HeadMove.Still),
+                    O(a: Aggression.Pressure, r: RangePref.Outside, te: Tempo.Busy, f: Focus.WorkJab, h: HeadMove.Weave),
                     O(Guard.Low, Aggression.AllOut, Target.Head, RangePref.Inside, f: Focus.GoForKO),
                     O(Guard.High, Aggression.Patient, Target.Body, RangePref.Mid),
                 },

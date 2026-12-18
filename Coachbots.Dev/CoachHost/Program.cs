@@ -174,7 +174,7 @@ namespace Coachbots.CoachHost
                         Send(new Reply
                         {
                             Id = req.Id, Type = "result", Ok = pc.Success, Error = pc.Error,
-                            Guard = pc.Guard, Aggression = pc.Aggression, PunchTarget = pc.Target, Range = pc.Range, Tempo = pc.Tempo, Focus = pc.Focus,
+                            Guard = pc.Guard, Aggression = pc.Aggression, PunchTarget = pc.Target, Range = pc.Range, Tempo = pc.Tempo, Focus = pc.Focus, HeadMove = pc.Head,
                             GetUpAt = pc.GetUpAt, ReplyId = pc.Reply, Say = pc.Say, SayPhonemes = pc.Phonemes,
                             Milliseconds = pc.Milliseconds, InputTokens = pc.InputTokens, OutputTokens = pc.OutputTokens,
                             CacheReadTokens = pc.CacheReadTokens, CacheWriteTokens = pc.CacheWriteTokens,
@@ -237,6 +237,7 @@ namespace Coachbots.CoachHost
             public string PunchTarget { get; set; }
             public string Range { get; set; }
             public string Tempo { get; set; }
+            public string HeadMove { get; set; }
             public string Focus { get; set; }
             public int GetUpAt { get; set; } = -1;
             public string ReplyId { get; set; }

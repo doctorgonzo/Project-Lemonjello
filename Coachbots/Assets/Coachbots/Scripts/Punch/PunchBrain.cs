@@ -15,7 +15,7 @@ namespace Coachbots.Punch
 
         private static float AggressionRate(Aggression a) => a switch
         {
-            Aggression.Survive => 0.35f, Aggression.Patient => 0.65f, Aggression.Pressure => 1.3f, Aggression.AllOut => 1.75f, _ => 1f,
+            Aggression.Survive => 0.25f, Aggression.Patient => 0.65f, Aggression.Pressure => 1.3f, Aggression.AllOut => 1.75f, _ => 1f,
         };
 
         /// <summary>Stamina a fighter keeps in reserve before it stops throwing (outside counters).</summary>
@@ -25,7 +25,23 @@ namespace Coachbots.Punch
         };
 
         /// <summary>The chance a fighter reacts at all to a punch coming (before reaction time and eyes decide if it's in time).</summary>
-        private static float ReactChance(PunchFighter d, PunchFighter a, Side side, bool head)
+        /// <summary>The counter focuses (phase 9): which of the opponent's punches this fighter is waiting on.</summary>
+        public static bool IsCounterFocus(Focus f) => f == Focus.CounterRight || f == Focus.CounterJab || f == Focus.CounterHook || f == Focus.CounterAny;
+
+        public static bool WaitsOn(Focus f, PunchType t) => f switch
+        {
+            Focus.CounterRight => t == PunchType.Cross || t == PunchType.RearHook || t == PunchType.RearBodyHook || t == PunchType.Uppercut,
+            Focus.CounterJab => t == PunchType.Jab,
+            Focus.CounterHook => t == PunchType.LeadHook || t == PunchType.RearHook || t == PunchType.LeadBodyHook || t == PunchType.RearBodyHook,
+            Focus.CounterAny => true,
+            _ => false,
+        };
+
+        /// <summary>The head movement it's actually doing: weaving needs legs and a clear head.</summary>
+        public HeadMove HeadOf(PunchFighter f) =>
+            f.Orders.Head == HeadMove.Weave && (f.Stunned || f.Stamina < _cfg.WeaveMinStamina) ? HeadMove.Move : f.Orders.Head;
+
+        private float ReactChance(PunchFighter d, PunchFighter a, Side side, bool head, PunchType type)
         {
             float c = 0.65f + d.Style.React;
             // A southpaw's punches come from where an orthodox fighter doesn't look, unless it circles to its left (away from his power hand).
@@ -37,7 +53,10 @@ namespace Coachbots.Punch
                 Aggression.Survive => 0.25f, Aggression.Patient => 0.14f, Aggression.Pressure => -0.1f, Aggression.AllOut => -0.25f, _ => 0f,
             };
             if (head && ((d.Orders.Focus == Focus.ProtectLeft && side == Side.Left) || (d.Orders.Focus == Focus.ProtectRight && side == Side.Right))) c += 0.2f;
-            if (d.Orders.Focus == Focus.CounterRight) c += 0.08f;
+            if (WaitsOn(d.Orders.Focus, type)) c += _cfg.CounterFocusReact; // watching for that one
+            if (d.Orders.Focus == Focus.Parry) c += 0.05f;
+            if (HeadOf(d) == HeadMove.Weave) c += 0.05f;
+            if (d.Stunned) c *= _cfg.StunReactFactor;
             return c;
         }
 
@@ -51,18 +70,24 @@ namespace Coachbots.Punch
 
             PunchSpec p;
             bool counter = false;
-            if (counterReady && _rng.Chance((f.Orders.Focus == Focus.CounterRight ? 0.95f : 0.55f) + f.Style.CounterInstinct))
+            // Waiting on that punch: fire every time. Waiting on another one: mostly let it go and keep waiting.
+            float fire = WaitsOn(f.Orders.Focus, f.CounterAgainst) ? 0.95f : IsCounterFocus(f.Orders.Focus) ? 0.25f : f.Orders.Focus == Focus.Parry ? 0.7f : 0.55f;
+            if (counterReady && _rng.Chance(fire + f.Style.CounterInstinct))
             {
-                // Make them pay for missing: the rear hand, fast, off the slip.
-                p = _cfg.Punch(f.Orders.Target == Target.Body ? PunchType.RearBodyHook : dist > _cfg.Punch(PunchType.RearHook).Reach + 10f ? PunchType.Cross : (_rng.Chance(0.5f) ? PunchType.Cross : PunchType.RearHook));
+                // Make them pay for missing, with the punch that fits what he made miss.
+                p = _cfg.Punch(CounterPunch(f, dist));
                 counter = true;
                 f.CounterReadyUntil = -1;
             }
             else
             {
                 float rate = TempoRate(f.Orders.Tempo) * AggressionRate(f.Orders.Aggression);
-                if (f.Orders.Focus == Focus.CounterRight) rate *= 0.6f; // waits for them to miss
+                if (IsCounterFocus(f.Orders.Focus)) rate *= 0.6f;      // waits for them to miss
                 if (o.State == FighterState.Recover) rate *= 2.5f;      // an opening
+                if (o.Stunned) rate *= 1.6f;                            // he's hurt: jump on him
+                if (HeadOf(f) == HeadMove.Weave) rate *= _cfg.WeavePunchRate;
+                if (f.Orders.Head == HeadMove.Still) rate *= _cfg.StillPunchRate;
+                if (f.Stunned && f.Orders.Aggression != Aggression.AllOut) rate *= _cfg.StunPunchRate; // unless told to fire back
                 if (!_rng.Chance(rate * _cfg.Dt)) return;
                 p = ChoosePunch(f, o, dist);
                 if (p == null) return;
@@ -71,7 +96,42 @@ namespace Coachbots.Punch
                 if (f.Orders.Aggression != Aggression.AllOut && f.Stamina - p.Stamina < reserve) return;
             }
             if (dist > p.Reach + f.Style.Reach + p.Lunge * 0.8f) return;
-            Throw(f, o, p, counter);
+            Throw(f, o, p, counter, !counter && WantsHaymaker(f, o, p));
+        }
+
+        /// <summary>The counter that fits the opening: over the top off a slip or a parry, hooks and uppercuts coming up from under one.</summary>
+        private PunchType CounterPunch(PunchFighter f, float dist)
+        {
+            if (f.Orders.Target == Target.Body) return PunchType.RearBodyHook;
+            bool hookRange = dist <= _cfg.Punch(PunchType.LeadHook).Reach + f.Style.Reach + 10f;
+            switch (f.CounterOff)
+            {
+                case CounterOpening.Duck:
+                case CounterOpening.Weave:
+                    if (!hookRange) return PunchType.Cross;
+                    return _rng.Chance(0.5f) ? PunchType.LeadHook : dist <= _cfg.Punch(PunchType.Uppercut).Reach + f.Style.Reach + 10f ? PunchType.Uppercut : PunchType.RearHook;
+                case CounterOpening.Parry:
+                case CounterOpening.StepBack:
+                    return PunchType.Cross;
+                default:
+                    return !hookRange || _rng.Chance(0.5f) ? PunchType.Cross : PunchType.RearHook;
+            }
+        }
+
+        /// <summary>Whether this punch goes out as a haymaker: the KO focus, all-out and a hurt opponent make it likelier.</summary>
+        private bool WantsHaymaker(PunchFighter f, PunchFighter o, PunchSpec p)
+        {
+            if (Tick < f.HaymakerReadyAt || f.Stamina < p.Stamina * _cfg.HaymakerStamina) return false;
+            float c = _cfg.HaymakerChance * (p.Type == PunchType.Jab ? 0.4f : 1f);
+            if (f.Orders.Focus == Focus.GoForKO) c *= 3f;
+            c *= f.Orders.Aggression switch
+            {
+                Aggression.Survive => 0.2f, Aggression.Patient => 0.5f, Aggression.Pressure => 1.4f, Aggression.AllOut => 1.1f, _ => 1f,
+            };
+            if (f.Orders.Tempo == Tempo.Slow) c *= 0.7f;
+            if (o.Stunned) c *= 4f;
+            if (f.Stunned) c *= f.Orders.Aggression == Aggression.AllOut ? 1.5f : 0.3f; // a wild swing to fire back
+            return _rng.Chance(Clamp01(c * f.Style.Power));
         }
 
         private readonly float[] _weights = new float[7];
@@ -101,6 +161,8 @@ namespace Coachbots.Punch
                 if (ord.Range == RangePref.Outside && p.Straight) w[i] *= 1.6f;
                 if (ord.Focus == Focus.WorkJab && p.Type == PunchType.Jab) w[i] *= 4f;
                 if (ord.Focus == Focus.GoForKO && o.Health < 0.45f * _cfg.MaxHealth) w[i] *= p.Type == PunchType.Jab ? 0.4f : p.Damage >= 10f ? 2.2f : 1f;
+                if (o.Stunned && p.Damage >= 10f) w[i] *= 1.8f;                   // hurt: the big shots
+                if (f.Style.Adapts) w[i] /= 1f + _cfg.CounterAdaptation * f.Countered[i]; // that one keeps getting countered
                 w[i] *= f.Style.PunchBias[i];
                 if (dist > p.Reach + f.Style.Reach + p.Lunge * 0.8f) w[i] = 0f; // out of range: not an option this time
             }
@@ -126,30 +188,39 @@ namespace Coachbots.Punch
             return _rng.Chance(0.5f) ? Side.Left : Side.Right;
         }
 
-        private void Throw(PunchFighter f, PunchFighter o, PunchSpec p, bool counter)
+        private void Throw(PunchFighter f, PunchFighter o, PunchSpec p, bool counter, bool haymaker = false)
         {
             float staminaFrac = Clamp01(f.Stamina / _cfg.MaxStamina);
             float windUp = p.WindUpTicks * (1f + (_cfg.TiredWindUpMultiplier - 1f) * (1f - staminaFrac)) * f.Style.Tell / f.Style.HandSpeed;
             float damage = f.Style.Power;
             if (f.Stamina < p.Stamina) { windUp *= _cfg.EmptyWindUpMultiplier; damage *= _cfg.EmptyDamageMultiplier; } // nothing left: arm punches
             if (counter) windUp *= _cfg.CounterWindUpMultiplier;
+            float cost = p.Stamina;
+            if (haymaker)
+            {
+                windUp *= _cfg.HaymakerWindUp; damage *= _cfg.HaymakerDamage; cost *= _cfg.HaymakerStamina;
+                f.HaymakerReadyAt = Tick + (int)MathF.Round(_cfg.HaymakerCooldownSeconds * _cfg.TickRate);
+                f.Stats.HaymakersThrown++;
+            }
             // A southpaw's power is the left hand: circling to his left takes you off its line.
             if (f.Style.Southpaw && !o.Style.Southpaw && Hand(f, p) == Side.Left && o.Orders.Focus == Focus.CircleLeft) damage *= 0.7f;
             int ticks = Math.Max(3, (int)MathF.Round(windUp));
 
-            f.Stats.StaminaSpent += MathF.Min(f.Stamina, p.Stamina);
-            f.Stamina = MathF.Max(0f, f.Stamina - p.Stamina);
+            f.Stats.StaminaSpent += MathF.Min(f.Stamina, cost);
+            f.Stamina = MathF.Max(0f, f.Stamina - cost);
             f.State = FighterState.WindUp;
             f.StateTicks = f.StateTotal = ticks;
             f.Punch = p;
             f.PunchSide = PunchSideFor(f, p);
             f.PunchIsCounter = counter;
+            f.PunchIsHaymaker = haymaker;
             f.PunchDamageMultiplier = damage;
             f.LungePerTick = p.Lunge / ticks;
             f.Defense = Defense.None;
             f.Stats.Thrown++; f.Stats.ThrownByType[(int)p.Type]++;
             f.Stats.WindUpTicks += ticks; f.Stats.WindUps++;
             Add(PunchEventType.Thrown, f.Index, p.Type, ticks, f.PunchSide);
+            if (haymaker) Add(PunchEventType.Haymaker, f.Index, p.Type, ticks, f.PunchSide);
             React(o, f, p, ticks);
         }
 
@@ -160,22 +231,22 @@ namespace Coachbots.Punch
             if (d.Busy || d.Down || d.State == FighterState.Clinch) return; // mid-punch: can't defend
             bool head = p.Zone == Zone.Head;
             Side side = a.PunchSide;
-            if (!_rng.Chance(ReactChance(d, a, side, head) * (1f - _cfg.EyeReactChancePenalty * d.Eye[(int)side]))) return;
+            if (!_rng.Chance(ReactChance(d, a, side, head, p.Type) * (1f - _cfg.EyeReactChancePenalty * d.Eye[(int)side]))) return;
 
             // Seeing it coming: base reaction, slower through a damaged eye on that side, and when tired.
             float reaction = _cfg.BaseReactionTicks + _cfg.EyeReactionPenaltyTicks * d.Eye[(int)side]
-                             + 4f * (1f - Clamp01(d.Stamina / _cfg.MaxStamina)) + _rng.Range(-2f, 2f);
+                             + 4f * (1f - Clamp01(d.Stamina / _cfg.MaxStamina)) + _rng.Range(-2f, 2f) + (d.Stunned ? _cfg.StunReactionTicks : 0f);
             int from = Tick + Math.Max(1, (int)MathF.Round(reaction));
             if (from >= Tick + landsIn) { d.Stats.ReactionsLate++; return; }
             d.Stats.ReactionsInTime++;
 
-            d.Defense = ChooseDefense(d, p, head);
+            d.Defense = ChooseDefense(d, a, p, head);
             d.Stats.DefensesChosen[(int)d.Defense]++;
             d.DefenseFrom = from;
             d.DefenseUntil = Tick + landsIn + 2;
         }
 
-        private Defense ChooseDefense(PunchFighter d, PunchSpec p, bool head)
+        private Defense ChooseDefense(PunchFighter d, PunchFighter a, PunchSpec p, bool head)
         {
             PunchOrders ord = d.Orders;
             float block = 1f, slip = 0.6f, stepBack = 0.4f;
@@ -184,7 +255,13 @@ namespace Coachbots.Punch
             if (ord.Aggression == Aggression.Survive || ord.Aggression == Aggression.Patient) stepBack += 0.6f;
             if (ord.Range == RangePref.Outside) stepBack += 0.5f;
             if (ord.Range == RangePref.Inside) stepBack *= 0.3f;
-            if (ord.Focus == Focus.CounterRight) slip += 1.5f;      // slipping sets up the counter
+            if (WaitsOn(ord.Focus, p.Type)) slip += 1.5f;           // slipping the one it waits on sets up the counter
+            else if (IsCounterFocus(ord.Focus)) slip += 0.8f;        // a counterpuncher slips anyway
+            if (ord.Focus == Focus.Parry) block += 1.2f;
+            HeadMove headMove = HeadOf(d);
+            if (headMove == HeadMove.Weave) slip += 1f;
+            if (headMove == HeadMove.Still) { slip = 0f; block += 0.8f; stepBack *= 0.5f; }
+            if (d.Stunned) stepBack *= 0.3f;                         // the legs aren't there
             if (ord.Aggression == Aggression.AllOut || ord.Aggression == Aggression.Pressure) slip += 0.3f;
             if (!head) slip = 0f;                                    // can't slip or duck a body shot
             if (NearRopes(d, _cfg.StepBackDistance * 0.5f)) stepBack = 0f; // nowhere to go
@@ -201,7 +278,7 @@ namespace Coachbots.Punch
         {
             bool wants = f.Orders.Focus == Focus.ClinchWhenHurt || f.Orders.Aggression == Aggression.Survive;
             if (!wants || Tick < f.ClinchCooldownUntil || o.Down || o.State == FighterState.WindUp) return false;
-            if (f.Health >= _cfg.ClinchBelowHealth * _cfg.MaxHealth) return false;
+            if (f.Health >= _cfg.ClinchBelowHealth * _cfg.MaxHealth && !f.Stunned) return false;
             if (CVec.Distance(f.Position, o.Position) > _cfg.InsideDistance + 40f) return false;
             f.State = o.State = FighterState.Clinch;
             f.StateTicks = o.StateTicks = f.StateTotal = o.StateTotal = _cfg.ClinchTicks;

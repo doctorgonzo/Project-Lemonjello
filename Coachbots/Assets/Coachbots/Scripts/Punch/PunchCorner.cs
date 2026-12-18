@@ -257,7 +257,7 @@ namespace Coachbots.Punch
         /// <summary>The plan as the AI's wire JSON.</summary>
         public static string PlanJson(PunchOrders p) =>
             $"{{\"guard\": \"{PunchVoice.Wire(p.Guard)}\", \"aggression\": \"{PunchVoice.Wire(p.Aggression)}\", \"target\": \"{PunchVoice.Wire(p.Target)}\", " +
-            $"\"range\": \"{PunchVoice.Wire(p.Range)}\", \"tempo\": \"{PunchVoice.Wire(p.Tempo)}\", \"focus\": \"{PunchVoice.Wire(p.Focus)}\", \"getUpAt\": {p.GetUpAtCount}}}";
+            $"\"range\": \"{PunchVoice.Wire(p.Range)}\", \"tempo\": \"{PunchVoice.Wire(p.Tempo)}\", \"focus\": \"{PunchVoice.Wire(p.Focus)}\", \"head\": \"{PunchVoice.Wire(p.Head)}\", \"getUpAt\": {p.GetUpAtCount}}}";
 
         private static string Clean(string w)
         {

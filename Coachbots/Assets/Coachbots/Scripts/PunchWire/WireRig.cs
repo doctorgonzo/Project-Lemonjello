@@ -22,6 +22,10 @@ namespace Coachbots.PunchWire
         /// <summary>A hit flash on the head or body, 1 at impact, fading.</summary>
         public float Flash;
         public Zone FlashZone;
+        /// <summary>Phase 9: the gloves flash on a parry; the current wind-up is a haymaker (a bigger, hotter tell); how stunned it looks (0-1).</summary>
+        public float GloveFlash;
+        public bool TellHaymaker;
+        public float Stun;
 
         private bool _started;
         private float _hurt, _defenseWeight, _downTime, _time;
@@ -75,6 +79,7 @@ namespace Coachbots.PunchWire
 
             _hurt *= MathF.Exp(-dt * 4.5f);
             Flash *= MathF.Exp(-dt * 7f);
+            GloveFlash *= MathF.Exp(-dt * 6f);
             Solve();
         }
 
@@ -139,6 +144,9 @@ namespace Coachbots.PunchWire
                         Flash = 1f;
                         FlashZone = m.Config.Punch(e.Punch).Zone;
                         break;
+                    case PunchEventType.Parried when e.Fighter == Index:
+                        GloveFlash = 1f;
+                        break;
                     case PunchEventType.Blocked when e.Fighter == Index:
                         Flash = MathF.Max(Flash, 0.35f);
                         FlashZone = m.Config.Punch(e.Punch).Zone;
@@ -160,6 +168,8 @@ namespace Coachbots.PunchWire
         private WirePose TargetPose(PunchMatch m, PunchFighter f, float dt, float tickFraction)
         {
             Tell = 0f;
+            TellHaymaker = false;
+            Stun = f.Stunned && !f.Down ? MathF.Min(1f, Stun + dt * 5f) : MathF.Max(0f, Stun - dt * 1.5f);
             if (f.Down)
             {
                 _downTime += dt;
@@ -177,6 +187,15 @@ namespace Coachbots.PunchWire
                 pose = p < 0.72f ? WirePose.Lerp(guard, tell, Ease(p / 0.72f)) : WirePose.Lerp(tell, outPose, Ease((p - 0.72f) / 0.28f));
                 Tell = p;
                 TellHand = f.Punch.Hand;
+                if (f.PunchIsHaymaker)
+                {
+                    // Loading up: the shoulder winds way back and he sits down on it.
+                    TellHaymaker = true;
+                    float load = Ease(MathF.Min(1f, p / 0.72f)) * (p < 0.72f ? 1f : 1f - Ease((p - 0.72f) / 0.28f));
+                    pose.Twist += (f.Punch.Hand == Side.Right ? -16f : 16f) * load;
+                    pose.Crouch += 7f * load;
+                    pose.LeanSide += (f.Punch.Hand == Side.Right ? 6f : -6f) * load;
+                }
             }
             else if (f.State == FighterState.Recover && f.Punch != null)
             {
@@ -189,8 +208,25 @@ namespace Coachbots.PunchWire
                 // Breathing and bouncing on the toes.
                 pose = guard;
                 float t = _time * 1f + Index * 1.3f;
-                pose.Crouch += 2.5f * MathF.Sin(t * 5.2f);
-                pose.LeanSide += 3f * MathF.Sin(t * 1.7f);
+                HeadMove head = m.HeadOf(f);
+                if (head == HeadMove.Weave)
+                {
+                    // Bobbing and weaving: dipping and rolling side to side on a rhythm.
+                    pose.Crouch += 9f + 6f * MathF.Sin(t * 3.6f);
+                    pose.LeanSide += 11f * MathF.Sin(t * 2.2f);
+                    pose.LeanFwd += 5f;
+                }
+                else if (head == HeadMove.Still)
+                {
+                    // Planted and shelled up: low, tight, barely moving.
+                    pose.Crouch += 4f + 0.8f * MathF.Sin(t * 5.2f);
+                    pose.LeanFwd += 3f;
+                }
+                else
+                {
+                    pose.Crouch += 2.5f * MathF.Sin(t * 5.2f);
+                    pose.LeanSide += 3f * MathF.Sin(t * 1.7f);
+                }
             }
 
             // Defence: fades in when the fighter reacts, out after.
@@ -199,6 +235,18 @@ namespace Coachbots.PunchWire
             _defenseWeight = defending ? MathF.Min(1f, _defenseWeight + dt * 18f) : MathF.Max(0f, _defenseWeight - dt * 5f);
             if (_defenseWeight > 0f && _shownDefense != Defense.None)
                 pose = WirePose.Lerp(pose, WirePoses.Defense(_shownDefense, _bodyShotComing, _slipToLeft), Ease(_defenseWeight));
+
+            // Stunned: knees going, the guard sagging, swaying like a ship.
+            if (Stun > 0.01f)
+            {
+                WirePose wobble = WirePose.Lerp(pose, WirePoses.GuardLow, 0.5f);
+                float t = _time;
+                wobble.Crouch += 9f + 5f * MathF.Sin(t * 2.9f);
+                wobble.LeanSide += 10f * MathF.Sin(t * 2.1f) + 4f * MathF.Sin(t * 5.3f);
+                wobble.LeanFwd += 5f + 3f * MathF.Sin(t * 1.6f);
+                wobble.Head = wobble.Head + new V3(4f * MathF.Sin(t * 3.3f), -3f, 2f * MathF.Sin(t * 2.4f));
+                pose = WirePose.Lerp(pose, wobble, Stun);
+            }
 
             // Rocked: the head snaps away from the side that was hit.
             if (_hurt > 0.01f)

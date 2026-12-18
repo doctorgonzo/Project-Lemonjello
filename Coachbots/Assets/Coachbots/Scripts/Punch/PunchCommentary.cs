@@ -33,6 +33,9 @@ namespace Coachbots.Punch
         private string Pick(params string[] lines) => lines[_rng.Next(lines.Length)];
 
         /// <summary>Reads what's new; returns true when there's a new line.</summary>
+        /// <summary>How big the moment behind the last line was (4 and up: it talks over anything).</summary>
+        public int Priority { get; private set; }
+
         public bool Update(PunchMatch m)
         {
             string best = null;
@@ -65,6 +68,22 @@ namespace Coachbots.Punch
                         break;
                     case PunchEventType.Slipped:
                         if (_rng.NextDouble() < 0.15) Offer(1, Pick($"{a} SLIPS IT!", $"NICE HEAD MOVEMENT FROM {a}."));
+                        break;
+                    // Phase 9.
+                    case PunchEventType.Stunned:
+                        Offer(4, Pick($"{a} IS HURT!", $"{a} IS WOBBLED!", $"{a}'S LEGS ARE GONE!", $"{b} HAS HIM IN TROUBLE!"));
+                        break;
+                    case PunchEventType.HaymakerLanded:
+                        Offer(3, Pick($"WHAT A HAYMAKER FROM {a}!", $"{a} SAT DOWN ON THAT ONE!", $"{a} LOADED UP AND LANDED!"));
+                        break;
+                    case PunchEventType.Parried:
+                        if (_rng.NextDouble() < 0.25) Offer(1, Pick($"{a} PICKS IT OFF.", $"CAUGHT ON THE GLOVES BY {a}.", $"{a} PARRIES AND STAYS READY."));
+                        break;
+                    case PunchEventType.Weaved:
+                        if (_rng.NextDouble() < 0.2) Offer(1, Pick($"{a} ROLLS UNDER IT.", $"{a} BOBS AND WEAVES.", $"{b} SWINGS AT AIR."));
+                        break;
+                    case PunchEventType.StunCleared:
+                        if (_rng.NextDouble() < 0.5) Offer(2, Pick($"{a} SHAKES IT OFF.", $"{a}'S HEAD IS CLEARING."));
                         break;
                     case PunchEventType.Clinch:
                         Offer(1, Pick("AND THEY'RE TIED UP.", $"{a} HOLDS ON.", "THE REF WILL HAVE TO BREAK THEM."));
@@ -107,7 +126,7 @@ namespace Coachbots.Punch
             // Big moments always speak; the rest wait for a gap, and never talk over a bigger line.
             bool urgent = bestPriority >= 4;
             if (!urgent && (since < MinGap || (since < MinGap * 1.5f && bestPriority < _lastPriority))) return false;
-            Line = best; LineTick = m.Tick; _lastTick = m.Tick; _lastPriority = bestPriority; Count++;
+            Line = best; LineTick = m.Tick; _lastTick = m.Tick; _lastPriority = bestPriority; Priority = bestPriority; Count++;
             return true;
         }
     }

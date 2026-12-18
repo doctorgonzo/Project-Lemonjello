@@ -71,7 +71,7 @@ namespace Coachbots.Server
             {
                 Success = true, Guard = Coachbots.Punch.PunchVoice.Wire(o.Guard), Aggression = Coachbots.Punch.PunchVoice.Wire(o.Aggression),
                 Target = Coachbots.Punch.PunchVoice.Wire(o.Target), Range = Coachbots.Punch.PunchVoice.Wire(o.Range), Tempo = Coachbots.Punch.PunchVoice.Wire(o.Tempo),
-                Focus = Coachbots.Punch.PunchVoice.Wire(o.Focus), GetUpAt = -1, Reply = Coachbots.Punch.PunchVoice.Wire(reply),
+                Focus = Coachbots.Punch.PunchVoice.Wire(o.Focus), Head = Coachbots.Punch.PunchVoice.Wire(o.Head), GetUpAt = -1, Reply = Coachbots.Punch.PunchVoice.Wire(reply),
                 Say = between ? "Got it, coach." : null, Phonemes = between ? "G AA1 T _ IH1 T _ K OW1 CH" : null,
                 Model = AiPricing.FallbackModel, Milliseconds = sw.ElapsedMilliseconds,
             };
@@ -379,7 +379,7 @@ namespace Coachbots.Server
             return new Reply
             {
                 Id = req.Id, Type = "result", Ok = c.Success, Error = c.Success ? null : c.Error ?? "the fighter didn't answer",
-                Guard = c.Guard, Aggression = c.Aggression, PunchTarget = c.Target, Range = c.Range, Tempo = c.Tempo, Focus = c.Focus,
+                Guard = c.Guard, Aggression = c.Aggression, PunchTarget = c.Target, Range = c.Range, Tempo = c.Tempo, Focus = c.Focus, HeadMove = c.Head,
                 GetUpAt = c.GetUpAt, ReplyId = c.Reply, Say = c.Say, SayPhonemes = c.Phonemes, Milliseconds = c.Milliseconds,
                 InputTokens = c.InputTokens, OutputTokens = c.OutputTokens, CacheReadTokens = c.CacheReadTokens, CacheWriteTokens = c.CacheWriteTokens,
             };
@@ -510,6 +510,7 @@ namespace Coachbots.Server
             public string PunchTarget { get; set; }
             public string Range { get; set; }
             public string Tempo { get; set; }
+            public string HeadMove { get; set; }
             public string Focus { get; set; }
             public int GetUpAt { get; set; } = -1;
             public string ReplyId { get; set; }

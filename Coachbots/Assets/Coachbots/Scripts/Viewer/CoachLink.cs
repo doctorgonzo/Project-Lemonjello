@@ -38,6 +38,8 @@ namespace Coachbots.Viewer
         public float angle, power;
         // Punch! (op "punch"): the boxer's new plan as wire names (PunchVoice.FromWire checks them) and the reply it picked.
         public string guard, aggression, punchTarget, range, tempo, focus, replyId;
+        /// <summary>Punch! head movement (phase 9).</summary>
+        public string headMove;
         /// <summary>Punch! between rounds (op "punch-break"): the fighter's answer in its own words, and as phonemes.</summary>
         public string say, sayPhonemes;
         public int getUpAt = -1;

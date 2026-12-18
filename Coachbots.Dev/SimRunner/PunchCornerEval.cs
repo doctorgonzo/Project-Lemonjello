@@ -61,7 +61,7 @@ namespace Coachbots.Dev
                 ran++;
                 ms += r.Milliseconds;
                 if (!r.Success) { Console.WriteLine($"   [FAIL] {c.Name}: {r.Error}"); continue; }
-                PunchOrders o = PunchVoice.FromWire(m.Fighters[0].Orders, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt);
+                PunchOrders o = PunchVoice.FromWire(m.Fighters[0].Orders, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt, r.Head);
                 PunchReply reply = PunchVoice.ReplyFromWire(r.Reply, PunchReply.GotIt);
                 bool ok = c.Expect(o, reply);
                 if (ok) pass++;
@@ -99,7 +99,7 @@ namespace Coachbots.Dev
                 PunchCornerResult r = tr.TranslateAsync(msg).GetAwaiter().GetResult();
                 ms += r.Milliseconds;
                 if (!r.Success) { Console.WriteLine($"   [FAIL] {c.name}: {r.Error}"); continue; }
-                PunchOrders o = PunchVoice.FromWire(m.Fighters[0].Orders, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt);
+                PunchOrders o = PunchVoice.FromWire(m.Fighters[0].Orders, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt, r.Head);
                 string clean = Coachbots.Audio.Speech.Clean(r.Phonemes);
                 int words = (r.Say ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
                 int raw = (r.Phonemes ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;

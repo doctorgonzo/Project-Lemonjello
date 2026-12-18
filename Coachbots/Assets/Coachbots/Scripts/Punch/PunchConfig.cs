@@ -91,6 +91,87 @@ namespace Coachbots.Punch
         /// <summary>An uppercut into a ducking fighter does this much more.</summary>
         public float UppercutVsDuck = 1.3f;
 
+        // --- Counters (phase 9) ---
+        /// <summary>Added to the chance of reacting to the punch a counter focus waits on.</summary>
+        public float CounterFocusReact = 0.3f;
+        /// <summary>A step back that makes him miss opens a counter window this often.</summary>
+        public float StepBackCounterChance = 0.5f;
+        /// <summary>An adapting fighter's punch weight is divided by 1 + this x how often that punch was countered lately.</summary>
+        public float CounterAdaptation = 0.6f;
+
+        // --- Parry (phase 9) ---
+        /// <summary>The chance a successful block at the right height is perfect (fresh, both eyes open).</summary>
+        public float ParryChance = 0.4f;
+        /// <summary>The "parry" focus multiplies that chance by 1 + this.</summary>
+        public float ParryFocusBonus = 1.5f;
+        /// <summary>...but holds the guard late: its active block chance is multiplied by this.</summary>
+        public float ParryFocusBlockFactor = 0.92f;
+        /// <summary>Extra recovery ticks for a fighter whose punch was parried.</summary>
+        public int ParryRecoverTicks = 10;
+
+        // --- Weaving (phase 9) ---
+        /// <summary>Head "still" (planted, shelled up) adds this to the passive block chance.</summary>
+        public float StillBlockBonus = 0.06f;
+        /// <summary>Head "still": punch rate multiplier (shelled up, not punching much).</summary>
+        public float StillPunchRate = 0.85f;
+        /// <summary>Weaving: chance a head hook the fighter didn't react to misses anyway.</summary>
+        public float WeaveVsHook = 0.3f;
+        /// <summary>...and a straight.</summary>
+        public float WeaveVsStraight = 0.12f;
+        /// <summary>Weaving: an uppercut does this much more (the head is low and forward).</summary>
+        public float WeaveUppercutBonus = 1.25f;
+        /// <summary>Weaving: a body shot does this much more.</summary>
+        public float WeaveBodyBonus = 1.15f;
+        /// <summary>Weaving costs this much stamina a second.</summary>
+        public float WeaveStaminaPerSecond = 0.8f;
+        /// <summary>Below this stamina the legs can't keep weaving: back to ordinary head movement.</summary>
+        public float WeaveMinStamina = 15f;
+        /// <summary>Weaving: punch rate multiplier (busy moving).</summary>
+        public float WeavePunchRate = 0.95f;
+
+        // --- Stun (phase 9) ---
+        /// <summary>A head shot's chance to stun is (damage / this) squared: a shot this big (after DamageScale) always stuns a fresh fighter.</summary>
+        public float StunDamage = 20f;
+        /// <summary>Head damage piling up this fast stuns too (recent damage, fading: StunBurstHalfLifeTicks).</summary>
+        public float StunBurst = 17f;
+        public int StunBurstHalfLifeTicks = 40;
+        /// <summary>Each stun already taken in the fight lowers the thresholds by this share (at most three times).</summary>
+        public float StunEasier = 0.1f;
+        /// <summary>A fighter at zero health stuns from this share less than a fresh one (in between: in proportion).</summary>
+        public float StunHurtFactor = 0.25f;
+        /// <summary>After a stun wears off, no new one for this long (he's hurt, not helpless: a stunned fighter can still be dropped).</summary>
+        public float StunCooldownSeconds = 6f;
+        /// <summary>A stun lasts this long (seconds), longer the more the shot was over the threshold.</summary>
+        public float StunSecondsMin = 2f, StunSecondsMax = 3f;
+        /// <summary>Stunned: reaction chance multiplier, extra reaction ticks, footwork multiplier, passive guard multiplier.</summary>
+        public float StunReactFactor = 0.35f;
+        public float StunReactionTicks = 6f;
+        public float StunMoveFactor = 0.6f;
+        public float StunPassiveBlock = 0.6f;
+        /// <summary>Stunned: punch rate multiplier (unless told to fire back: all out).</summary>
+        public float StunPunchRate = 0.5f;
+        /// <summary>A clean head shot on a stunned fighter drops him this often (scaled by how big it was).</summary>
+        public float StunKnockdownChance = 0.5f;
+        /// <summary>...the full chance for a shot this big (after DamageScale), less for smaller ones.</summary>
+        public float StunKnockdownDamage = 2.5f;
+        /// <summary>In a clinch a stun wears off this many times faster.</summary>
+        public int StunClinchRecovery = 3;
+        /// <summary>Stunned: the chance an order is only half heard (one change of it is taken).</summary>
+        public float StunMishearChance = 0.35f;
+
+        // --- Haymakers (designer, 2026-12-17) ---
+        /// <summary>Base chance a punch is thrown as a haymaker (orders and the moment scale it).</summary>
+        public float HaymakerChance = 0.04f;
+        public float HaymakerDamage = 1.6f;
+        public float HaymakerStamina = 1.8f;
+        public float HaymakerWindUp = 1.3f;
+        /// <summary>Active and passive block chance multipliers against a haymaker, and the chip through a block.</summary>
+        public float HaymakerBlockFactor = 0.6f;
+        public float HaymakerPassiveBlockFactor = 0.5f;
+        public float HaymakerChip = 2f;
+        /// <summary>No second haymaker for this long.</summary>
+        public float HaymakerCooldownSeconds = 2.5f;
+
         // --- Footwork ---
         public float WalkSpeed = 150f;
         public float InsideDistance = 95f, MidDistance = 140f, OutsideDistance = 195f;

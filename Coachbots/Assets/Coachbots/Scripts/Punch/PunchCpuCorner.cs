@@ -14,6 +14,8 @@ namespace Coachbots.Punch
         private readonly Random _rng;
         private int _nextBarkTick;
         private bool _clinchCalled, _goCalled, _elbowsCalled, _handsCalled;
+        /// <summary>Already shouted about the stun going on now (phase 9): theirs, or ours.</summary>
+        private bool _finishCalled, _saveCalled;
         /// <summary>The other corner's plan as it stood in the round just fought (the mirror copies it).</summary>
         private PunchOrders _theirsLastRound;
 
@@ -43,7 +45,7 @@ namespace Coachbots.Punch
                 plan.Guard = Guard.High; plan.Focus = Focus.ClinchWhenHurt;
                 if (plan.Aggression > Aggression.Steady) plan.Aggression = Aggression.Steady;
             }
-            _clinchCalled = _goCalled = _elbowsCalled = _handsCalled = false;
+            _clinchCalled = _goCalled = _elbowsCalled = _handsCalled = _finishCalled = _saveCalled = false;
             _nextBarkTick = m.Tick + 6 * m.Config.TickRate;
             bark = Bark(plan);
             return plan;
@@ -55,10 +57,28 @@ namespace Coachbots.Punch
             bark = default;
             PunchFighter me = m.Fighters[_fighter], them = m.Fighters[1 - _fighter];
             if (m.Phase == PunchPhase.Fighting) _theirsLastRound = them.Orders;
-            if (m.Phase != PunchPhase.Fighting || m.Tick < _nextBarkTick || _style.Mirror) return null;
-            if (me.Down || them.Down) return null;
-            PunchOrders now = (me.PendingOrders ?? me.Orders).Clone();
+            if (!me.Stunned) _saveCalled = false;
+            if (!them.Stunned) _finishCalled = false;
+            if (m.Phase != PunchPhase.Fighting || me.Down || them.Down) return null;
             PunchConfig c = m.Config;
+            // A stun can't wait for the next bark: the moment decides the fight (phase 9). Even the mirror shouts these.
+            PunchOrders now = (me.PendingOrders ?? me.Orders).Clone();
+            if (me.Stunned && !_saveCalled)
+            {
+                now.Focus = Focus.ClinchWhenHurt; now.Guard = Guard.High;
+                if (now.Aggression > Aggression.Patient) now.Aggression = Aggression.Survive;
+                PunchOrders saved = Shout(m, now, L("Tie him up! Hold on!", "T AY1 _ HH IH M _ AH1 P _ _ HH OW1 L D _ AA1 N"), out bark);
+                _saveCalled = saved != null; // the cooldown may hold it: try again next tick
+                return saved;
+            }
+            if (them.Stunned && !_finishCalled && !me.Stunned)
+            {
+                now.Focus = Focus.GoForKO; if (now.Aggression < Aggression.Pressure) now.Aggression = Aggression.Pressure;
+                PunchOrders finish = Shout(m, now, L("He's hurt! Finish him!", "HH IY Z _ HH ER1 T _ _ F IH1 N IH SH _ HH IH M"), out bark);
+                _finishCalled = finish != null;
+                return finish;
+            }
+            if (m.Tick < _nextBarkTick || _style.Mirror) return null;
             if (!_clinchCalled && me.Health < 0.3f * c.MaxHealth)
             {
                 _clinchCalled = true;
@@ -84,6 +104,15 @@ namespace Coachbots.Punch
             if (!m.GiveOrders(_fighter, now, out _)) return null;
             _nextBarkTick = m.Tick + 15 * c.TickRate;
             bark = Bark(now);
+            return now;
+        }
+
+        private PunchOrders Shout(PunchMatch m, PunchOrders now, CornerLine line, out CornerLine bark)
+        {
+            bark = default;
+            if (!m.GiveOrders(_fighter, now, out _)) return null;
+            _nextBarkTick = m.Tick + 15 * m.Config.TickRate;
+            bark = line;
             return now;
         }
 
@@ -115,7 +144,13 @@ namespace Coachbots.Punch
                 case Focus.CircleLeft: return L("Move left!", "M UW1 V _ L EH1 F T");
                 case Focus.CircleRight: return L("Move right!", "M UW1 V _ R AY1 T");
                 case Focus.StayOffRopes: return L("Off the ropes!", "AO1 F _ DH AH _ R OW1 P S");
+                case Focus.Parry: return L("Catch and shoot!", "K AE1 CH _ AH N D _ SH UW1 T");
+                case Focus.CounterJab: return L("Time the jab!", "T AY1 M _ DH AH _ JH AE1 B");
+                case Focus.CounterHook: return L("Under the hook and back!", "AH1 N D ER _ DH AH _ HH UH1 K _ AH N D _ B AE1 K");
+                case Focus.CounterAny: return L("Make him miss! Make him pay!", "M EY1 K _ HH IH M _ M IH1 S _ _ M EY1 K _ HH IH M _ P EY1");
             }
+            if (p.Head == HeadMove.Weave) return L("Move your head!", "M UW1 V _ Y AO R _ HH EH1 D");
+            if (p.Head == HeadMove.Still) return L("Plant your feet!", "P L AE1 N T _ Y AO R _ F IY1 T");
             if (p.Guard == Guard.Low && p.Target != Target.Body && p.Aggression < Aggression.Pressure) return L("Elbows in! Protect the body!", "EH1 L B OW Z _ IH1 N _ _ P R AH T EH1 K T _ DH AH _ B AA1 D IY");
             if (p.Aggression == Aggression.AllOut) return L("Empty the tank!", "EH1 M P T IY _ DH AH _ T AE1 NG K");
             if (p.Target == Target.Body) return L("Go to the body!", "G OW1 _ T UW _ DH AH _ B AA1 D IY");

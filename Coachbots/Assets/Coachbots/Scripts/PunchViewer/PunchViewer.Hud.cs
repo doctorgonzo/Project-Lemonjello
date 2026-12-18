@@ -79,6 +79,8 @@ namespace Coachbots.PunchViewer
             Bar(at + new Vector2(0f, -54f), dir, 9f, gas, gas < 0.25f ? NeonPalette.Amber : NeonPalette.Energy, "GAS");
 
             Diagram(f, at + new Vector2(dir * (BarW + 80f), -26f), team);
+            if (f.Stunned && !f.Down && Mathf.Repeat(Time.unscaledTime, 0.5f) < 0.33f)
+                _canvas.Text("STUNNED", at + new Vector2(0f, -78f), 12f, NeonPalette.Red, align, 0.9f);
 
         }
 
@@ -318,14 +320,17 @@ namespace Coachbots.PunchViewer
                     ("DAMAGE", l.Damage.ToString("0")),
                     ("COUNTERS", l.Counters.ToString()),
                     ("BLOCKED · SLIPPED", $"{l.Blocked} · {l.Evaded}"),
+                    ("PARRIED · WEAVED", $"{l.Parried} · {l.Weaved}"),
+                    ("HAYMAKERS", $"{l.HaymakersLanded} / {l.Haymakers}"),
                 };
+                if (l.StunsScored > 0) rows.Add(("STUNNED HIM", l.StunsScored.ToString()));
                 if (l.KnockdownsScored > 0) rows.Add(("KNOCKDOWNS", l.KnockdownsScored.ToString()));
                 float ry = y - 34f;
                 foreach (var (k, v) in rows)
                 {
                     _canvas.Text(k, new Vector2(x - 12f, ry), 10f, NeonPalette.TextDim, TextAlign.Right, 0f);
                     _canvas.Text(v, new Vector2(x + 12f, ry), 11f, NeonPalette.Bright, TextAlign.Left, 0.1f);
-                    ry -= 22f;
+                    ry -= 19f;
                 }
                 _canvas.Text(PunchReport.Injuries(_match.Fighters[f]), new Vector2(x, ry - 8f), 9f, NeonPalette.Amber, TextAlign.Center, 0.2f);
             }

@@ -169,7 +169,7 @@ namespace Coachbots.PunchViewer
                 FighterSays(_breakKeywords ? _breakKeywordReply : PunchReply.SayAgain);
                 return;
             }
-            PunchOrders ai = PunchVoice.FromWire(_breakBasis ?? _match.Fighters[_me].Orders, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt);
+            PunchOrders ai = PunchVoice.FromWire(_breakBasis ?? _match.Fighters[_me].Orders, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt, r.headMove);
             if (_match.GiveOrders(_me, ai, out _)) _cardFlash = 1f;
             string say = string.IsNullOrWhiteSpace(r.say) ? PunchVoice.ReplyText(PunchReply.GotIt) : r.say.Trim();
             if (say.Length > 120) say = say.Substring(0, 120);
@@ -260,6 +260,9 @@ namespace Coachbots.PunchViewer
                 ("HEAD · BODY", $"{lines[0].HeadLanded} · {lines[0].BodyLanded}", $"{lines[1].HeadLanded} · {lines[1].BodyLanded}"),
                 ("DAMAGE", lines[0].Damage.ToString("0"), lines[1].Damage.ToString("0")),
                 ("COUNTERS", lines[0].Counters.ToString(), lines[1].Counters.ToString()),
+                ("PARRIES · WEAVES", $"{lines[0].Parried} · {lines[0].Weaved}", $"{lines[1].Parried} · {lines[1].Weaved}"),
+                ("HAYMAKERS LANDED", $"{lines[0].HaymakersLanded}/{lines[0].Haymakers}", $"{lines[1].HaymakersLanded}/{lines[1].Haymakers}"),
+                ("STUNNED HIM", lines[0].StunsScored.ToString(), lines[1].StunsScored.ToString()),
                 ("KNOCKDOWNS", lines[0].KnockdownsScored.ToString(), lines[1].KnockdownsScored.ToString()),
             };
             y -= 36f;
@@ -268,7 +271,7 @@ namespace Coachbots.PunchViewer
                 _canvas.Text(k, new Vector2(lx, y), 10f, NeonPalette.TextDim, TextAlign.Left, 0f);
                 _canvas.Text(a, new Vector2(ax, y), 11f, NeonPalette.Bright, TextAlign.Center, 0.1f);
                 _canvas.Text(b, new Vector2(bx, y), 11f, NeonPalette.Bright, TextAlign.Center, 0.1f);
-                y -= 24f;
+                y -= 19f;
             }
             if (PunchReport.BiggestShot(_match.Events, round, out PunchEvent big))
                 _canvas.Text($"BIGGEST SHOT: {Possessive(_match.Fighters[big.Fighter].Name)} {PunchReport.PunchName(big.Punch)}", new Vector2(lx, y - 6f), 10f, NeonPalette.Amber, TextAlign.Left, 0.3f);

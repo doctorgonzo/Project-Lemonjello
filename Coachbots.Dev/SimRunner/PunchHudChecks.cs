@@ -40,7 +40,7 @@ namespace Coachbots.Dev
                     FighterStats s = m.Fighters[i].Stats;
                     FighterLine l = all[i];
                     if (l.Thrown != s.Thrown || l.Landed != s.Landed || l.Blocked != s.Blocked || l.Counters != s.Countered
-                        || l.Evaded != s.Slipped + s.Ducked + s.SteppedBack || all[1 - i].KnockdownsScored != s.Knockdowns
+                        || l.Evaded != s.Slipped + s.Ducked + s.SteppedBack + s.Weaved || l.Parried != s.Parried || l.HaymakersLanded != s.HaymakersLanded || l.Haymakers != s.HaymakersThrown || all[1 - i].KnockdownsScored != s.Knockdowns
                         || Math.Abs(l.Damage - (s.DamageDealtHead + s.DamageDealtBody)) > 0.01f
                         || !l.ThrownByType.SequenceEqual(s.ThrownByType))
                         bad++;

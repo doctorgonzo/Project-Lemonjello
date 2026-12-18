@@ -9,7 +9,10 @@ namespace Coachbots.Punch
     public enum RangePref { Inside, Mid, Outside }
     public enum Tempo { Slow, Normal, Busy }
     /// <summary>One extra instruction at a time.</summary>
-    public enum Focus { None, CounterRight, WorkJab, GoForKO, ClinchWhenHurt, CircleLeft, CircleRight, StayOffRopes, ProtectLeft, ProtectRight }
+    /// <summary>One extra instruction at a time. Parry and the counter-on-a-punch focuses are phase 9 (appended: wire and state keep the old numbers).</summary>
+    public enum Focus { None, CounterRight, WorkJab, GoForKO, ClinchWhenHurt, CircleLeft, CircleRight, StayOffRopes, ProtectLeft, ProtectRight, Parry, CounterJab, CounterHook, CounterAny }
+    /// <summary>Head movement between punches (phase 9): planted and shelled up, ordinary, or bobbing and weaving.</summary>
+    public enum HeadMove { Still, Move, Weave }
 
     public enum Side { Left, Right }
     public enum Zone { Head, Body }
@@ -29,13 +32,14 @@ namespace Coachbots.Punch
         public RangePref Range = RangePref.Mid;
         public Tempo Tempo = Tempo.Normal;
         public Focus Focus = Focus.None;
+        public HeadMove Head = HeadMove.Move;
         /// <summary>When knocked down, don't get up before this count (0 = as soon as possible). "Stay down till eight" = 8.</summary>
         public int GetUpAtCount;
 
         public PunchOrders Clone() => (PunchOrders)MemberwiseClone();
 
         public override string ToString() =>
-            $"guard {Guard}, {Aggression}, target {Target}, {Range}, tempo {Tempo}" + (Focus != Focus.None ? $", {Focus}" : "") + (GetUpAtCount > 0 ? $", up at {GetUpAtCount}" : "");
+            $"guard {Guard}, {Aggression}, target {Target}, {Range}, tempo {Tempo}" + (Head != HeadMove.Move ? $", head {Head}" : "") + (Focus != Focus.None ? $", {Focus}" : "") + (GetUpAtCount > 0 ? $", up at {GetUpAtCount}" : "");
     }
 
     /// <summary>One punch's timing and numbers. Times are in ticks.</summary>
@@ -67,7 +71,12 @@ namespace Coachbots.Punch
     {
         Thrown, Landed, Blocked, Slipped, Ducked, SteppedBack, Whiffed, Countered, Interrupted,
         Clinch, Knockdown, GetUp, KnockOut, TechnicalKnockOut, RoundEnd, FightEnd, OrdersHeard, OrdersApplied,
+        // Phase 9: defence craft and haymakers.
+        Parried, Weaved, Stunned, StunCleared, Misheard, Haymaker, HaymakerLanded,
     }
+
+    /// <summary>What opened a fighter's counter window (phase 9): the counter it throws fits it.</summary>
+    public enum CounterOpening : byte { None, Slip, Duck, Parry, Weave, StepBack }
 
     /// <summary>A plan taking effect: whose, from when (round and round clock), and what it was.</summary>
     public struct OrderChange

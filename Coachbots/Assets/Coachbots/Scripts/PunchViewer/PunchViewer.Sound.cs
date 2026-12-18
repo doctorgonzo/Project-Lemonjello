@@ -43,6 +43,17 @@ namespace Coachbots.PunchViewer
             _crowdOut.Play();
         }
 
+        private AudioSource _sfxPitched;
+
+        /// <summary>A sound at another pitch (its own source, so the rest stay at 1).</summary>
+        private void SfxPitched(SfxId id, float gain, float pitch)
+        {
+            if (_sfxOut == null || !_sfx.TryGetValue(id, out AudioClip c)) return;
+            if (_sfxPitched == null) { _sfxPitched = gameObject.AddComponent<AudioSource>(); _sfxPitched.playOnAwake = false; }
+            _sfxPitched.pitch = pitch;
+            _sfxPitched.PlayOneShot(c, Mathf.Clamp01(SfxBank.Level(id) * gain * _soundVolume * 1.6f));
+        }
+
         private void Sfx(SfxId id, float gain = 1f)
         {
             if (_sfxOut == null || !_sfx.TryGetValue(id, out AudioClip c)) return;
@@ -67,6 +78,16 @@ namespace Coachbots.PunchViewer
                     break;
                 case PunchEventType.Blocked:
                     Sfx(SfxId.PunchBlock, 0.8f);
+                    break;
+                // Phase 9: a parry is a sharp tock, higher than a block; a haymaker a deep, heavy thump.
+                case PunchEventType.Parried:
+                    SfxPitched(SfxId.PunchBlock, 1f, 1.45f);
+                    break;
+                case PunchEventType.HaymakerLanded:
+                    SfxPitched(SfxId.PunchHead, 1.2f, 0.72f);
+                    break;
+                case PunchEventType.Stunned:
+                    SfxPitched(SfxId.Bell, 0.35f, 2.3f); // a ring in the ears
                     break;
                 case PunchEventType.RoundEnd:
                     RingBell(1);

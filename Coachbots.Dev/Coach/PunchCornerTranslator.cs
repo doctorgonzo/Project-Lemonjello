@@ -15,6 +15,8 @@ namespace Coachbots.Coach
     {
         public bool Success;
         public string Guard, Aggression, Target, Range, Tempo, Focus, Reply;
+        /// <summary>Head movement (phase 9): still, move or weave.</summary>
+        public string Head;
         /// <summary>The fighter's one-sentence reading of the coach (its think-out-loud step; logged, not used).</summary>
         public string Read;
         /// <summary>Between rounds only: what the fighter answers out loud, and the same words as phonemes for its voice.</summary>
@@ -121,7 +123,7 @@ namespace Coachbots.Coach
                 return s.Length > 32 ? s.Substring(0, 32) : s;
             }
             into.Guard = Str("guard"); into.Aggression = Str("aggression"); into.Target = Str("target");
-            into.Range = Str("range"); into.Tempo = Str("tempo"); into.Focus = Str("focus"); into.Reply = Str("reply");
+            into.Range = Str("range"); into.Tempo = Str("tempo"); into.Focus = Str("focus"); into.Reply = Str("reply"); into.Head = Str("head");
             string Long(string key, int max)
             {
                 if (!root.TryGetProperty(key, out JsonElement v) || v.ValueKind != JsonValueKind.String) return null;

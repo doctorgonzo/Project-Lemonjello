@@ -31,6 +31,10 @@ namespace Coachbots.Punch
                 w.Write(f.Moving); w.Write(f.ClinchCooldownUntil); w.Write(f.Drift); w.Write(f.DriftUntil);
                 w.Write(f.Count); w.Write(f.UpAtCount); w.Write(f.CountTicks); w.Write(f.RequiredCount);
                 w.Write(f.KnockdownsThisRound); w.Write(f.RoundDamageDealt);
+                // Phase 9.
+                w.Write((byte)f.CounterOff); w.Write((byte)f.CounterAgainst);
+                for (int i = 0; i < f.Countered.Length; i++) w.Write(f.Countered[i]);
+                w.Write(f.PunchIsHaymaker); w.Write(f.HaymakerReadyAt); w.Write(f.StunTicks); w.Write(f.StunTotal); w.Write(f.Burst); w.Write(f.StunImmuneUntil);
             }
             w.Write(_roundScores.Count);
             foreach (int[] card in _roundScores) { w.Write(card[0]); w.Write(card[1]); }
@@ -63,6 +67,9 @@ namespace Coachbots.Punch
                 f.Moving = r.ReadBoolean(); f.ClinchCooldownUntil = r.ReadInt32(); f.Drift = r.ReadSingle(); f.DriftUntil = r.ReadInt32();
                 f.Count = r.ReadInt32(); f.UpAtCount = r.ReadInt32(); f.CountTicks = r.ReadInt32(); f.RequiredCount = r.ReadInt32();
                 f.KnockdownsThisRound = r.ReadInt32(); f.RoundDamageDealt = r.ReadSingle();
+                f.CounterOff = (CounterOpening)Math.Min(r.ReadByte(), (byte)CounterOpening.StepBack); f.CounterAgainst = (PunchType)Math.Min(r.ReadByte(), (byte)6);
+                for (int i = 0; i < f.Countered.Length; i++) f.Countered[i] = r.ReadSingle();
+                f.PunchIsHaymaker = r.ReadBoolean(); f.HaymakerReadyAt = r.ReadInt32(); f.StunTicks = r.ReadInt32(); f.StunTotal = r.ReadInt32(); f.Burst = r.ReadSingle(); f.StunImmuneUntil = r.ReadInt32();
             }
             int cards = Math.Clamp(r.ReadInt32(), 0, 64);
             _roundScores.Clear();
@@ -79,14 +86,15 @@ namespace Coachbots.Punch
         private static void WriteOrders(BinaryWriter w, PunchOrders o)
         {
             w.Write((byte)o.Guard); w.Write((byte)o.Aggression); w.Write((byte)o.Target); w.Write((byte)o.Range);
-            w.Write((byte)o.Tempo); w.Write((byte)o.Focus); w.Write(o.GetUpAtCount);
+            w.Write((byte)o.Tempo); w.Write((byte)o.Focus); w.Write(o.GetUpAtCount); w.Write((byte)o.Head);
         }
 
         private static PunchOrders ReadOrders(BinaryReader r) => new PunchOrders
         {
             Guard = (Guard)Math.Min(r.ReadByte(), (byte)2), Aggression = (Aggression)Math.Min(r.ReadByte(), (byte)4),
             Target = (Target)Math.Min(r.ReadByte(), (byte)4), Range = (RangePref)Math.Min(r.ReadByte(), (byte)2),
-            Tempo = (Tempo)Math.Min(r.ReadByte(), (byte)2), Focus = (Focus)Math.Min(r.ReadByte(), (byte)9), GetUpAtCount = Math.Clamp(r.ReadInt32(), 0, 9),
+            Tempo = (Tempo)Math.Min(r.ReadByte(), (byte)2), Focus = (Focus)Math.Min(r.ReadByte(), (byte)Focus.CounterAny), GetUpAtCount = Math.Clamp(r.ReadInt32(), 0, 9),
+            Head = (HeadMove)Math.Min(r.ReadByte(), (byte)HeadMove.Weave),
         };
     }
 }
