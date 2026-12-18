@@ -56,6 +56,16 @@ namespace Coachbots.Punch
         }
 
         /// <summary>Loads a state <see cref="WriteState"/> wrote (from the same fight: same seed, fighters and rules).</summary>
+        /// <summary>
+        /// Phase 11: a what-if copy for pricing bets. After ReadState, this sends the fight down its own future (new random
+        /// draws from here); the copy is never the fight itself.
+        /// </summary>
+        public void Reseed(int salt)
+        {
+            _rng.SetState(_rng.State ^ (ulong)(uint)salt * 0x9E3779B97F4A7C15UL);
+            _refRng.SetState(_refRng.State ^ (ulong)(uint)salt * 0xD1B54A32D192ED03UL);
+        }
+
         public void ReadState(BinaryReader r)
         {
             Tick = r.ReadInt32(); RoundTick = r.ReadInt32(); Round = r.ReadInt32(); Phase = (PunchPhase)Math.Min(r.ReadByte(), (byte)2);

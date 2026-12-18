@@ -331,7 +331,7 @@ Watch fights you aren't coaching and bet on them with play money. During each ro
 - **Fights**: a rolling card of AI-vs-AI fights, plus live online fights (watchers already exist from phase 8).
 - **Odds**: simulated, not invented. Pre-fight odds come from simulating the matchup many times. Between rounds the prices move, re-simulated from the fight's current state (the snapshot code from phase 8 makes this cheap). Markets: winner, method, round.
 
-### Proposed (designer to confirm or change)
+### Defaults (designer confirmed 2026-12-17)
 - **Wallet**: 1,000 chips to start. A daily top-up to 200 if you're below that. Minimum bet 10. Offline it lives in a local save (like the career). Signed in, it lives on the server with your account, so online bets settle there and can't be edited locally. Both show the same number once you sign in.
 - **Pricing**: before the bell, 400 sims of the matchup, run off the main thread. A 5% house margin, so blind betting slowly loses. Markets:
   - Winner (draw included)
@@ -355,11 +355,10 @@ Watch fights you aren't coaching and bet on them with play money. During each ro
   - During it, you hear both corners' barks (already there).
   - Speed buttons to skip ahead; bets on a skipped round still settle.
 - **Online**: watchers bet on live fights with server-held chips. The server prices and settles them (it runs the real fight, so nobody can cheat by being a step ahead). The two coaches can't bet on their own fight, and they can't see watchers' bets.
-- **Listen in** (designer, 2026-12-17): on a live online fight, a button toggles listening to both corners.
-  - You hear what each coach tells his fighter and what the fighter says back, read out in the 8-bit voices and shown as captions under each corner's colour.
-  - It works mid-round and on the stool between rounds. It's a real edge (you hear the plan before you see it), which is the fun of it.
-  - Only the words travel; the speech recognizer turns them into text, and no audio is ever sent.
-  - Proposed: coaches see "N LISTENING" by their name, so nobody's overheard without knowing. A coach can't turn it off (it's a public fight), but knows it's on.
+- **Listen in** (designer, 2026-12-17): on a live online fight, a button toggles hearing both corners **live, in the coaches' real voices**.
+  - The mic is recorded only while a coach holds push-to-talk, alongside the dictation. It's compressed and sent to the server, which relays it to watchers who are listening. It's **never stored**: no file, no log. Captions of the words and the fighter's 8-bit reply come with it.
+  - Consent (designer): **on by default, with a setting to opt out**. The first time you play online, a notice says watchers can hear you and where to turn it off. An ON AIR light shows while you're heard, and "N LISTENING" shows by your name. A coach who opts out is text-only for listeners.
+  - The other coach never hears you (that would hand him your plan); only watchers do.
 - **Clickable everything**: bet slip, stake buttons, flash answers (the keys 1, 2 and 3 work too), and the Listen in toggle.
 - **Stats**: a betting record (won, lost, biggest hit) and, signed in, a bankroll leaderboard.
 
