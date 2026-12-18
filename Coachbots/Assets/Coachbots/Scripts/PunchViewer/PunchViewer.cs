@@ -140,6 +140,7 @@ namespace Coachbots.PunchViewer
             SetUpVoice();
             SetUpRivalVoice();
             SetUpSpectatorAudio();
+            SetUpCrowdSound();
             SetUpSound();
         }
 
@@ -153,6 +154,7 @@ namespace Coachbots.PunchViewer
             _plan = 0; _heard = null; _rivalBark = ""; _endHandled = false; _preFightLeft = 0f; _breakSkipped = false;
             _rigs = new[] { new WireRig(0), new WireRig(1) };
             _scene.People = new WireCrowd(_seed, null, LastName(_opponent.Name));
+            ResetCrowdSound(); _scene.CrowdShot = 0f;
             _commentary = new PunchCommentary(_seed);
             _commentaryUntil = 0f; _showReport = false; _reportRows = null;
             _inCorner = false; _scene.Corner = false; _cornerNote = null; _talk.Clear(); _shown.Clear(); _sayQueue.Clear();
@@ -181,6 +183,7 @@ namespace Coachbots.PunchViewer
             if (_match.Ref != null) _refRig.UpdateRef(_match, dt);
             CrowdNoise(dt);
             _scene.People?.Update(_match, dt);
+            CrowdCut();
             UpdateSound();
 
             _canvas.Begin();
@@ -306,6 +309,41 @@ namespace Coachbots.PunchViewer
             if (k.rKey.wasPressedThisFrame && _match.IsOver) _showReport = !_showReport;
             if (k.nKey.wasPressedThisFrame && !_career) { NewFight(); Note("REMATCH"); }
             if (k.escapeKey.wasPressedThisFrame) ToMenu();
+        }
+
+        private int _cutSurges, _cutTurns;
+        private bool _cutFull;
+        private float _nextCutAt;
+
+        /// <summary>
+        /// Phase 12: a moment on the stands (about 1.5 s) when the house swings hard (a knockdown, or nearly the whole
+        /// house behind one man) or turns angry. Never mid-exchange, never on the stool, never more than one in 12 s.
+        /// </summary>
+        private void CrowdCut()
+        {
+            PunchCrowd h = _match.Crowd;
+            WireCrowd people = _scene.People;
+            bool full = Mathf.Max(h.Support[0], h.Support[1]) >= 0.8f;
+            bool knock = h.Surges != _cutSurges && h.SurgeCause == PunchEventType.Knockdown;
+            bool fullNow = full && !_cutFull;
+            bool turned = h.Turns != _cutTurns;
+            _cutSurges = h.Surges; _cutTurns = h.Turns; _cutFull = full;
+            if (people == null || _inCorner || _introLeft > 0f || !(knock || fullNow || turned) || Time.unscaledTime < _nextCutAt) return;
+            bool exchange = false;
+            foreach (PunchFighter f in _match.Fighters) if (f.State == FighterState.WindUp || f.State == FighterState.Clinch) exchange = true;
+            if (exchange && !knock) return;
+            // Look where the swing is: the surging fighter's fans' end (or, angry, wherever).
+            int side = h.SurgeSide;
+            float angle = 0f;
+            float best = float.MaxValue;
+            for (int i = 0; i < WireCrowd.Count; i += 7)
+            {
+                float score = side == 0 ? people.People[i].Lean : side == 1 ? 1f - people.People[i].Lean : Mathf.Abs(people.People[i].Lean - 0.5f);
+                if (score < best) { best = score; angle = WireCrowd.Angle(i); }
+            }
+            _scene.CrowdShot = 1.5f;
+            _scene.CrowdShotAngle = angle;
+            _nextCutAt = Time.unscaledTime + 12f;
         }
 
         private void Note(string s) { _note = s; _noteUntil = Time.unscaledTime + 2.2f; }

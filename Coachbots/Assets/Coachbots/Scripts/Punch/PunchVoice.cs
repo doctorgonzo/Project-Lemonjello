@@ -71,7 +71,7 @@ namespace Coachbots.Punch
         /// </summary>
         /// <param name="complain">What the coach told the ref (phase 10): a foul name, or empty for nothing. Never kept from the current orders.</param>
         public static PunchOrders FromWire(PunchOrders current, string guard, string aggression, string target, string range, string tempo, string focus, int getUpAt, string head = null,
-            string dirty = null, string foul = null, string complain = null)
+            string dirty = null, string foul = null, string complain = null, string showboat = null)
         {
             PunchOrders o = (current ?? new PunchOrders()).Clone();
             int i;
@@ -86,6 +86,7 @@ namespace Coachbots.Punch
             if ((i = Find(Fouls, foul)) >= 0 && i != (int)FoulKind.Holding) o.Foul = i == 0 ? FoulKind.Any : (FoulKind)i;
             o.Complain = (i = Find(Fouls, complain)) > 0 ? (FoulKind)i : FoulKind.None;
             if (getUpAt >= 0) o.GetUpAtCount = Math.Min(getUpAt, 9);
+            if (showboat == "on") o.Showboat = true; else if (showboat == "off") o.Showboat = false;
             return o;
         }
 
@@ -249,6 +250,11 @@ namespace Coachbots.Punch
               "hold and hit", "hold and punch", "hold him and hit him", "hit him in the clinch", "work in the clinch", "dirty boxing"),
             R(PunchReply.LateShots, 8, o => { o.Dirty = Max(o.Dirty, DirtyLevel.Sneaky); o.Foul = FoulKind.Late; },
               "after the bell", "late shot", "late shots", "hit him on the break", "on the break", "hit him late"),
+            // Phase 12: playing to the crowd (the "stop" phrases first, so they're read before the plain ones).
+            R(PunchReply.GotIt, 8, o => o.Showboat = false,
+              "stop showboating", "no showboating", "no more showboating", "quit showboating", "stop showing off", "quit showing off", "no showing off", "stop playing to the crowd", "stop clowning", "quit clowning around", "stop clowning around", "stop dancing around"),
+            R(PunchReply.GotIt, 7, o => o.Showboat = true,
+              "showboat", "showboating", "show off", "showing off", "play to the crowd", "work the crowd", "get the crowd going", "get the crowd into it", "get them going", "ham it up", "taunt him", "wave him in", "milk it"),
             R(PunchReply.Clean, 9, o => { o.Dirty = DirtyLevel.Clean; o.Foul = FoulKind.Any; },
               "keep it clean", "fight clean", "clean it up", "no fouls", "no more fouls", "stop fouling", "fight fair", "you're gonna get disqualified", "youre gonna get disqualified", "don't get disqualified", "dont get disqualified", "no cheap shots"),
             R(PunchReply.Sneaky, 8, o => o.Dirty = DirtyLevel.Sneaky,

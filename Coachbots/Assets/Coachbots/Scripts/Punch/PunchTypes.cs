@@ -47,6 +47,8 @@ namespace Coachbots.Punch
         public FoulKind Foul = FoulKind.Any;
         /// <summary>The corner shouting at the ref (phase 10): heard once when the order goes in, then cleared. None = no complaint.</summary>
         public FoulKind Complain = FoulKind.None;
+        /// <summary>Phase 12: play to the crowd: between exchanges he drops his hands and waves the other man in (the house loves it or hates it; he's open while he does).</summary>
+        public bool Showboat;
         /// <summary>When knocked down, don't get up before this count (0 = as soon as possible). "Stay down till eight" = 8.</summary>
         public int GetUpAtCount;
 
@@ -56,7 +58,7 @@ namespace Coachbots.Punch
         public PunchOrders Next() { PunchOrders o = Clone(); o.Complain = FoulKind.None; return o; }
 
         public override string ToString() =>
-            $"guard {Guard}, {Aggression}, target {Target}, {Range}, tempo {Tempo}" + (Head != HeadMove.Move ? $", head {Head}" : "") + (Dirty != DirtyLevel.Clean ? $", {Dirty} ({Foul})" : "") + (Complain != FoulKind.None ? $", ref: {Complain}" : "") + (Focus != Focus.None ? $", {Focus}" : "") + (GetUpAtCount > 0 ? $", up at {GetUpAtCount}" : "");
+            $"guard {Guard}, {Aggression}, target {Target}, {Range}, tempo {Tempo}" + (Head != HeadMove.Move ? $", head {Head}" : "") + (Dirty != DirtyLevel.Clean ? $", {Dirty} ({Foul})" : "") + (Complain != FoulKind.None ? $", ref: {Complain}" : "") + (Showboat ? ", showboat" : "") + (Focus != Focus.None ? $", {Focus}" : "") + (GetUpAtCount > 0 ? $", up at {GetUpAtCount}" : "");
     }
 
     /// <summary>One punch's timing and numbers. Times are in ticks.</summary>

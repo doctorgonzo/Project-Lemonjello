@@ -19,7 +19,7 @@ namespace Coachbots.Punch
         public const float Diehards = 0.12f;
         public const float StartBase = 0.36f;
         /// <summary>The share of the house behind a fighter before he feels it.</summary>
-        public const float LiftFrom = 0.6f;
+        public const float LiftFrom = 0.65f;
 
         /// <summary>Who's behind each fighter when nothing's happening (moves a little after each surge).</summary>
         public readonly float[] Base = { StartBase, StartBase };
@@ -62,6 +62,9 @@ namespace Coachbots.Punch
         /// <summary>How far the house is behind fighter <paramref name="side"/> for the lift, 0-1 (none if it's booing him).</summary>
         public float Behind(int side)
         {
+            // Only while the house is on its feet for him (a surge), not for a steady lead: a lift for whoever's ahead
+            // snowballed and killed comebacks.
+            if (SurgeSide != side) return 0f;
             float behind = Math.Clamp((Support[side] - LiftFrom) / (1f - Diehards - LiftFrom), 0f, 1f);
             return behind * (1f - Math.Clamp(Anger[side], 0f, 1f));
         }
@@ -118,7 +121,7 @@ namespace Coachbots.Punch
 
             // Anger lingers (a quarter-minute or so); the ref's longest.
             for (int i = 0; i < 2; i++) Anger[i] = MathF.Max(0f, Anger[i] - dt / 14f);
-            RefAnger = MathF.Max(0f, RefAnger - dt / (m.IsOver ? 60f : 20f));
+            RefAnger = MathF.Max(0f, RefAnger - dt / (m.IsOver ? 60f : 35f));
 
             // Loud: the action, the surge, the anger; quieter in the break.
             float floor = 0.15f + 0.5f * k + 0.5f * Angry + 0.2f * MathF.Max(0f, Dull - 0.5f);
@@ -176,7 +179,7 @@ namespace Coachbots.Punch
                     bool seen = i + 1 < ev.Count && ev[i + 1].Type == PunchEventType.FoulSeen && ev[i + 1].Fighter == f && ev[i + 1].Tick == e.Tick;
                     // They saw it, whether he did or not.
                     Anger[f] = MathF.Min(1f, Anger[f] + (seen ? 0.12f : 0.3f) * weight);
-                    if (!seen) RefAnger = MathF.Min(1f, RefAnger + 0.16f * weight * (1f + 1.5f * RefAnger)); // and again: it builds
+                    if (!seen) RefAnger = MathF.Min(1f, RefAnger + 0.22f * weight * (1f + 1.5f * RefAnger)); // and again: it builds
                     Base[f] = MathF.Max(Diehards, Base[f] - 0.015f * weight);
                     Heat = MathF.Min(1f, Heat + 0.2f);
                     break;

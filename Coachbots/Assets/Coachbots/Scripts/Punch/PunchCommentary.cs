@@ -30,6 +30,7 @@ namespace Coachbots.Punch
             return string.IsNullOrEmpty(n) || n == "YOU" ? "YOUR FIGHTER" : n.ToUpperInvariant();
         }
 
+        private int _showboats;
         private string Pick(params string[] lines) => lines[_rng.Next(lines.Length)];
 
         /// <summary>Reads what's new; returns true when there's a new line.</summary>
@@ -99,6 +100,11 @@ namespace Coachbots.Punch
                         break;
                     case PunchEventType.TechnicalKnockOut:
                         Offer(6, $"THE REFEREE STOPS IT! {b} WINS BY TKO!");
+                        break;
+                    // Phase 12: playing to the crowd (every third one gets a line, or it'd never stop).
+                    case PunchEventType.Showboat:
+                        if (_showboats++ % 3 == 0)
+                            Offer(1, Pick($"{a} DROPS THE HANDS AND WAVES {b} IN!", $"LOOK AT {a}, PLAYING TO THE CROWD!", $"{a} IS SHOWBOATING! HALF THE HOUSE LOVES IT!", $"{a} IS HAVING FUN OUT THERE. {b} ISN'T."));
                         break;
                     // Phase 10: fouls and the ref. Foul events name the fouler; a cut names the cut man.
                     case PunchEventType.Foul:

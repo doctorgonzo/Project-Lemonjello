@@ -40,7 +40,7 @@ namespace Coachbots.Viewer
         public string guard, aggression, punchTarget, range, tempo, focus, replyId;
         /// <summary>Punch! head movement (phase 9).</summary>
         public string headMove;
-        public string dirty, foul, complain;
+        public string dirty, foul, complain, showboat;
         /// <summary>Punch! between rounds (op "punch-break"): the fighter's answer in its own words, and as phonemes.</summary>
         public string say, sayPhonemes;
         public int getUpAt = -1;

@@ -148,8 +148,10 @@ namespace Coachbots.Dev
 
             // Counters on one punch.
             var jabby = O(o => o.Focus = Focus.WorkJab);
-            var cjab = Fights(O(o => o.Focus = Focus.CounterJab), jabby);
-            var chook = Fights(O(o => o.Focus = Focus.CounterHook), jabby);
+            // The mechanic alone: no crowd lift (phase 12) shifting the gas, which moves this ratio by noise.
+            var quiet = new PunchConfig { CrowdLift = 0f };
+            var cjab = Fights(O(o => o.Focus = Focus.CounterJab), jabby, null, quiet);
+            var chook = Fights(O(o => o.Focus = Focus.CounterHook), jabby, null, quiet);
             float OffJab(List<PunchMatch> ms) => A(ms, m => S1(m).CounteredOff[(int)PunchType.Jab]);
             float OffHook(List<PunchMatch> ms) => A(ms, m => S1(m).CounteredOff[(int)PunchType.LeadHook] + S1(m).CounteredOff[(int)PunchType.RearHook]);
             check($"countering the jab punishes his jab more than waiting on the hook does ({OffJab(cjab):0.0} vs {OffJab(chook):0.0} counters off his jab)", OffJab(cjab) > OffJab(chook) * 1.3f);

@@ -351,7 +351,7 @@ namespace Coachbots.PunchViewer
             }
             PunchFighter me = _match.Fighters[_me];
             PunchOrders basis = me.PendingOrders ?? me.Orders;
-            PunchOrders ai = PunchVoice.FromWire(_aiBasis ?? basis, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt, r.headMove, r.dirty, r.foul, r.complain);
+            PunchOrders ai = PunchVoice.FromWire(_aiBasis ?? basis, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt, r.headMove, r.dirty, r.foul, r.complain, r.showboat);
             PunchReply said = PunchVoice.ReplyFromWire(r.replyId, PunchReply.GotIt);
             if (_keywordComplained) ai.Complain = FoulKind.None; // the ref heard it already
             if (_keywordUnderstood)
@@ -373,13 +373,13 @@ namespace Coachbots.PunchViewer
 
         private void ApplyLateAi()
         {
-            if (_lateAi == null || _match.IsOver) { _lateAi = null; return; }
+            if (_lateAi == null || _match == null || _match.IsOver) { _lateAi = null; return; }
             if (PunchReport.CooldownLeft(_match, _me) <= 0f && _match.GiveOrders(_me, _lateAi, out _)) _lateAi = null;
         }
 
         private static bool Same(PunchOrders a, PunchOrders b) =>
             a.Guard == b.Guard && a.Aggression == b.Aggression && a.Target == b.Target && a.Range == b.Range && a.Tempo == b.Tempo && a.Head == b.Head
-            && a.Focus == b.Focus && a.GetUpAtCount == b.GetUpAtCount && a.Dirty == b.Dirty && a.Foul == b.Foul && a.Complain == b.Complain;
+            && a.Focus == b.Focus && a.GetUpAtCount == b.GetUpAtCount && a.Dirty == b.Dirty && a.Foul == b.Foul && a.Complain == b.Complain && a.Showboat == b.Showboat;
 
         private void Reply(PunchReply r)
         {

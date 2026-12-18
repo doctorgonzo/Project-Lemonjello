@@ -77,6 +77,7 @@ namespace Coachbots.PunchViewer
             _plan = 0; _heard = null; _rivalBark = ""; _endHandled = false; _preFightLeft = 0f; _breakSkipped = false;
             _rigs = new[] { new WireRig(0), new WireRig(1) };
             _scene.People = new WireCrowd(_seed, LastName(m.Start.Names[0]), LastName(m.Start.Names[1]));
+            ResetCrowdSound(); _scene.CrowdShot = 0f;
             _commentary = new PunchCommentary(_seed);
             _commentaryUntil = 0f; _showReport = false; _reportRows = null;
             _inCorner = false; _scene.Corner = false; _cornerNote = null; _talk.Clear(); _shown.Clear(); _sayQueue.Clear();

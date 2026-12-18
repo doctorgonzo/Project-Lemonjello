@@ -24,7 +24,7 @@ namespace Coachbots.PunchViewer
             if (_introLeft > 0f) { DrawIntro(); Button(Box(0f, -440f, 160f, 36f), "SKIP", NeonPalette.Bright, () => _introLeft = 0.01f); return; }
             DrawTop();
             DrawCommentary();
-            if (_spectating)
+            if (Betting)
             {
                 DrawCentreMessages();
                 if (_match.IsOver) DrawResult();

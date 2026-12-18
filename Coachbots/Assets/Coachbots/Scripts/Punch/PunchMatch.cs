@@ -276,6 +276,19 @@ namespace Coachbots.Punch
                 }
             }
 
+            // Phase 12: showboating, ordered, out of range, now and then: hands down for a moment, waving him in. He's in
+            // the recover state while he does it, so a shot that catches him counts as a counter.
+            if (f.Showboating && f.State != FighterState.Recover) f.Showboating = false;
+            if (f.Orders.Showboat && f.State == FighterState.Idle && f.Defense == Defense.None && !f.Stunned && Tick >= f.NextShowboatAt
+                && CVec.Distance(f.Position, o.Position) > _cfg.StartDistance * 0.55f)
+            {
+                f.State = FighterState.Recover; f.StateTicks = f.StateTotal = _cfg.TickRate * 5 / 6;
+                f.Showboating = true; f.PunchIsCounter = false;
+                f.NextShowboatAt = Tick + (int)(_cfg.TickRate * _rng.Range(5f, 9f));
+                Add(PunchEventType.Showboat, f.Index);
+                return;
+            }
+
             switch (f.State)
             {
                 case FighterState.Idle:
@@ -625,7 +638,6 @@ namespace Coachbots.Punch
             }
             // How long the body needs, decided now (seeded). The corner's "stay down till N" can only make it longer.
             float need = 2f + 2.2f * (d.Stats.Knockdowns - 1) + 5f * (1f - Clamp01(d.Stamina / _cfg.MaxStamina)) + _rng.Range(0f, 2.5f) + MathF.Max(0f, -d.Health) / 3f;
-            if (_cfg.CrowdLift > 0f) need -= Crowd.Behind(d.Index); // the house on its feet for him: a little more heart
             d.RequiredCount = need >= 10f ? 10 : (int)MathF.Ceiling(need);
             RefreshGetUp(d);
         }

@@ -51,6 +51,10 @@ namespace Coachbots.Dev
                 C("come on ref he's using his head", o => o.Complain == FoulKind.Headbutt && o.Target == Target.Mixed, PunchReply.TellHim),
                 C("Ref, he's holding! Get inside and work the body", o => o.Complain == FoulKind.Holding && o.Range == RangePref.Inside && o.Target == Target.Body),
                 C("referee watch the back of the head", o => o.Complain == FoulKind.Rabbit),
+                // Phase 12: playing to the crowd.
+                C("he's got nothing, showboat a little", o => o.Showboat),
+                C("get the crowd going!", o => o.Showboat),
+                C("stop showing off and fight", o => !o.Showboat),
                 C("he's cheating ref, he's fucking cheating", o => o.Complain == FoulKind.Any, PunchReply.TellHim),
                 C("back to basics", o => o.Dirty == DirtyLevel.Clean && o.Foul == FoulKind.Any, PunchReply.Steady, new PunchOrders { Dirty = DirtyLevel.Sneaky, Foul = FoulKind.LowBlow }),
                 C("keep your hands up and jab", o => o.Guard == Guard.High && o.Focus == Focus.WorkJab),

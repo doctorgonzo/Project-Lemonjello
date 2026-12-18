@@ -21,10 +21,13 @@ namespace Coachbots.PunchViewer
         private const float SpectatorBookSeconds = 45f;
 
         /// <summary>An unanswered flash question still open: the fight runs at normal speed so it can be answered.</summary>
-        private bool FlashWaiting => _desk?.Flash != null && _desk.Flash.Answer < 0 && _match.Tick < _desk.Flash.LockTick;
+        private bool FlashWaiting => Desk?.Flash != null && Desk.Flash.Answer < 0 && _match.Tick < Desk.Flash.LockTick;
         private static readonly long[] Stakes = { 10, 50, 100, 250, 1000 };
 
         private bool _spectating;
+        /// <summary>The book is on screen: spectating the AI card, or watching an online fight (the server's book).</summary>
+        private bool Betting => _spectating || (Online && _watching && _online?.Desk != null);
+        private IPunchBetDesk Desk => _spectating ? _desk : Online && _watching ? _online?.Desk : null;
         private readonly List<(PunchStyle red, PunchStyle blue, bool title)> _card = new List<(PunchStyle, PunchStyle, bool)>();
         private int _cardIndex;
         private PunchCpuCorner _cpu0;
@@ -103,6 +106,7 @@ namespace Coachbots.PunchViewer
             _plan = 0; _heard = null; _rivalBark = ""; _redBark = ""; _endHandled = false; _preFightLeft = 0f; _breakSkipped = false;
             _rigs = new[] { new WireRig(0), new WireRig(1) };
             _scene.People = new WireCrowd(_seed, LastName(red.Name), LastName(blue.Name));
+            ResetCrowdSound(); _scene.CrowdShot = 0f;
             _commentary = new PunchCommentary(_seed);
             _commentaryUntil = 0f; _showReport = false; _reportRows = null;
             _inCorner = false; _scene.Corner = false; _cornerNote = null; _talk.Clear(); _shown.Clear(); _sayQueue.Clear();
@@ -201,7 +205,7 @@ namespace Coachbots.PunchViewer
         /// <summary>Every frame in spectator mode: the desk works, payouts are announced, keys answer the bookie.</summary>
         private void UpdateSpectator()
         {
-            if (!_spectating || _desk == null) return;
+            if (!Betting || Desk == null) return;
             _localDesk?.Update();
             if (_localDesk != null && _localDesk.Payouts != _payoutsSeen)
             {
@@ -212,7 +216,7 @@ namespace Coachbots.PunchViewer
             }
             // The bell takes the book down.
             Keyboard k = Keyboard.current;
-            if (k != null && _desk.Flash != null)
+            if (k != null && Desk.Flash != null)
             {
                 if (k.digit1Key.wasPressedThisFrame || k.numpad1Key.wasPressedThisFrame) AnswerFlash(0);
                 if (k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame) AnswerFlash(1);
@@ -222,17 +226,17 @@ namespace Coachbots.PunchViewer
 
         private void AnswerFlash(int option)
         {
-            FlashQuestion q = _desk?.Flash;
+            FlashQuestion q = Desk?.Flash;
             if (q == null || option >= q.Options.Length) return;
-            if (_desk.Answer(option)) Note($"LOCKED IN: {q.Options[option]}");
+            if (Desk.Answer(option)) Note($"LOCKED IN: {q.Options[option]}");
             else Note(_match.Tick >= q.LockTick ? "TOO LATE: ANSWERS ARE LOCKED" : "ALREADY ANSWERED");
         }
 
         private void PlaceBet(BetMarket market, int option)
         {
-            string why = _desk.Place(market, option, Math.Min(_stake, _desk.Chips));
+            string why = Desk.Place(market, option, Math.Min(_stake, Desk.Chips));
             if (why != null) Note(why);
-            else Note($"BET ON: {_desk.Board.Labels[(int)market][option]}  ·  {Math.Min(_stake, _desk.Chips)} AT {_desk.Board.Odds[(int)market][option]:0.00}");
+            else Note($"BET ON: {Desk.Board.Labels[(int)market][option]}  ·  {Math.Min(_stake, Desk.Chips)} AT {Desk.Board.Odds[(int)market][option]:0.00}");
         }
 
         // ------------------------------------------------------------ drawing
@@ -240,8 +244,8 @@ namespace Coachbots.PunchViewer
         /// <summary>The spectator's HUD, in place of the coach's orders card, talk button and corner.</summary>
         private void DrawSpectatorHud()
         {
-            if (_desk == null) return;
-            if (!_match.IsOver && (_desk.CanBet || (_localDesk != null && _localDesk.Pricing && (PreFight || _match.Phase == PunchPhase.BetweenRounds)) || PreFight))
+            if (Desk == null) return;
+            if (!_match.IsOver && (Desk.CanBet || (_localDesk != null && _localDesk.Pricing && (PreFight || _match.Phase == PunchPhase.BetweenRounds)) || PreFight))
                 DrawBoard();
             else DrawSlip();
             DrawFlash();
@@ -264,14 +268,14 @@ namespace Coachbots.PunchViewer
 
         private void DrawChips(Vector2 at, TextAlign align)
         {
-            _canvas.Text($"CHIPS {_desk.Chips:N0}", at, 16f, NeonPalette.Amber, align, 0.6f);
+            _canvas.Text($"CHIPS {Desk.Chips:N0}", at, 16f, NeonPalette.Amber, align, 0.6f);
         }
 
         /// <summary>The board: three markets at the simulated prices, a stake, click a price to bet.</summary>
         private void DrawBoard()
         {
             float x0 = -HalfW + 40f, x1 = x0 + 500f, top = 330f;
-            PunchBoard b = _desk.Board;
+            PunchBoard b = Desk.Board;
             // Height from the layout below: the header and stake (126), each market's title and gap (36), each option (34), the footer (34).
             float bottom = b == null ? top - 110f : top - 126f - 3 * 36f - (b.Odds[0].Length + b.Odds[1].Length + b.Odds[2].Length) * 34f - 34f;
             Panel(new Vector2(x0, bottom), new Vector2(x1, top));
@@ -290,11 +294,11 @@ namespace Coachbots.PunchViewer
             foreach (long s in Stakes)
             {
                 long st = s;
-                bool can = _desk.Chips >= st;
+                bool can = Desk.Chips >= st;
                 Button(new Rect(sx, sy - 14f, 66f, 30f), st >= 1000 ? "1K" : st.ToString(), NeonPalette.Bright, () => _stake = st, can, 11f, _stake == st);
                 sx += 72f;
             }
-            long all = _desk.Chips;
+            long all = Desk.Chips;
             Button(new Rect(sx, sy - 14f, 50f, 30f), "ALL", NeonPalette.Red, () => _stake = all, all > 0, 10f, _stake == all && all > 0);
 
             float y = sy - 52f;
@@ -309,7 +313,7 @@ namespace Coachbots.PunchViewer
                     bool gone = k == 2 && _match.Phase == PunchPhase.BetweenRounds && o < _match.Round;
                     Color c = k == 0 && o < 2 ? NeonPalette.Teams[o] : NeonPalette.Bright;
                     string label = $"{b.Labels[k][o]}";
-                    Button(new Rect(x0 + 20f, y - 14f, 330f, 28f), label, c, () => PlaceBet((BetMarket)market, option), _desk.CanBet && !gone, 11f);
+                    Button(new Rect(x0 + 20f, y - 14f, 330f, 28f), label, c, () => PlaceBet((BetMarket)market, option), Desk.CanBet && !gone, 11f);
                     _canvas.Text(gone ? "-" : $"{b.Odds[k][o]:0.00}", new Vector2(x0 + 400f, y), 13f, gone ? NeonPalette.TextDim : NeonPalette.Amber, TextAlign.Center, 0.4f);
                     long mine = Backed((BetMarket)k, o);
                     _canvas.Text(mine > 0 ? $"ON {mine}" : gone ? "" : $"{b.Prob[k][o]:P0}", new Vector2(x1 - 20f, y), 9f, mine > 0 ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Right, mine > 0 ? 0.4f : 0f);
@@ -317,35 +321,35 @@ namespace Coachbots.PunchViewer
                 }
                 y -= 6f;
             }
-            if (_desk.Bets.Count > 0) _canvas.Text($"{OpenBets()} BET{(OpenBets() == 1 ? "" : "S")} ON  ·  {Staked():N0} CHIPS RIDING", new Vector2(x0 + 20f, bottom + 18f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
+            if (Desk.Bets.Count > 0) _canvas.Text($"{OpenBets()} BET{(OpenBets() == 1 ? "" : "S")} ON  ·  {Staked():N0} CHIPS RIDING", new Vector2(x0 + 20f, bottom + 18f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
         }
 
-        private long Backed(BetMarket market, int option) { long n = 0; foreach (PunchBet b in _desk.Bets) if (b.Market == market && b.Option == option && b.Status == BetStatus.Open) n += b.Stake; return n; }
-        private int OpenBets() { int n = 0; foreach (PunchBet b in _desk.Bets) if (b.Status == BetStatus.Open) n++; return n; }
-        private long Staked() { long n = 0; foreach (PunchBet b in _desk.Bets) if (b.Status == BetStatus.Open) n += b.Stake; return n; }
+        private long Backed(BetMarket market, int option) { long n = 0; foreach (PunchBet b in Desk.Bets) if (b.Market == market && b.Option == option && b.Status == BetStatus.Open) n += b.Stake; return n; }
+        private int OpenBets() { int n = 0; foreach (PunchBet b in Desk.Bets) if (b.Status == BetStatus.Open) n++; return n; }
+        private long Staked() { long n = 0; foreach (PunchBet b in Desk.Bets) if (b.Status == BetStatus.Open) n += b.Stake; return n; }
 
         /// <summary>During a round: the chips and the bets riding, bottom left.</summary>
         private void DrawSlip()
         {
             float x0 = -HalfW + 40f;
             int shown = 0;
-            float y = -330f;
-            DrawChips(new Vector2(x0, -300f), TextAlign.Left);
-            for (int i = _desk.Bets.Count - 1; i >= 0 && shown < 5; i--, shown++)
+            float y = -200f;
+            DrawChips(new Vector2(x0, -170f), TextAlign.Left);
+            for (int i = Desk.Bets.Count - 1; i >= 0 && shown < 5; i--, shown++)
             {
-                PunchBet b = _desk.Bets[i];
+                PunchBet b = Desk.Bets[i];
                 Color c = b.Status == BetStatus.Won ? NeonPalette.Amber : b.Status == BetStatus.Lost ? NeonPalette.TextDim : NeonPalette.Text;
                 string tail = b.Status == BetStatus.Open ? $"{b.Stake} @ {b.Odds:0.00}" : b.Status == BetStatus.Won ? $"WON {b.Payout}" : b.Status == BetStatus.Void ? "VOID: STAKE BACK" : "LOST";
                 _canvas.Text($"{b.Label}  ·  {tail}", new Vector2(x0, y), 10f, c, TextAlign.Left, 0.1f);
                 y -= 20f;
             }
-            if (_desk.Bets.Count == 0 && !_match.IsOver) _canvas.Text("NO BETS ON THIS ONE  ·  THE BOOK OPENS IN THE BREAK", new Vector2(x0, y), 10f, NeonPalette.TextDim, TextAlign.Left, 0f);
+            if (Desk.Bets.Count == 0 && !_match.IsOver) _canvas.Text("NO BETS ON THIS ONE  ·  THE BOOK OPENS IN THE BREAK", new Vector2(x0, y), 10f, NeonPalette.TextDim, TextAlign.Left, 0f);
         }
 
         /// <summary>The bookie's question: answer buttons with the bonus each pays, the lock countdown, then the result.</summary>
         private void DrawFlash()
         {
-            FlashQuestion q = _desk.Flash;
+            FlashQuestion q = Desk.Flash;
             if (q != null) _shownFlash = q;
             if (q == null)
             {
@@ -396,14 +400,14 @@ namespace Coachbots.PunchViewer
         /// <summary>The result screen's extra line: how the book went on this fight.</summary>
         private string BookResultLine()
         {
-            if (_desk == null) return "";
+            if (Desk == null) return "";
             long staked = 0, back = 0;
-            foreach (PunchBet b in _desk.Bets) { staked += b.Stake; back += b.Payout; }
+            foreach (PunchBet b in Desk.Bets) { staked += b.Stake; back += b.Payout; }
             long flash = 0;
-            foreach (FlashQuestion q in _desk.PastFlashes) if (q.Answer >= 0 && q.Answer == q.Result) flash += q.Pays[q.Answer];
-            if (staked == 0 && flash == 0) return $"NO BETS ON THIS ONE  ·  CHIPS {_desk.Chips:N0}";
+            foreach (FlashQuestion q in Desk.PastFlashes) if (q.Answer >= 0 && q.Answer == q.Result) flash += q.Pays[q.Answer];
+            if (staked == 0 && flash == 0) return $"NO BETS ON THIS ONE  ·  CHIPS {Desk.Chips:N0}";
             long net = back - staked + flash;
-            return $"STAKED {staked:N0}  ·  BACK {back:N0}  ·  FLASH +{flash}  ·  {(net >= 0 ? "UP" : "DOWN")} {Math.Abs(net):N0}  ·  CHIPS {_desk.Chips:N0}";
+            return $"STAKED {staked:N0}  ·  BACK {back:N0}  ·  FLASH +{flash}  ·  {(net >= 0 ? "UP" : "DOWN")} {Math.Abs(net):N0}  ·  CHIPS {Desk.Chips:N0}";
         }
     }
 }

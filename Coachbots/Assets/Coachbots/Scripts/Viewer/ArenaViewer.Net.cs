@@ -231,6 +231,7 @@ namespace Coachbots.Viewer
 
             string live = _titleLiveLabel.Length > 0 ? "LIVE  ·  " + _titleLiveLabel : "DEMO  ·  SAMPLE BOTS";
             _canvas.Text(live, new Vector2(w - 16f, 18f), 9f, _titleLiveLabel.Length > 0 ? NeonPalette.Energy : NeonPalette.TextDim, TextAlign.Right, 0.3f);
+            _canvas.Text(BuildInfo.Label, new Vector2(16f, 18f), 8f, NeonPalette.WithAlpha(NeonPalette.TextDim, 0.6f), TextAlign.Left, 0f);
             DrawUpdateOffer(c);
             DrawNetNote(w);
             if (_tutOfferOpen) DrawTutorialOffer(c);

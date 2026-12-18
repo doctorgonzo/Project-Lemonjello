@@ -16,6 +16,10 @@ namespace Coachbots.Dev
         private const string PunchFlags = "--punch-prefight 200 --punch-break 100";
 
         /// <summary>`punch-net`: the offline mirror checks, then the online ones on a test server of their own.</summary>
+        /// <summary>A stage starting (for `watch-punch-net.ps1`'s progress window): "   .. what", with the time since the run began.</summary>
+        private static readonly System.Diagnostics.Stopwatch _stepClock = System.Diagnostics.Stopwatch.StartNew();
+        internal static void Step(string what) => Console.WriteLine($"   .. [{_stepClock.Elapsed:mm\\:ss}] {what}");
+
         public static void RunPunch(Action<string, bool> check)
         {
             Console.WriteLine("== Punch! online: the client's copy of the fight");
@@ -23,6 +27,7 @@ namespace Coachbots.Dev
             PunchListenCodecChecks(check);
             using var oauth = new FakeOAuth();
             using var data = new TempDir();
+            Step("starting a test server");
             ServerProcess server = ServerProcess.Start(oauth, data.Path, out string why);
             check($"server for the Punch! checks starts{(server == null ? ": " + why : "")}", server != null);
             if (server == null) return;
@@ -33,6 +38,7 @@ namespace Coachbots.Dev
                 long chips = PunchBetNetChecks(check, server, auth).GetAwaiter().GetResult();
                 // The wallet lives with the account on the server: it's still there after a restart.
                 server.Dispose();
+                Step("restarting the test server on the same data");
                 server = ServerProcess.Start(oauth, data.Path, out why);
                 check($"the Punch! test server starts again on the same data{(server == null ? ": " + why : "")}", server != null);
                 if (server != null)
@@ -111,6 +117,7 @@ namespace Coachbots.Dev
                 };
 
                 // Before the first bell: both corners set a plan.
+                Step("Before the first bell: both corners set a plan.");
                 m.GiveOrders(1, cpu.PlanFor(m, 1, out _), out _);
                 m.GiveOrders(0, Random(), out _);
                 Sync(PunchOrdersKind.Stool);
@@ -121,6 +128,7 @@ namespace Coachbots.Dev
                     if (m.Phase == PunchPhase.BetweenRounds)
                     {
                         Clock(PunchRoomPhase.Break);
+                        Step($"offline copy check: round {m.Round} played");
                         if (rng.Next(2) == 0) { m.GiveOrders(0, Random(), out _); Sync(PunchOrdersKind.Stool); }
                         m.GiveOrders(1, cpu.PlanFor(m, m.Round + 1, out _), out _);
                         Sync(PunchOrdersKind.Stool);
@@ -140,8 +148,10 @@ namespace Coachbots.Dev
                 }
 
                 // The copy: messages in order, stepping a few ticks at a time as a viewer would.
+                Step("The copy: messages in order, stepping a few ticks at a time as a viewer would.");
                 var mirror = new PunchMirror(start);
                 // And a copy that drifts, as one on another runtime does: a hair of health off now and then.
+                Step("And a copy that drifts, as one on another runtime does: a hair of health off now and then.");
                 var drifting = new PunchMirror(start);
                 int nudge = 0;
                 foreach (object msg in log)
@@ -172,6 +182,7 @@ namespace Coachbots.Dev
                 refined > 0 && roundStarts > 0);
 
             // The wire: a plan, a clock and a corner line come back as they went.
+            Step("The wire: a plan, a clock and a corner line come back as they went.");
             var orders = new PunchOrdersInfo { Fighter = 1, Tick = 4321, Round = 3, Kind = PunchOrdersKind.RoundStart, LastOrderTick = 4000, Orders = new PunchOrders { Guard = Guard.High, Focus = Focus.CircleLeft, GetUpAtCount = 8 } };
             PunchOrdersInfo o2 = PunchCodec.ReadOrders(Codec.Body(PunchCodec.Orders(orders)));
             var corner = new PunchCornerInfo { Fighter = 0, Words = "jab, jab, get out", Say = "On it.", Phonemes = "AA1 N _ IH1 T", Reply = 3, Between = true };
@@ -291,6 +302,7 @@ namespace Coachbots.Dev
                 && watch.Mirror.Start.Seed == s0.Seed && ann.Clock.Phase == PunchRoomPhase.PreFight && ann.Clock.SecondsLeft > 50f);
 
             // Before the bell: Ann talks the plan through. Everyone hears her words and her fighter's answer.
+            Step("Before the bell: Ann talks the plan through. Everyone hears her words and her fighter's...");
             annC.Send(Codec.Order("work the body all night, stay inside"));
             bool talked = await watch.Until(v => v.Corners.Any(c => c.Fighter == 0 && c.Words.Length > 0) && v.Corners.Any(c => c.Fighter == 0 && c.Say.Length > 0)
                 && v.Orders.Any(o => o.Fighter == 0 && o.Kind == PunchOrdersKind.Stool && o.Orders.Target == Target.Body));
@@ -300,12 +312,14 @@ namespace Coachbots.Dev
                 && ann.Mirror != null && await ann.Until(v => v.Mirror.Match.Fighters[0].Orders.Target == Target.Body && v.Mirror.Match.Fighters[0].Orders.Range == RangePref.Inside));
 
             // Both corners READY: the bell rings now (the pre-fight wait was 10 s at this speed).
+            Step("Both corners READY: the bell rings now (the pre-fight wait was 10 s at this speed).");
             var bell = Stopwatch.StartNew();
             annC.Send(Codec.SetReady(true)); benC.Send(Codec.SetReady(true));
             bool rang = await ann.Until(v => v.Clock.Phase == PunchRoomPhase.Fighting, 8);
             check($"both corners READY ring the first bell early ({bell.Elapsed.TotalSeconds:0.0} s)", rang && bell.Elapsed.TotalSeconds < 5);
 
             // In the round: Ben shouts; Ann shouts twice, too fast for the second.
+            Step("In the round: Ben shouts; Ann shouts twice, too fast for the second.");
             await ben.Until(v => v.Clock != null && v.Clock.Tick > 120);
             benC.Send(Codec.Order("hands up, high guard"));
             bool heardBen = await watch.Until(v => v.Corners.Any(c => c.Fighter == 1 && c.Words.Contains("high guard") && c.Reply != PunchCornerInfo.NoReply && !c.Between)
@@ -317,6 +331,7 @@ namespace Coachbots.Dev
                 heardBen && tooSoon);
 
             // The rest of the fight: the breaks (READY rings the bell), to the end; every copy stays in step.
+            Step("The rest of the fight: the breaks (READY rings the bell), to the end; every copy stays ...");
             int breaks = 0;
             var fight = Stopwatch.StartNew();
             while (fight.Elapsed.TotalSeconds < 150)
@@ -328,6 +343,7 @@ namespace Coachbots.Dev
                 {
                     breaks++;
                     int round = ann.Clock.Round;
+                    Step($"online fight: round {round} over, both corners READY (the server's mirror hashes checked so far: {watch.Mirror.Checked})");
                     if (breaks == 1)
                     {
                         benC.Send(Codec.Order("keep doing what you're doing"));
@@ -350,6 +366,7 @@ namespace Coachbots.Dev
                 watch.Corners.Any(c => c.Fighter == 1 && c.Between && c.Say.Length > 0 && !c.Computer));
 
             // A late joiner, then Ann alone against the computer's corner.
+            Step("A late joiner, then Ann alone against the computer's corner.");
             benC.Send(Codec.Leave());
             await ann.Until(v => v.Room != null && !v.Room.Seats[1].Taken, 10);
             annC.Send(Codec.SetReady(true));

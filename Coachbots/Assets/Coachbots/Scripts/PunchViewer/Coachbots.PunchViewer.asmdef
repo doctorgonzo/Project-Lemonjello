@@ -2,6 +2,7 @@
     "name": "Coachbots.PunchViewer",
     "rootNamespace": "Coachbots.PunchViewer",
     "references": [
+        "Coachbots.Api",
         "Coachbots.Punch",
         "Coachbots.PunchWire",
         "Coachbots.Net",

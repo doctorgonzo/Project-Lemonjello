@@ -253,6 +253,16 @@ namespace Coachbots.PunchWire
                     pose.LeanSide += (f.Punch.Hand == Side.Right ? 6f : -6f) * load;
                 }
             }
+            else if (f.Showboating)
+            {
+                // Phase 12: hands dropped, chin out, leaning back and swaying: come on then.
+                pose = WirePoses.Guard(Guard.Low);
+                float t = _time * 6f + Index;
+                pose.LeanFwd -= 9f;
+                pose.LeanSide += 7f * MathF.Sin(t * 0.7f);
+                pose.Twist += 12f * MathF.Sin(t);
+                pose.Crouch -= 3f;
+            }
             else if (f.State == FighterState.Recover && f.Punch != null)
             {
                 float total = Math.Max(1, f.StateTotal);

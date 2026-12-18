@@ -18,6 +18,7 @@ namespace Coachbots.Dev
         {
             Console.WriteLine("== Punch! online: betting messages and the listen-in voice codec (phase 11)");
             // A board, a question and a book come back as they went.
+            Step("A board, a question and a book come back as they went.");
             var spec = new FightSpec { Seed = 4242, Names = new[] { "ANN", "BEN" } };
             PunchBoard board = PunchOdds.Price(spec, null, 40, 7);
             PunchBoard b2 = PunchBetCodec.ReadBoard(Codec.Body(PunchBetCodec.Board(board)));
@@ -36,6 +37,7 @@ namespace Coachbots.Dev
                 && PunchWallet.Load(bk2.Wallet).Chips == 777 && bk2.Bets.Count == 1 && bk2.Bets[0].Payout == 225 && bk2.Bets[0].Label == "GOES THE DISTANCE" && bk2.Refused && bk2.Paid == 5);
 
             // The voice: a 48 kHz "voice" in, 8 kHz IMA ADPCM chunks out, and back.
+            Step("The voice: a 48 kHz \"voice\" in, 8 kHz IMA ADPCM chunks out, and back.");
             var enc = new PunchVoiceEncoder();
             enc.Begin();
             const int inRate = 48000;
@@ -61,6 +63,7 @@ namespace Coachbots.Dev
                 Math.Abs(samples - 8000) <= 2 && chunks[0].Samples == PunchVoiceCodec.ChunkSamples && chunks.Last().End && bytesPerSecond * 8 <= 34000 && snr > 12);
 
             // The listener's jitter buffer: waits for ~200 ms, plays both corners mixed, starves to silence, never stalls.
+            Step("The listener's jitter buffer: waits for ~200 ms, plays both corners mixed, starves to s...");
             var jit = new PunchVoiceJitter();
             var out1 = new float[400];
             PunchVoiceChunk first = wire[0];
@@ -130,6 +133,7 @@ namespace Coachbots.Dev
             long calStart = PunchWallet.Load(cal.Book.Wallet).Chips;
 
             // The spectator cap: 12 watchers (the coaches don't count); the 13th is turned away with the reason.
+            Step("The spectator cap: 12 watchers (the coaches don't count); the 13th is turned away with ...");
             var extras = new List<TestClient>();
             for (int i = 0; i < PunchRoomRules.MaxWatchers - 2; i++)
             {
@@ -158,6 +162,7 @@ namespace Coachbots.Dev
                 priced && pre.Sims == 400 && pre.Odds[0].Length == 3 && pre.Labels[2].Length == cal.Mirror.Match.RoundsTotal + 1);
 
             // Bets: good and bad. A coach can't bet on his own fight.
+            Step("Bets: good and bad. A coach can't bet on his own fight.");
             float calOdds = pre.Odds[0][0];
             int distance = pre.Labels[2].Length - 1;
             int Refusals(PunchView v) => v.Books.Count(b => b.Refused);
@@ -181,6 +186,7 @@ namespace Coachbots.Dev
                 && dee.Book.Bets.Count == 1 && ownFight.Contains("own fight"));
 
             // Listen in: Cal switches it on, the coaches see "1 LISTENING". Ann's voice reaches Cal only; Ben opted out.
+            Step("Listen in: Cal switches it on, the coaches see \"1 LISTENING\". Ann's voice reaches Cal...");
             calC.Send(PunchBetCodec.Listen(true));
             bool told = await ann.Until(v => v.Listeners == 1, 5) & await ben.Until(v => v.Listeners == 1, 5);
             annC.Send(PunchBetCodec.Listen(true));
@@ -202,6 +208,7 @@ namespace Coachbots.Dev
             check($"listen in: faster than real time is dropped ({through} of 40 chunks sent in an instant were relayed)", through >= 3 && through <= 9);
 
             // The bell. Mid-round: no bets; the bookie's question about 30 s in; answers after the lock are refused.
+            Step("The bell. Mid-round: no bets; the bookie's question about 30 s in; answers after the lo...");
             annC.Send(Codec.SetReady(true)); benC.Send(Codec.SetReady(true));
             await cal.Until(v => v.Clock != null && v.Clock.Phase == PunchRoomPhase.Fighting, 15);
             int r1 = Refusals(cal);
@@ -217,6 +224,7 @@ namespace Coachbots.Dev
             while (fight.Elapsed.TotalSeconds < 150 && !(cal.Room != null && cal.Room.State == 0 && cal.Room.LastReason.Length > 0))
             {
                 // In the round: a question, Cal answers at once, Dee after the lock.
+                Step("In the round: a question, Cal answers at once, Dee after the lock.");
                 int round = cal.Clock.Round;
                 bool q = await cal.Until(v => v.Flashes.Any(f => f.Round == round && !f.Settled) || v.Clock.Phase != PunchRoomPhase.Fighting || v.Mirror.Match.IsOver, 30);
                 FlashQuestion open = cal.Flashes.FirstOrDefault(f => f.Round == round && !f.Settled);
@@ -238,6 +246,7 @@ namespace Coachbots.Dev
                 breaks++;
                 int r = cal.Clock.Round;
                 // The break: the question settles, the board is priced again from here; then both corners ring the bell.
+                Step("The break: the question settles, the board is priced again from here; then both corners...");
                 if (calQ != null && calQ.Round == r) settledFlash |= await cal.Until(v => v.Flashes.Any(f => f.Round == r && f.Settled && f.Answer == 0), 10);
                 breakBoard |= await cal.Until(v => v.Boards.Any(b => b.Round == r && b.Sims == 200), 15);
                 annC.Send(Codec.SetReady(true)); benC.Send(Codec.SetReady(true));
@@ -255,6 +264,7 @@ namespace Coachbots.Dev
                 breaks == 0 || (breakBoard && (calQ == null || calQ.Round > breaks || settledFlash)));
 
             // Settling: Cal's bet against the fight's real result, and his chips to the last one.
+            Step("Settling: Cal's bet against the fight's real result, and his chips to the last one.");
             PunchMatch seen = cal.Mirror.Match;
             PunchBet bet = cal.Book.Bets.FirstOrDefault();
             int answer = PunchOdds.Option(BetMarket.Winner, seen.Result, seen.RoundsTotal);

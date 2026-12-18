@@ -54,6 +54,7 @@ namespace Coachbots.Punch
                 w.Write(Result.Points?[0] ?? 0); w.Write(Result.Points?[1] ?? 0); w.Write(Result.Reason ?? "");
             }
             Crowd.Write(w); // phase 12
+            foreach (PunchFighter f in _f) { w.Write(f.Showboating); w.Write(f.NextShowboatAt); }
         }
 
         /// <summary>Loads a state <see cref="WriteState"/> wrote (from the same fight: same seed, fighters and rules).</summary>
@@ -111,6 +112,7 @@ namespace Coachbots.Punch
                 };
             else Result = null;
             Crowd.Read(r);
+            foreach (PunchFighter f in _f) { f.Showboating = r.ReadBoolean(); f.NextShowboatAt = r.ReadInt32(); }
             Crowd.SkipTo(_events.Count);
         }
 
@@ -118,7 +120,7 @@ namespace Coachbots.Punch
         {
             w.Write((byte)o.Guard); w.Write((byte)o.Aggression); w.Write((byte)o.Target); w.Write((byte)o.Range);
             w.Write((byte)o.Tempo); w.Write((byte)o.Focus); w.Write(o.GetUpAtCount); w.Write((byte)o.Head);
-            w.Write((byte)o.Dirty); w.Write((byte)o.Foul); w.Write((byte)o.Complain);
+            w.Write((byte)o.Dirty); w.Write((byte)o.Foul); w.Write((byte)o.Complain); w.Write(o.Showboat);
         }
 
         private static PunchOrders ReadOrders(BinaryReader r) => new PunchOrders
@@ -128,7 +130,7 @@ namespace Coachbots.Punch
             Tempo = (Tempo)Math.Min(r.ReadByte(), (byte)2), Focus = (Focus)Math.Min(r.ReadByte(), (byte)Focus.CounterAny), GetUpAtCount = Math.Clamp(r.ReadInt32(), 0, 9),
             Head = (HeadMove)Math.Min(r.ReadByte(), (byte)HeadMove.Weave),
             Dirty = (DirtyLevel)Math.Min(r.ReadByte(), (byte)DirtyLevel.Dirty), Foul = (FoulKind)Math.Min(r.ReadByte(), (byte)FoulKind.Any),
-            Complain = (FoulKind)Math.Min(r.ReadByte(), (byte)FoulKind.Any),
+            Complain = (FoulKind)Math.Min(r.ReadByte(), (byte)FoulKind.Any), Showboat = r.ReadBoolean(),
         };
     }
 }

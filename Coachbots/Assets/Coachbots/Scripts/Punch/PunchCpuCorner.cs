@@ -97,6 +97,22 @@ namespace Coachbots.Punch
                 }
             }
             if (m.Tick < _nextBarkTick || _style.Mirror) return null;
+            // Phase 12: a showman's corner lets him play to the crowd when he's well ahead, and reins him in when he isn't.
+            if (_style.Showboat)
+            {
+                bool want = me.Health - them.Health > 0.3f * c.MaxHealth && !me.Stunned;
+                if (want != now.Showboat)
+                {
+                    now.Showboat = want;
+                    if (m.GiveOrders(_fighter, now, out _))
+                    {
+                        _nextBarkTick = m.Tick + 8 * c.TickRate;
+                        bark = want ? L("He's got nothing! Give 'em a show!", "HH IY Z _ G AA1 T _ N AH1 TH IH NG _ _ G IH1 V _ EH M _ AH _ SH OW1")
+                                    : L("Enough! Hands up and fight!", "IH N AH1 F _ _ HH AE1 N D Z _ AH1 P _ AE N D _ F AY1 T");
+                        return now;
+                    }
+                }
+            }
             if (!_clinchCalled && me.Health < 0.3f * c.MaxHealth)
             {
                 _clinchCalled = true;

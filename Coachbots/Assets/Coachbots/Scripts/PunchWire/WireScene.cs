@@ -70,6 +70,8 @@ namespace Coachbots.PunchWire
         public int Player;
         /// <summary>0-1: how loud the crowd is (bounces the heads).</summary>
         public float Excitement;
+        /// <summary>Phase 12: a cut to the stands, seconds left (0: none), and where round the arena to look (radians, as <see cref="WireCrowd.Angle"/>).</summary>
+        public float CrowdShot, CrowdShotAngle;
         /// <summary>Between rounds: the camera leans in through the ropes at the player's fighter on its stool (you're the coach).</summary>
         public bool Corner;
         /// <summary>Who the crowd roots for and how they feel (null: an anonymous grey crowd).</summary>
@@ -163,6 +165,22 @@ namespace Coachbots.PunchWire
             V3 right = new V3(d.Z, 0f, -d.X);
             V3 pos, target;
             float fov;
+            if (CrowdShot > 0f)
+            {
+                // From the middle of the ring, up high, at a block of seats a few rows back.
+                int seat = Math.Clamp((int)(CrowdShotAngle / (MathF.PI * 0.5f)), 0, WireCrowd.Sides - 1) * WireCrowd.Rows * WireCrowd.PerRow
+                    + 2 * WireCrowd.PerRow + Math.Clamp((int)(CrowdShotAngle / (MathF.PI * 0.5f) % 1f * WireCrowd.PerRow), 0, WireCrowd.PerRow - 1);
+                V3 at = Seat(seat, ring, out _, out _);
+                V3 c = new V3(ring * 0.5f, 0f, ring * 0.5f);
+                V3 toward = new V3(at.X - c.X, 0f, at.Z - c.Z).Normalized;
+                pos = c - toward * 60f + V3.Up * 230f;
+                target = at + V3.Up * 40f;
+                fov = 58f;
+                Camera.Position = pos; Camera.Target = target; Camera.FovDegrees = fov; // a cut, not a pan
+                CrowdShot -= dt;
+                _cameraStarted = true;
+                return;
+            }
             switch (Mode)
             {
                 case CameraMode.Side:
@@ -293,6 +311,8 @@ namespace Coachbots.PunchWire
         private static readonly float[] MeepleUp = { 6, 57, 7.5f, 50, 5, 47, 9, 63, 14.5f, 61, 10, 38, 10, 14, 12, 0, 4, 0 };
         private const int MeepleHalf = 9, MeeplePoints = MeepleHalf * 2 + 2;
         private const float MeepleDepth = 4.5f;
+        /// <summary>A booing crowd's colour (phase 12).</summary>
+        private static readonly Rgba AngryRed = new Rgba(1f, 0.18f, 0.12f, 1f);
 
         private readonly List<(float depth, int index)> _crowdOrder = new List<(float, int)>(WireCrowd.Count);
         private readonly V3[] _front = new V3[MeeplePoints], _back = new V3[MeeplePoints];
@@ -347,11 +367,37 @@ namespace Coachbots.PunchWire
             float tall = 1.05f * (1f - 0.14f * slump);
             float lean = slump * 10f;
             float sway = MathF.Sin(_time * 1.3f + phase) * 1.5f * (1f + Excitement);
+            // Phase 12: booing (fists up and shaking, stamping), bored (arms folded, sat back), the slow handclap, the wave.
+            float angry = who.Angry;
+            if (angry > 0.05f)
+            {
+                float shake = MathF.Sin(_time * 19f + phase * 3f);
+                arms = MathF.Max(arms, angry * (0.75f + 0.2f * shake));
+                jump = MathF.Max(jump * (1f - angry), angry * MathF.Abs(MathF.Sin(_time * 7f + phase)) * 5f);
+                sway += shake * 2.5f * angry;
+                slump *= 1f - angry; tall = MathF.Max(tall, 1.05f * (1f - 0.14f * slump)); lean = -3f * angry;
+            }
+            else if (who.Clapping)
+            {
+                float clap = MathF.Abs(MathF.Sin(_time * MathF.PI * 0.8f)); // slow, together: the whole house on one beat
+                arms = 0.35f + 0.25f * clap;
+                jump = 0f; sway = 0f;
+            }
+            else if (who.Bored)
+            {
+                arms = 0f; jump = 0f; sway *= 0.3f; lean = -6f; tall = 1.0f;
+            }
+            if (who.Wave > 0.02f)
+            {
+                jump = MathF.Max(jump, who.Wave * 26f);
+                arms = MathF.Max(arms, who.Wave);
+            }
 
             // Its colour: the fighter it's rooting for (neutrals stay grey), faded with distance.
             float fade = Math.Clamp(0.95f - depth / 2400f, 0.3f, 0.75f) * (0.75f + 0.25f * ((i * 7) % 5) / 4f);
             Rgba colour = who.Side >= 0 ? Rgba.Lerp(Style.Crowd, Style.Fighters[who.Side], who.Tint * (0.55f + 0.45f * MathF.Abs(mood))) : Style.Crowd;
-            colour = colour.Scaled(fade * (0.8f + 0.35f * up));
+            if (angry > 0.05f) colour = Rgba.Lerp(colour, AngryRed, angry * 0.75f);
+            colour = colour.Scaled(fade * (0.8f + 0.35f * MathF.Max(up, angry)));
 
             for (int k = 0; k < MeeplePoints; k++)
             {

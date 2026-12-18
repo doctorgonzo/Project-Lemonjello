@@ -47,6 +47,8 @@ namespace Coachbots.Dev
                 C("misheard", "hans up and jap", null, null, (o, r) => o.Guard == Guard.High && o.Focus == Focus.WorkJab),
                 // Phase 10: fouls by order, words for the ref, and the clean phrases that only sound dirty.
                 C("at the ref", "ref! he's hitting him in the fucking nuts!", null, null, (o, r) => o.Complain == FoulKind.LowBlow && o.Dirty == DirtyLevel.Clean && o.Aggression == Aggression.Steady),
+                C("play to the crowd", "he's got nothing left, ham it up, give the crowd a show", null, null, (o, r) => o.Showboat),
+                C("no more clowning", "quit clowning around and fucking fight him", null, new PunchOrders { Showboat = true }, (o, r) => !o.Showboat),
                 C("use your head", "use your head on him when you get inside", null, null, (o, r) => o.Foul == FoulKind.Headbutt && o.Dirty != DirtyLevel.Clean),
                 C("go low is the body", "go low, go downstairs", null, null, (o, r) => o.Target == Target.Body && o.Dirty == DirtyLevel.Clean),
                 C("keep it clean", "no more of that shit, keep it clean", null, new PunchOrders { Dirty = DirtyLevel.Dirty, Foul = FoulKind.Headbutt }, (o, r) => o.Dirty == DirtyLevel.Clean),
@@ -66,7 +68,7 @@ namespace Coachbots.Dev
                 ran++;
                 ms += r.Milliseconds;
                 if (!r.Success) { Console.WriteLine($"   [FAIL] {c.Name}: {r.Error}"); continue; }
-                PunchOrders o = PunchVoice.FromWire(m.Fighters[0].Orders, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt, r.Head, r.Dirty, r.Foul, r.Complain);
+                PunchOrders o = PunchVoice.FromWire(m.Fighters[0].Orders, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt, r.Head, r.Dirty, r.Foul, r.Complain, r.Showboat);
                 PunchReply reply = PunchVoice.ReplyFromWire(r.Reply, PunchReply.GotIt);
                 bool ok = c.Expect(o, reply);
                 if (ok) pass++;
@@ -104,7 +106,7 @@ namespace Coachbots.Dev
                 PunchCornerResult r = tr.TranslateAsync(msg).GetAwaiter().GetResult();
                 ms += r.Milliseconds;
                 if (!r.Success) { Console.WriteLine($"   [FAIL] {c.name}: {r.Error}"); continue; }
-                PunchOrders o = PunchVoice.FromWire(m.Fighters[0].Orders, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt, r.Head, r.Dirty, r.Foul, r.Complain);
+                PunchOrders o = PunchVoice.FromWire(m.Fighters[0].Orders, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt, r.Head, r.Dirty, r.Foul, r.Complain, r.Showboat);
                 string clean = Coachbots.Audio.Speech.Clean(r.Phonemes);
                 int words = (r.Say ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
                 int raw = (r.Phonemes ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;

@@ -17,6 +17,18 @@ namespace Coachbots.PunchWire
         /// <summary>The sign it's holding up (null: none) and for how much longer.</summary>
         public string Sign;
         public float SignLeft;
+        /// <summary>Phase 12: 0-1, booing and shaking its fists (at a fighter, or the ref).</summary>
+        public float Angry;
+        /// <summary>Phase 12: bored stiff (arms folded), or doing the slow handclap.</summary>
+        public bool Bored, Clapping;
+        /// <summary>Phase 12: 0-1, up out of its seat for the Mexican wave.</summary>
+        public float Wave;
+        /// <summary>Phase 12 (fixed): where it sits between the two fighters' fans, 0 (red's end) to 1 (blue's), clumped round the arena.</summary>
+        public float Lean;
+        /// <summary>Phase 12 (fixed): 0-1, how quick it is to boo.</summary>
+        public float Temper;
+        /// <summary>Phase 12: seconds it has wanted to change sides (it goes when this passes its delay: the ripple).</summary>
+        public float Pull;
     }
 
     /// <summary>
@@ -48,17 +60,39 @@ namespace Coachbots.PunchWire
         {
             _rng = new Random(seed * 7 + 3);
             _names[0] = name0; _names[1] = name1;
+            // Fans sit together: a lean that runs round the arena (red's end, blue's end) with some mixing, ranked so
+            // the share behind each fighter maps straight onto seats.
+            double phase = _rng.NextDouble() * Math.PI * 2;
+            var raw = new (double v, int i)[Count];
+            for (int i = 0; i < Count; i++) raw[i] = (Math.Cos(Angle(i) + phase) * 0.7 + (_rng.NextDouble() - 0.5) * 1.1, i);
+            Array.Sort(raw, (a, b) => a.v.CompareTo(b.v));
+            for (int r = 0; r < Count; r++) People[raw[r].i].Lean = (r + 0.5f) / Count;
             for (int i = 0; i < Count; i++)
             {
-                double r = _rng.NextDouble();
-                People[i] = new Spectator
-                {
-                    Side = r < 0.36 ? 0 : r < 0.72 ? 1 : -1,
-                    Loyalty = 0.25f + 0.75f * (float)_rng.NextDouble(),
-                };
-                People[i].Tint = People[i].Side >= 0 ? 1f : 0f;
+                ref Spectator p = ref People[i];
+                p.Side = SideFor(p.Lean, PunchCrowd.StartBase, PunchCrowd.StartBase);
+                p.Loyalty = 0.25f + 0.75f * (float)_rng.NextDouble();
+                p.Temper = (float)_rng.NextDouble();
+                p.Tint = p.Side >= 0 ? 1f : 0f;
             }
         }
+
+        /// <summary>Where seat <paramref name="i"/> is round the ring, in radians (0 to 2 pi, a side at a time).</summary>
+        public static float Angle(int i)
+        {
+            int side = i / (Rows * PerRow), k = i % PerRow;
+            return (side + (k + 0.5f) / PerRow) * MathF.PI * 0.5f;
+        }
+
+        private static int SideFor(float lean, float red, float blue) => lean < red ? 0 : lean > 1f - blue ? 1 : -1;
+
+        /// <summary>Phase 12: the house, from the fight (null before the first update).</summary>
+        public PunchCrowd House { get; private set; }
+        /// <summary>Where the Mexican wave is round the arena (radians), while it's going.</summary>
+        public float WaveAt { get; private set; }
+        public bool WaveOn { get; private set; }
+        private float _rippleFrom;
+        private int _surgesSeen;
 
         public int Fans(int side)
         {
@@ -90,21 +124,56 @@ namespace Coachbots.PunchWire
             CheckHurt(m, 0, ref _hurtCalled0);
             CheckHurt(m, 1, ref _hurtCalled1);
 
+            // Phase 12: the house decides who's behind whom and who's booing; each seat follows, a beat behind the
+            // seats nearer where the swing started (so a swing travels round the arena).
+            PunchCrowd h = House = m.Crowd;
+            if (h.Surges != _surgesSeen)
+            {
+                _surgesSeen = h.Surges;
+                _rippleFrom = h.SurgeAt * 0.618034f % 1f * MathF.PI * 2f;
+            }
+            float sup0 = h.Support[0], sup1 = h.Support[1];
+            float boo0 = 1f - sup0 > 0.01f ? h.Booing(0) / (1f - sup0) : 0f, boo1 = 1f - sup1 > 0.01f ? h.Booing(1) / (1f - sup1) : 0f;
+            float surge = h.SurgeSide >= 0 ? h.SurgeStrength : 0f;
+            // The wave: a bored house (not yet the handclap) sends one round; it stops when something happens.
+            WaveOn = h.Dull > 0.3f && h.Dull < 0.55f && m.Phase == PunchPhase.Fighting;
+            if (WaveOn) WaveAt = (WaveAt + dt * 1.1f) % (MathF.PI * 2f);
+
             float relax = 1f - MathF.Exp(-dt * 0.8f);
-            float drift = dt * 0.08f;
             int signs = 0;
             for (int i = 0; i < Count; i++)
             {
                 ref Spectator s = ref People[i];
-                // Sentiment shifts: neutrals go to a dominant fighter; the loyal-light give up on a beaten one.
-                if (s.Side < 0 && MathF.Abs(Dominance) > 0.35f && _rng.NextDouble() < drift * MathF.Abs(Dominance) * (1.2f - s.Loyalty))
-                    s.Side = Dominance > 0f ? 0 : 1;
-                else if (s.Side >= 0 && Leading(s.Side) < -0.6f && _rng.NextDouble() < drift * 0.6f * (1f - s.Loyalty))
-                    s.Side = -1;
-                s.Tint += ((s.Side >= 0 ? 1f : 0f) - s.Tint) * (1f - MathF.Exp(-dt * 1.5f));
+                int want = SideFor(s.Lean, sup0, sup1);
+                if (want != s.Side)
+                {
+                    float gap = MathF.Abs(Angle(i) - _rippleFrom);
+                    gap = MathF.Min(gap, MathF.PI * 2f - gap);
+                    s.Pull += dt;
+                    if (s.Pull >= 0.1f + 0.55f * gap + 0.2f * s.Loyalty) { s.Side = want; s.Pull = 0f; }
+                }
+                else s.Pull = 0f;
+                s.Tint += ((s.Side >= 0 ? 1f : 0f) - s.Tint) * (1f - MathF.Exp(-dt * 3f));
 
-                // The more its fighter is winning (or losing), the more it shows.
-                float baseline = s.Side >= 0 ? Leading(s.Side) * 0.55f : 0f;
+                // Angry: at a fighter it isn't behind, or at the ref; quick tempers first.
+                float angry = 0f;
+                if (s.Side != 0 && s.Temper < boo0) angry = 1f;
+                if (s.Side != 1 && s.Temper < boo1) angry = 1f;
+                if (s.Temper < h.RefAnger * (s.Side >= 0 && m.Result != null && m.Result.Winner == s.Side ? 0.2f : 1f)) angry = 1f;
+                s.Angry += (angry - s.Angry) * (1f - MathF.Exp(-dt * 4f));
+                s.Clapping = h.SlowHandclap && s.Angry < 0.5f;
+                s.Bored = h.Dull > 0.3f && !s.Clapping && s.Angry < 0.5f;
+                if (WaveOn)
+                {
+                    float gap = MathF.Abs(Angle(i) - WaveAt);
+                    gap = MathF.Min(gap, MathF.PI * 2f - gap);
+                    s.Wave = MathF.Exp(-gap * gap / 0.06f);
+                }
+                else s.Wave *= MathF.Exp(-dt * 4f);
+
+                // The more its fighter is winning (or surging), the more it shows; booing isn't cheering.
+                float baseline = s.Side >= 0 ? Leading(s.Side) * 0.45f + (h.SurgeSide == s.Side ? surge * 0.8f : h.SurgeSide >= 0 ? -surge * 0.4f : 0f) : 0.3f * h.Heat - 0.15f;
+                baseline -= 0.5f * s.Angry;
                 s.Mood += (baseline - s.Mood) * relax;
                 s.Mood = Math.Clamp(s.Mood, -1f, 1f);
 

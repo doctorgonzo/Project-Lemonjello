@@ -379,7 +379,17 @@ Watch fights you aren't coaching and bet on them with play money. During each ro
    - The wallet survives a restart.
    - Betting leaves the fight unchanged (same state hash).
 
-### Phase 11 status (2026-12-17): in progress
+### Phase 11 status (2026-12-17): done
+- **Online half** (built in parallel, merged): protocol 12, the server's book and per-account wallets (`DATA/punch-wallets.json`), up to 12 watchers a fight, and live Listen in.
+  - Voice is 8 kHz 4-bit ADPCM, about 32 kbps; it's relayed only to watchers who listen, never to the coaches, and never stored. Coaches can opt out.
+  - Online watchers get the same betting HUD as the AI card.
+- **Known gaps:**
+  - Mic plus dictation together is untested on real hardware.
+  - The first 100-300 ms of each listen-in transmission is probably clipped. The mic only opens while the button is held, by design; keeping it open would fix the clip but break that rule.
+  - The 12-watcher check isn't atomic: two joins at the same moment could make 13.
+- **Thin markets:** the method and round markets are thin because KOs are rare (about 2% in many matchups), so they mostly price at 1.01 and 51. That's a designer call for later.
+
+### Phase 11 progress notes
 - **Done**:
   - The betting core: wallet, markets, simulated odds, flash bets, settling. SimRunner `punch-bets` is all green; `punch-p11 [fights] [sims]` prints calibration.
   - Spectator mode offline: SPECTATE · THE BOOK on the menu runs a 5-fight AI card with the board, stakes, the slip, flash bets (click or 1-3), and THE BOOKIE (name confirmed by the designer; a wire portrait with a bowler hat and cigar, and an 8-bit voice). The wallet is saved in PlayerPrefs.
@@ -395,7 +405,24 @@ Watch fights you aren't coaching and bet on them with play money. During each ro
 - **Balance finding**: a computer corner's protect-yourself plan (under 35% health) is too strong in some matchups. Oren Tull goes from 5% to win when healthy to 57% once hurt, against The Echo. It's not a betting bug (with fixed orders the prices behave), but it's worth a balance pass.
 - **In progress**: the online half (protocol 12, server-held wallets and bets, the 12-watcher cap, live voice Listen in), built in parallel.
 
-## Phase 12: a crowd worth watching (planned 2026-12-17)
+## Phase 12: a crowd worth watching (done 2026-12-17)
+- **Status:** built as planned, with these numbers.
+  - The lift is 5%, and only while the house surges for a fighter (65%+ behind him). A steady lift for whoever leads killed comebacks: with 10% the right advice against Mo Kettle fell from 52% to 43%.
+  - Over 60 fights:
+    - A full swing happens in 22.
+    - The whole house turns in about 5 of 60 ordinary fights, and 9 of 16 dirty fights with a blind ref.
+    - Surges settle within 30 s.
+- **Showboating:**
+  - LEFTY DUARTE is the showman (a default; the designer can move it).
+  - Voice: "showboat", "play to the crowd", "ham it up", "stop showing off".
+  - The AI has a `showboat` field.
+- **The crowd's look:** seats follow the house with a ripple; angry is red with fists up, bored has arms folded; plus the slow handclap, the wave, and 1.5 s crowd cuts.
+- **The crowd's sound:**
+  - Chants use a rough name-to-speech reading; the player's own fighter gets "LET'S GO".
+  - Boos, gasps, and the count-along.
+- **The version on the title screens** is 69420.<phase>, from `BuildInfo`.
+
+### Phase 12 plan (as agreed)
 Designer's calls: surges that settle; anger from missed fouls, stalling, bad calls and showboating; a small lift for the fighter the house is behind; name chants, crowd camera cuts and the Mexican wave. No crowd meter.
 
 - **In the sim, not the viewer** (`Punch/PunchCrowd.cs`). The lift means the crowd changes the fight, so it must be deterministic. It also rides in snapshots, so betting prices and online mirrors see the same crowd. It's an aggregate model (cheap enough for 400 pricing sims):
@@ -412,7 +439,7 @@ Designer's calls: surges that settle; anger from missed fouls, stalling, bad cal
   - Stalling: a low output window of about 10 s gets the slow handclap, then boos at both.
   - Bad calls: a robbery on the cards (the loser landed and hurt more), an early stoppage (the stopped man still above 40% health), or a soft deduction (a point off for holding).
   - Showboating: his fans love it, and everyone else gets livid.
-- **The lift** (small): with 60%+ of the house behind him and not booing him, a fighter gets up to +15% stamina recovery and a little more heart getting up from a knockdown. Nothing for the booed fighter: no penalty.
+- **The lift** (small): with 65%+ of the house behind him and not booing him, a fighter gets up to +5% stamina recovery while the house surges for him (a settings slider; 0 = pure spectacle). Nothing for the booed fighter: no penalty.
 - **Showboating** (new): an order ("showboat", "play to the crowd", "get them going") that has him drop his hands and wave the other man in between exchanges.
   - It's a real risk, with his guard down while he does it.
   - Flashy rivals use it when they're well ahead.

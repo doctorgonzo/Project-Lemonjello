@@ -106,6 +106,9 @@ namespace Coachbots.Punch
         public readonly int[] CutCause = new int[2];
         /// <summary>Points off this round (the cards), clinches started this round (holding), clean shots eaten in a row without answering (and when the last one landed).</summary>
         public int PointsOffThisRound, ClinchesThisRound, StunShots, LastCleanHitTick = -99999;
+        /// <summary>Phase 12: showing off right now (hands down, waving him in), and the tick he may do it again.</summary>
+        public bool Showboating;
+        public int NextShowboatAt;
         public Defense Defense;
         public int DefenseFrom, DefenseUntil;
         public bool Moving;

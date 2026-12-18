@@ -167,6 +167,7 @@ namespace Coachbots.PunchViewer
 
             if (Time.unscaledTime < _noteUntil) _canvas.Text(_note, new Vector2(0f, -462f), 13f, NeonPalette.Amber, TextAlign.Center, 0.5f);
             _canvas.Text("CLICK TO CHOOSE  ·  KEYS WORK TOO: ARROWS, ENTER, ESC", new Vector2(0f, -490f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            _canvas.Text(BuildInfo.Label, new Vector2(-HalfW + 24f, -520f), 8f, NeonPalette.WithAlpha(NeonPalette.TextDim, 0.6f), TextAlign.Left, 0f);
         }
 
         /// <summary>A menu panel: hovering picks it, clicking it does its thing (null: its own buttons do).</summary>

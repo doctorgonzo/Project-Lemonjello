@@ -31,7 +31,7 @@ namespace Coachbots.Dev
             if (args.Length > 0 && args[0] == "punch-hash") return NetChecks.PunchHashes(args);
             if (args.Length > 0 && args[0] == "punch-p9") return PunchDefenceChecks.Stats(args);
             if (args.Length > 0 && args[0] == "punch-p11") return PunchBetChecks.Calibration(args);
-            if (args.Length > 0 && args[0] == "punch-p12") return PunchCrowdChecks.Probe(args);
+            if (args.Length > 0 && args[0] == "punch-p12") return PunchHouseChecks.Probe(args);
             if (args.Length > 0 && args[0] == "punch-p10") return PunchFoulChecks.Stats(args);
             if (args.Length > 0 && args[0] == "salvo-play") { SalvoSeriesChecks.Play(args.Length > 1 && int.TryParse(args[1], out int ps) ? ps : 1, args.Length > 2 && int.TryParse(args[2], out int pb) ? pb : 3); return 0; }
             if (args.Length > 0 && args[0] == "robin-cpu")

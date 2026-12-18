@@ -445,7 +445,7 @@ namespace Coachbots.Settings
             ["PunchConfig.TicksPerCount"] = "Ticks per number of the referee's count.",
             ["PunchConfig.RestStamina"] = "Gas regained between rounds.",
             ["PunchConfig.RestHealth"] = "Health regained between rounds.",
-            ["PunchConfig.CrowdLift"] = "The most extra stamina a fighter gets back with the whole house behind him (0.1 = 10% more), and a little more heart getting up. 0 makes the crowd pure spectacle.",
+            ["PunchConfig.CrowdLift"] = "The most extra stamina a fighter gets back with the whole house behind him (0.05 = 5% more), only while the house is surging for him (65%+ behind). 0 makes the crowd pure spectacle.",
             ["PunchConfig.RestInjury"] = "Eye, cheek and rib damage healed between rounds (each, 0-1).",
             ["PunchConfig.BreakSeconds"] = "Seconds in the corner between rounds (design: 40). The bell waits while coach and fighter are mid-sentence.",
             ["PunchConfig.OrderCooldownSeconds"] = "During a round, the corner can be heard once every this many seconds (designer: 3).",

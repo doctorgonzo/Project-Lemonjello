@@ -123,11 +123,14 @@ namespace Coachbots.PunchViewer
             // The crowd: a murmur in the menu and the corner, louder and brighter as the fight heats up.
             if (_crowdOut != null)
             {
-                float target = _screen == Screen.Menu ? 0.05f : InBreak ? 0.09f : 0.1f + 0.32f * Mathf.Clamp01(_excitement / 1.2f);
+                float heat = _screen == Screen.Fight && _match != null ? _match.Crowd.Heat : 0f; // phase 12: the house's own temperature
+                float target = _screen == Screen.Menu ? 0.05f : InBreak ? 0.09f + 0.08f * heat : 0.1f + 0.32f * Mathf.Clamp01(Mathf.Max(_excitement / 1.2f, heat));
                 if (_paused) target *= 0.4f;
                 _crowdOut.volume = Mathf.MoveTowards(_crowdOut.volume, target * _soundVolume, Time.unscaledDeltaTime * 0.8f);
                 _crowdOut.pitch = Mathf.MoveTowards(_crowdOut.pitch, 0.95f + 0.12f * Mathf.Clamp01(_excitement), Time.unscaledDeltaTime * 0.5f);
             }
+
+            UpdateCrowdSound();
 
             if (_commentary != null && _screen == Screen.Fight && _introLeft <= 0f && _commentary.Update(_match))
                 _commentaryUntil = Time.unscaledTime + 4f;
