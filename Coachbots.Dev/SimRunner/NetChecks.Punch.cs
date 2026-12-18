@@ -20,6 +20,7 @@ namespace Coachbots.Dev
         {
             Console.WriteLine("== Punch! online: the client's copy of the fight");
             PunchMirrorChecks(check);
+            PunchListenCodecChecks(check);
             using var oauth = new FakeOAuth();
             using var data = new TempDir();
             ServerProcess server = ServerProcess.Start(oauth, data.Path, out string why);
@@ -29,9 +30,19 @@ namespace Coachbots.Dev
             {
                 using var auth = new AuthClient(server.HttpBase);
                 PunchNetChecks(check, server, auth).GetAwaiter().GetResult();
+                long chips = PunchBetNetChecks(check, server, auth).GetAwaiter().GetResult();
+                // The wallet lives with the account on the server: it's still there after a restart.
+                server.Dispose();
+                server = ServerProcess.Start(oauth, data.Path, out why);
+                check($"the Punch! test server starts again on the same data{(server == null ? ": " + why : "")}", server != null);
+                if (server != null)
+                {
+                    using var auth2 = new AuthClient(server.HttpBase);
+                    PunchWalletRestartCheck(check, server, auth2, chips).GetAwaiter().GetResult();
+                }
             }
             catch (Exception e) { check($"Punch! online checks ran without an exception ({e.GetType().Name}: {e.Message})", false); }
-            finally { server.Dispose(); }
+            finally { server?.Dispose(); }
         }
 
         /// <summary>`punch-hash [seed]`: a fight with standing orders, hashed at fixed ticks (paste the same loop into Unity to compare).</summary>
@@ -188,6 +199,13 @@ namespace Coachbots.Dev
             public readonly List<PunchOrdersInfo> Orders = new List<PunchOrdersInfo>();
             public readonly List<string> Errors = new List<string>();
             public int Starts;
+            // Phase 11: betting and listen-in.
+            public readonly List<PunchBoard> Boards = new List<PunchBoard>();
+            public readonly List<FlashQuestion> Flashes = new List<FlashQuestion>();
+            public readonly List<PunchBookInfo> Books = new List<PunchBookInfo>();
+            public readonly List<PunchVoiceChunk> VoiceIn = new List<PunchVoiceChunk>();
+            public int Listeners = -1;
+            public PunchBookInfo Book => Books.Count > 0 ? Books[Books.Count - 1] : null;
 
             public PunchView(TestClient c, string who) { Client = c; Who = who; }
 
@@ -215,6 +233,11 @@ namespace Coachbots.Dev
                     case MsgType.PunchStart: Mirror = new PunchMirror(PunchCodec.ReadStart(body)); Starts++; Corners.Clear(); Orders.Clear(); break;
                     case MsgType.PunchOrders: { PunchOrdersInfo o = PunchCodec.ReadOrders(body); Orders.Add(o); Mirror?.Add(o); break; }
                     case MsgType.PunchCorner: Corners.Add(PunchCodec.ReadCorner(body)); break;
+                    case MsgType.PunchBoard: Boards.Add(PunchBetCodec.ReadBoard(body)); break;
+                    case MsgType.PunchFlash: Flashes.Add(PunchBetCodec.ReadFlash(body)); break;
+                    case MsgType.PunchBook: Books.Add(PunchBetCodec.ReadBook(body)); break;
+                    case MsgType.PunchVoiceOut: VoiceIn.Add(PunchVoiceCodec.ReadVoiceOut(body)); break;
+                    case MsgType.PunchListeners: Listeners = body.ReadInt32(); break;
                     case MsgType.PunchClock:
                         Clock = PunchCodec.ReadClock(body);
                         if (Mirror != null) { Mirror.SetClock(Clock); Mirror.Advance(); }

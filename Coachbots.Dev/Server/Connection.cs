@@ -32,6 +32,8 @@ namespace Coachbots.Server
         /// <summary>The signed-in account, or null for a watcher who hasn't signed in.</summary>
         public User User { get; private set; }
         public IGameRoom Room { get; internal set; }
+        /// <summary>Punch!: this player lets watchers hear their voice (off until their game says, from its opt-out setting).</summary>
+        public bool ShareVoice { get; private set; }
 
         /// <summary>The player's address (the real one when behind the tunnel; see HostInfo.ClientIp).</summary>
         public string Ip { get; }
@@ -159,7 +161,7 @@ namespace Coachbots.Server
                 case MsgType.Watch:
                 {
                     string id = Codec.ReadString(body, 16) ?? "";
-                    if (!_lobby.Watch(this, id)) Send(Codec.Error($"no room '{id}'"));
+                    Reply(_lobby.Watch(this, id));
                     break;
                 }
                 case MsgType.Leave: _lobby.Leave(this); break;
@@ -219,6 +221,28 @@ namespace Coachbots.Server
                 case MsgType.CancelCoach: Reply(Room == null ? "not in a room" : Room.CancelCoach(this)); break;
                 case MsgType.VoteRematch: { bool yes = body.ReadBoolean(); Reply(Room == null ? "not in a room" : Room.VoteRematch(this, yes)); break; }
                 case MsgType.GetBotCode: { string id = Codec.ReadString(body, 128); Send(Codec.BotCode(_lobby.BotCode(User, id))); break; }
+                // Punch! phase 11 (protocol 12): betting and listen-in.
+                case MsgType.PunchBet:
+                {
+                    (Punch.BetMarket market, int option, long stake) = PunchBetCodec.ReadBet(body);
+                    Reply(Room is PunchRoom pr ? pr.Bet(this, market, option, stake) : "bets are on Punch! fights");
+                    break;
+                }
+                case MsgType.PunchFlashAnswer:
+                {
+                    (int round, int option) = PunchBetCodec.ReadFlashAnswer(body);
+                    Reply(Room is PunchRoom pr ? pr.AnswerFlash(this, round, option) : "bets are on Punch! fights");
+                    break;
+                }
+                case MsgType.PunchListen: { bool on = body.ReadBoolean(); Reply(Room is PunchRoom pr ? pr.Listen(this, on) : "listening in is for Punch! fights"); break; }
+                case MsgType.PunchVoiceShare: ShareVoice = body.ReadBoolean(); break;
+                case MsgType.PunchVoice:
+                {
+                    // Never logged and never stored: relayed (or dropped) at once.
+                    PunchVoiceChunk chunk = PunchVoiceCodec.ReadVoice(body);
+                    (Room as PunchRoom)?.Voice(this, chunk);
+                    break;
+                }
                 case MsgType.Hello: Send(Codec.Error("already said hello")); break;
                 default: Send(Codec.Error("unknown message")); break;
             }

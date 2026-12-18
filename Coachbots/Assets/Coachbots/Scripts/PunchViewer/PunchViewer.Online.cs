@@ -29,7 +29,7 @@ namespace Coachbots.PunchViewer
             if (_online == null)
             {
                 string server = string.IsNullOrEmpty(PunchLaunch.ServerBase) ? "http://localhost:5280" : PunchLaunch.ServerBase;
-                _online = new PunchOnline(server, PunchLaunch.Token);
+                _online = new PunchOnline(server, PunchLaunch.Token, ShareVoicePref);
             }
             _screen = Screen.Lobby;
         }
@@ -83,6 +83,7 @@ namespace Coachbots.PunchViewer
             _accumulator = 0f; _eventsSeen = 0; _excitement = 0.2f; _breakLeft = 0f; _introLeft = IntroSeconds; _cardFlash = 0f; _roundBanner = 0f;
             _onlinePhase = m.Clock.Phase; _onlineRound = 1; _speed = 1f; _paused = false;
             _screen = Screen.Fight;
+            ListenFightStarted(); // phase 11: the one-time notice, fresh captions
         }
 
         /// <summary>Online, the fight moves with the server: a few ticks a frame toward its clock, a little faster when behind.</summary>
@@ -121,6 +122,7 @@ namespace Coachbots.PunchViewer
         /// <summary>A line from either corner. Ours: the fighter answers in its voice. Theirs: across the ring.</summary>
         private void CornerHeard(PunchCornerInfo c)
         {
+            ListenCaption(c); // phase 11: captions for watchers listening in
             bool ours = c.Fighter == _me;
             string reply = c.Reply != PunchCornerInfo.NoReply ? PunchVoice.ReplyText((PunchReply)c.Reply) : null;
             if (ours)
@@ -235,7 +237,7 @@ namespace Coachbots.PunchViewer
                     if (on) _canvas.FillRect(row.min, row.max, NeonPalette.WithAlpha(NeonPalette.Amber, 0.1f));
                     Color col = on ? NeonPalette.Amber : NeonPalette.Bright;
                     _canvas.Text(r.Name, new Vector2(min.x + 40f, y), 16f, col, TextAlign.Left, on ? 0.6f : 0.2f);
-                    _canvas.Text($"{r.Humans}/2 CORNERS  ·  {r.Watchers} WATCHING  ·  {(r.State == 1 ? "FIGHTING" : "WAITING")}", new Vector2(max.x - 40f, y), 11f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+                    _canvas.Text($"{r.Humans}/2 CORNERS  ·  {r.Watchers}/{PunchRoomRules.MaxWatchers} WATCHING  ·  {(r.State == 1 ? "FIGHTING" : "WAITING")}", new Vector2(max.x - 40f, y), 11f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
                     string id = r.Id;
                     HitArea(row, () => _online.Join(id));
                     y -= 52f;
@@ -244,6 +246,7 @@ namespace Coachbots.PunchViewer
                     ("NEW FIGHT", NeonPalette.Amber, (System.Action)(() => _online.CreateRoom(_onlineTitle)), 200f),
                     (_onlineTitle ? "TITLE FIGHT · 5 ROUNDS" : "3 ROUNDS", NeonPalette.Bright, (System.Action)(() => _onlineTitle = !_onlineTitle), 240f),
                     ("BACK", NeonPalette.Bright, (System.Action)CloseOnline, 140f));
+                DrawVoiceShareButton(-442f);
                 DrawLobbyHint("CLICK A FIGHT TO JOIN IT  ·  KEYS WORK TOO: ARROWS, ENTER, N, T, ESC");
                 return;
             }
@@ -268,7 +271,7 @@ namespace Coachbots.PunchViewer
                 int seat = i;
                 if (canTake) HitArea(corner, () => _online.TakeSeat(seat));
             }
-            _canvas.Text($"{room.Watchers} WATCHING", new Vector2(0f, -60f), 11f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            _canvas.Text($"{room.Watchers}/{PunchRoomRules.MaxWatchers} WATCHING", new Vector2(0f, -60f), 11f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
             if (room.LastReason.Length > 0) _canvas.Text("LAST FIGHT: " + room.LastReason, new Vector2(0f, -110f), 13f, NeonPalette.Text, TextAlign.Center, 0.2f);
             if (_online.Fighting) _canvas.Text("THE FIGHT IS ON", new Vector2(0f, -170f), 18f, NeonPalette.Red, TextAlign.Center, 0.6f);
 
@@ -288,6 +291,7 @@ namespace Coachbots.PunchViewer
             }
             buttons.Add(("LEAVE THE ROOM", NeonPalette.Bright, _online.LeaveRoom, 180f));
             ButtonRow(0f, -260f, 42f, 12f, buttons.ToArray());
+            DrawVoiceShareButton(-380f);
             if (waiting && _online.IsHost) DrawLobbyHint("START WHEN EVERY CORNER IS READY  ·  AN EMPTY CORNER IS THE COMPUTER'S");
         }
 

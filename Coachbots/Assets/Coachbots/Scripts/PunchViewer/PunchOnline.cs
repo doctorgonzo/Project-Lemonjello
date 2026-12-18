@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Coachbots.Net;
+using Coachbots.Punch;
 
 namespace Coachbots.PunchViewer
 {
@@ -30,9 +31,41 @@ namespace Coachbots.PunchViewer
         public float NoteAt { get; private set; }
         public string Failure => _net == null ? "not connected" : _net.Closed ? (_net.Failure ?? "disconnected") : null;
 
-        public PunchOnline(string serverBase, string token)
+        // ------------------------------------------------------------ phase 11: betting and listen-in
+
+        /// <summary>The betting desk for the room's fight (watchers only; the UI talks to it as IPunchBetDesk).</summary>
+        public PunchOnlineDesk Desk { get; }
+        /// <summary>Coaches' voice chunks for a watcher listening in, oldest first (the viewer plays them).</summary>
+        public readonly Queue<PunchVoiceChunk> VoiceIn = new Queue<PunchVoiceChunk>();
+        /// <summary>Watchers listening in on the room (coaches see "N LISTENING").</summary>
+        public int Listeners { get; private set; }
+        /// <summary>This watcher wants to hear the corners (sent on joining each room, and when it changes).</summary>
+        public bool Listening { get; private set; }
+        /// <summary>The opt-out setting: may watchers hear this player's voice? Told to the server once it's welcomed us.</summary>
+        public bool ShareVoice { get; private set; }
+        private string _listenSentFor;
+
+        public void SetShareVoice(bool on)
+        {
+            ShareVoice = on;
+            if (Welcomed) Send(PunchBetCodec.VoiceShare(on));
+        }
+
+        public void SetListening(bool on)
+        {
+            Listening = on;
+            if (!on) VoiceIn.Clear();
+            if (Room != null && MySeat < 0) { Send(PunchBetCodec.Listen(on)); _listenSentFor = Room.Id; }
+        }
+
+        /// <summary>A coach's voice chunk, while the talk button is held (only when sharing).</summary>
+        public void SendVoice(PunchVoiceChunk c) { if (ShareVoice) Send(PunchVoiceCodec.Voice(c)); }
+
+        public PunchOnline(string serverBase, string token, bool shareVoice = true)
         {
             _server = serverBase; _token = token;
+            ShareVoice = shareVoice;
+            Desk = new PunchOnlineDesk(Send);
             _net = new NetClient(serverBase, token);
         }
 
@@ -57,17 +90,39 @@ namespace Coachbots.PunchViewer
                         Codec.WelcomeInfo w = Codec.ReadWelcome(body);
                         Welcomed = true; SignedIn = w.SignedIn; MyUserId = w.SignedIn ? w.UserId : null;
                         if (w.Protocol != Codec.ProtocolVersion) SetNote($"the server speaks protocol {w.Protocol}, this game {Codec.ProtocolVersion}: update one of them", now);
+                        Desk.SignedIn = w.SignedIn;
+                        Send(PunchBetCodec.VoiceShare(ShareVoice));
                         Send(Codec.ListRooms());
                         _nextList = now + 4f;
                         break;
                     }
                     case MsgType.RoomList: Rooms = Codec.ReadRoomList(body).FindAll(r => r.Mode == GameMode.Punch); break;
-                    case MsgType.RoomState: Room = Codec.ReadRoomState(body); break;
+                    case MsgType.RoomState:
+                        Room = Codec.ReadRoomState(body);
+                        Desk.Coach = MySeat >= 0;
+                        // A new room: say again whether we're listening in (the server forgets on leaving).
+                        if (Listening && MySeat < 0 && _listenSentFor != Room.Id) { Send(PunchBetCodec.Listen(true)); _listenSentFor = Room.Id; }
+                        break;
                     case MsgType.PunchStart:
                         Mirror = new PunchMirror(PunchCodec.ReadStart(body));
                         FightNumber++;
                         Corner.Clear();
+                        Desk.Reset();
+                        Desk.Mirror = Mirror;
+                        VoiceIn.Clear();
                         break;
+                    case MsgType.PunchBoard:
+                    case MsgType.PunchFlash:
+                    case MsgType.PunchBook:
+                        Desk.Take(Codec.TypeOf(msg), body);
+                        break;
+                    case MsgType.PunchVoiceOut:
+                    {
+                        PunchVoiceChunk v = PunchVoiceCodec.ReadVoiceOut(body);
+                        if (Listening && MySeat < 0) { VoiceIn.Enqueue(v); while (VoiceIn.Count > 60) VoiceIn.Dequeue(); }
+                        break;
+                    }
+                    case MsgType.PunchListeners: Listeners = body.ReadInt32(); break;
                     case MsgType.PunchOrders: Mirror?.Add(PunchCodec.ReadOrders(body)); break;
                     case MsgType.PunchClock: Mirror?.SetClock(PunchCodec.ReadClock(body)); _clockAt = now; break;
                     case MsgType.PunchCorner: Corner.Enqueue(PunchCodec.ReadCorner(body)); break;
@@ -98,6 +153,9 @@ namespace Coachbots.PunchViewer
             Send(Codec.Leave());
             Room = null; Mirror = null;
             Corner.Clear();
+            VoiceIn.Clear();
+            Desk.Reset(); Desk.Mirror = null; Desk.Coach = false;
+            _listenSentFor = null; Listeners = 0;
             Send(Codec.ListRooms());
         }
         public void TakeSeat(int seat) => Send(Codec.TakeSeat(seat));

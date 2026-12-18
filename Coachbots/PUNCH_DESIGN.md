@@ -359,6 +359,8 @@ Watch fights you aren't coaching and bet on them with play money. During each ro
   - The mic is recorded only while a coach holds push-to-talk, alongside the dictation. It's compressed and sent to the server, which relays it to watchers who are listening. It's **never stored**: no file, no log. Captions of the words and the fighter's 8-bit reply come with it.
   - Consent (designer): **on by default, with a setting to opt out**. The first time you play online, a notice says watchers can hear you and where to turn it off. An ON AIR light shows while you're heard, and "N LISTENING" shows by your name. A coach who opts out is text-only for listeners.
   - The other coach never hears you (that would hand him your plan); only watchers do.
+  - Built (protocol 12): 8 kHz mono 4-bit IMA ADPCM in ~160 ms chunks, about 32 kbps per coach; the mic only runs while the button's held and someone's listening; the server drops anything faster than real time. The opt-out is "WATCHERS HEAR MY VOICE" in the online room.
+- **Spectators per fight** (designer, 2026-12-17): up to 12; the coaches don't count. The 13th is told the fight's full, and the room list shows N/12.
 - **Clickable everything**: bet slip, stake buttons, flash answers (the keys 1, 2 and 3 work too), and the Listen in toggle.
 - **Stats**: a betting record (won, lost, biggest hit) and, signed in, a bankroll leaderboard.
 

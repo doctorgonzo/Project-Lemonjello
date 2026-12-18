@@ -53,6 +53,8 @@ namespace Coachbots.Server
         public ICornerText Corner { get; set; } = new FakeCornerText();
         /// <summary>Punch! rooms: the talk before the first bell, and the break between rounds (0 = the settings' BreakSeconds).</summary>
         public float PunchPreFightSeconds { get; set; } = 25f;
+        /// <summary>Punch! play-money wallets per account (phase 11); in memory unless Program gives it the data folder.</summary>
+        public PunchWallets Wallets { get; set; } = new PunchWallets(null, null);
         public float PunchBreakSeconds { get; set; }
         public float SalvoClockSeconds { get; set; } = 15f;
         public float SalvoGraceSeconds { get; set; } = 4f;
@@ -169,13 +171,15 @@ namespace Coachbots.Server
             return null;
         }
 
-        public bool Watch(Connection c, string id)
+        /// <summary>Joins a room as a watcher; null when in, otherwise why not (no such room, or a Punch! fight full of spectators).</summary>
+        public string Watch(Connection c, string id)
         {
-            if (!_rooms.TryGetValue((id ?? "").ToUpperInvariant(), out IGameRoom room) || room.Closed) return false;
-            if (c.Room == room) return true;
+            if (!_rooms.TryGetValue((id ?? "").ToUpperInvariant(), out IGameRoom room) || room.Closed) return $"no room '{id}'";
+            if (c.Room == room) return null;
+            if (room is PunchRoom punch && !punch.HasRoomFor(c)) return PunchRoomRules.Full;
             Leave(c);
             room.Add(c);
-            return true;
+            return null;
         }
 
         public void Leave(Connection c) => c.Room?.Remove(c);

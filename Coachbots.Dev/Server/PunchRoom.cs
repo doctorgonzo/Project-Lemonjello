@@ -21,7 +21,7 @@ namespace Coachbots.Server
     /// the fighter's AI, op "punch" in a round and "punch-break" on the stool), under the same budget and hourly limits.
     /// Clients replay the fight from its seed and the plans as they go in (PunchMirror), and everyone hears both corners.
     /// </summary>
-    public sealed class PunchRoom : IGameRoom
+    public sealed partial class PunchRoom : IGameRoom
     {
         private const string NotHere = "this is a Punch! room";
 
@@ -158,6 +158,7 @@ namespace Coachbots.Server
                     foreach (byte[] m in _history) c.Send(m);
                     c.Send(PunchCodec.Clock(new PunchClockInfo { Phase = _phase, Tick = _match.Tick, Round = _match.Round, Hash = _match.StateHash(), State = PunchCodec.StateOf(_match) }));
                 }
+                Joined(c); // phase 11: the book and the listeners
             }
         }
 
@@ -168,6 +169,7 @@ namespace Coachbots.Server
             {
                 _members.Remove(c);
                 if (c.Room == this) c.Room = null;
+                Left(c);
                 string uid = c.User?.Id;
                 if (uid != null && !IsConnected(uid))
                 {
@@ -177,7 +179,7 @@ namespace Coachbots.Server
                     if (_hostUserId == uid) PickNewHost();
                 }
                 close = _members.Count == 0;
-                if (close) { _closed = true; _fightId++; }
+                if (close) { VoidOpenBets(); _closed = true; _fightId++; }
                 else Changed();
             }
             if (close) _lobby.Close(this);
@@ -302,6 +304,7 @@ namespace Coachbots.Server
             ToAll(_history[0]);
             SyncOrders(PunchOrdersKind.Stool);
             SendClock();
+            OpenBook(); // phase 11: prices for the watchers, off this thread
             _ = Task.Run(() => RunFight(id));
         }
 
@@ -351,6 +354,7 @@ namespace Coachbots.Server
                             stepsSinceClock++;
                         }
                         if (_phase != PunchRoomPhase.Fighting || stepsSinceClock >= 6) { SendClock(); lastClock = now; stepsSinceClock = 0; }
+                        if (_phase == PunchRoomPhase.Fighting) MaybeAskFlash();
                         if (_phase == PunchRoomPhase.Over) { Finish(); return; }
                     }
                     else return;
@@ -409,6 +413,7 @@ namespace Coachbots.Server
                     if (_corners[i] != null) { _corners[i].Report = PunchCorner.Report(_match, i, _match.Round); _corners[i].Talk.Clear(); _corners[i].Late = null; }
                 OpenBell(_lobby.PunchBreakSeconds > 0f ? _lobby.PunchBreakSeconds : _match.Config.BreakSeconds);
                 Changed();
+                RoundOver(); // phase 11: flash answers settle, and the board is priced again from here
             }
         }
 
@@ -443,6 +448,7 @@ namespace Coachbots.Server
             _lastReason = r == null ? "" : PunchReport.Headline(_match);
             _lastWinnerName = _lastWinner >= 0 ? _start.Names[_lastWinner] : "";
             foreach (Corner k in _corners) if (k != null) k.Request = 0; // answers still on their way are dropped
+            SettleFight(); // phase 11
             _log.LogInformation("Room {Id}: Punch! fight over ({Reason})", Id, _lastReason);
             Changed();
         }
