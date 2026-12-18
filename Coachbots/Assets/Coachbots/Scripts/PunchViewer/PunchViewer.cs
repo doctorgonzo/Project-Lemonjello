@@ -170,6 +170,7 @@ namespace Coachbots.PunchViewer
             else if (_screen == Screen.Lobby) { if (Keyboard.current != null) LobbyKeys(Keyboard.current); }
             else { UpdateVoice(); HandleKeys(); }
             float dt = _paused || menu ? 0f : Time.deltaTime * _speed;
+            if (_spectating && (FlashWaiting || InBreak)) dt = Mathf.Min(dt, Time.deltaTime); // the book and the bookie's question get real seconds
             if (Online) AdvanceOnline(Time.deltaTime);
             else if (_screen != Screen.Lobby || _online?.Mirror?.Match != _match) Advance(dt);
             UpdateCorner();
@@ -200,7 +201,7 @@ namespace Coachbots.PunchViewer
             if (_introLeft > 0f)
             {
                 _introLeft -= dt;
-                if (_introLeft <= 0f) _preFightLeft = PreFightSeconds; // into the corner before the first bell
+                if (_introLeft <= 0f) _preFightLeft = _spectating ? SpectatorBookSeconds : PreFightSeconds; // into the corner (or the book) before the first bell
                 return;
             }
             if (_preFightLeft > 0f)

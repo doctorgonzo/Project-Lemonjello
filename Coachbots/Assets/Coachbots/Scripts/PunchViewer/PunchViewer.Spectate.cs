@@ -18,6 +18,10 @@ namespace Coachbots.PunchViewer
     {
         private const string WalletKey = "punch.wallet";
         private const int CardSize = 5;
+        private const float SpectatorBookSeconds = 45f;
+
+        /// <summary>An unanswered flash question still open: the fight runs at normal speed so it can be answered.</summary>
+        private bool FlashWaiting => _desk?.Flash != null && _desk.Flash.Answer < 0 && _match.Tick < _desk.Flash.LockTick;
         private static readonly long[] Stakes = { 10, 50, 100, 250, 1000 };
 
         private bool _spectating;
@@ -38,7 +42,7 @@ namespace Coachbots.PunchViewer
         private long _paidFlash;
         private FlashQuestion _shownFlash;
 
-        /// <summary>The bookie's name: a placeholder until the designer picks one.</summary>
+        /// <summary>The bookie's name (designer, 2026-12-17).</summary>
         private const string BookieName = "THE BOOKIE";
 
         private static PunchWallet LoadWallet() => PunchWallet.Load(PlayerPrefs.GetString(WalletKey, ""));
@@ -268,8 +272,8 @@ namespace Coachbots.PunchViewer
         {
             float x0 = -HalfW + 40f, x1 = x0 + 500f, top = 330f;
             PunchBoard b = _desk.Board;
-            int rows = b == null ? 1 : 3 + 3 + b.Odds[2].Length;
-            float bottom = top - 150f - rows * 34f;
+            // Height from the layout below: the header and stake (126), each market's title and gap (36), each option (34), the footer (34).
+            float bottom = b == null ? top - 110f : top - 126f - 3 * 36f - (b.Odds[0].Length + b.Odds[1].Length + b.Odds[2].Length) * 34f - 34f;
             Panel(new Vector2(x0, bottom), new Vector2(x1, top));
             _canvas.Text(PreFight ? "THE BOOK  ·  BEFORE THE BELL" : $"THE BOOK  ·  AFTER ROUND {_match.Round}", new Vector2(x0 + 20f, top - 30f), 13f, NeonPalette.Amber, TextAlign.Left, 0.4f);
             DrawChips(new Vector2(x1 - 20f, top - 30f), TextAlign.Right);
@@ -307,14 +311,16 @@ namespace Coachbots.PunchViewer
                     string label = $"{b.Labels[k][o]}";
                     Button(new Rect(x0 + 20f, y - 14f, 330f, 28f), label, c, () => PlaceBet((BetMarket)market, option), _desk.CanBet && !gone, 11f);
                     _canvas.Text(gone ? "-" : $"{b.Odds[k][o]:0.00}", new Vector2(x0 + 400f, y), 13f, gone ? NeonPalette.TextDim : NeonPalette.Amber, TextAlign.Center, 0.4f);
-                    _canvas.Text(gone ? "" : $"{b.Prob[k][o]:P0}", new Vector2(x1 - 30f, y), 9f, NeonPalette.TextDim, TextAlign.Right, 0f);
+                    long mine = Backed((BetMarket)k, o);
+                    _canvas.Text(mine > 0 ? $"ON {mine}" : gone ? "" : $"{b.Prob[k][o]:P0}", new Vector2(x1 - 20f, y), 9f, mine > 0 ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Right, mine > 0 ? 0.4f : 0f);
                     y -= 34f;
                 }
                 y -= 6f;
             }
-            if (_desk.Bets.Count > 0) _canvas.Text($"{OpenBets()} BETS ON  ·  {Staked():N0} CHIPS RIDING", new Vector2(x0 + 20f, bottom + 18f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
+            if (_desk.Bets.Count > 0) _canvas.Text($"{OpenBets()} BET{(OpenBets() == 1 ? "" : "S")} ON  ·  {Staked():N0} CHIPS RIDING", new Vector2(x0 + 20f, bottom + 18f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
         }
 
+        private long Backed(BetMarket market, int option) { long n = 0; foreach (PunchBet b in _desk.Bets) if (b.Market == market && b.Option == option && b.Status == BetStatus.Open) n += b.Stake; return n; }
         private int OpenBets() { int n = 0; foreach (PunchBet b in _desk.Bets) if (b.Status == BetStatus.Open) n++; return n; }
         private long Staked() { long n = 0; foreach (PunchBet b in _desk.Bets) if (b.Status == BetStatus.Open) n += b.Stake; return n; }
 
@@ -351,7 +357,7 @@ namespace Coachbots.PunchViewer
                     new Vector2(0f, -250f), 14f, right ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Center, 0.5f);
                 return;
             }
-            float w = 760f, cx = 0f, top = -200f, h = 150f;
+            float w = 760f, cx = 0f, top = -200f, h = 160f;
             Panel(new Vector2(cx - w * 0.5f, top - h), new Vector2(cx + w * 0.5f, top));
             int left = Mathf.Max(0, (q.LockTick - _match.Tick + _match.Config.TickRate - 1) / _match.Config.TickRate);
             bool locked = _match.Tick >= q.LockTick;
@@ -366,6 +372,7 @@ namespace Coachbots.PunchViewer
                 Color c = q.Options[o] == _match.Fighters[0].Name.ToUpperInvariant() ? NeonPalette.Teams[0] : q.Options[o] == _match.Fighters[1].Name.ToUpperInvariant() ? NeonPalette.Teams[1] : NeonPalette.Bright;
                 bool picked = q.Answer == o;
                 Button(new Rect(bx, top - 130f, bw, 44f), $"{o + 1}  {q.Options[o]}  ·  +{q.Pays[o]}", c, () => AnswerFlash(option), !locked && q.Answer < 0, 12f, picked);
+                if (picked) _canvas.Text("YOUR PICK", new Vector2(bx + bw * 0.5f, top - 142f), 9f, NeonPalette.Amber, TextAlign.Center, 0.5f);
                 bx += bw + 12f;
             }
         }

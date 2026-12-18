@@ -380,7 +380,7 @@ Watch fights you aren't coaching and bet on them with play money. During each ro
 ### Phase 11 status (2026-12-17): in progress
 - **Done**:
   - The betting core: wallet, markets, simulated odds, flash bets, settling. SimRunner `punch-bets` is all green; `punch-p11 [fights] [sims]` prints calibration.
-  - Spectator mode offline: SPECTATE · THE BOOK on the menu runs a 5-fight AI card with the board, stakes, the slip, flash bets (click or 1-3), and the bookie (placeholder name and look, 8-bit voice). The wallet is saved in PlayerPrefs.
+  - Spectator mode offline: SPECTATE · THE BOOK on the menu runs a 5-fight AI card with the board, stakes, the slip, flash bets (click or 1-3), and THE BOOKIE (name confirmed by the designer; a wire portrait with a bowler hat and cigar, and an 8-bit voice). The wallet is saved in PlayerPrefs.
 - **Calibration over 200 fights**:
 
   | Priced at | Won |
