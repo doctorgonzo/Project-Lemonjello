@@ -508,7 +508,8 @@ The designer asked for knockouts well above real life ("this is a video game"): 
 - **"The AI ignored me."** Prevented by the instant stance change, the spoken acknowledgement, and replies that name the physical limit when an order can't be fully carried out.
 
 ## Still open
-- The final name.
+- Nothing on the plan itself: every phase is built. The name is settled (Punch!, with the "!").
+- The designer hasn't yet reported on how the later phases feel in play.
 
 ## Fight music (2026-12-18)
 
