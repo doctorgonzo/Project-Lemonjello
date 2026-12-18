@@ -71,6 +71,18 @@ namespace Coachbots.Dev
                 }
                 return 0;
             }
+            if (args.Length > 1 && args[1] == "kos")
+            {
+                // How fights end: `punch-p12 kos [fights]`, computer corners on both sides, every style pairing in turn.
+                int k = args.Length > 2 ? int.Parse(args[2]) : 120;
+                var ms = Enumerable.Range(1, k).AsParallel().Select(i => Fight(Spec(i)).m).ToList();
+                foreach (var g in ms.GroupBy(m => m.Result.Ending).OrderByDescending(g => g.Count()))
+                    Console.WriteLine($"   {g.Key,-18} {g.Count(),4}  {100.0 * g.Count() / k,5:0.0}%");
+                var downs = ms.Select(m => m.Events.Count(e => e.Type == PunchEventType.Knockdown)).ToList();
+                Console.WriteLine($"   knockdowns a fight {downs.Average():0.00}; fights with one or more {downs.Count(d => d > 0)} of {k}");
+                Console.WriteLine($"   loser's health at the end: avg {ms.Where(m => m.Result.Winner >= 0).Average(m => m.Fighters[1 - m.Result.Winner].Health):0.0}");
+                return 0;
+            }
             int n = args.Length > 1 ? int.Parse(args[1]) : 60;
             var all = Enumerable.Range(1, n).Select(i => Fight(Spec(i)).w).ToList();
             Console.WriteLine($"{n} fights: full swing in {all.Count(w => w.FullSwings > 0)}, surges/fight {all.Average(w => w.Surges):0.0}, max support avg {all.Average(w => w.MaxSupport):P0}");

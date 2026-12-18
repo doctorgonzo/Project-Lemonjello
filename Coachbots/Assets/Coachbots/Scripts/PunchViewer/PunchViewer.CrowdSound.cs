@@ -13,6 +13,9 @@ namespace Coachbots.PunchViewer
     /// </summary>
     public sealed partial class PunchViewer
     {
+        /// <summary>Everything the crowd says (bed, boos, claps, chants, the count), against the rest of the sound: designer 2026-12-17, "turn them down by like 60%".</summary>
+        private const float CrowdVolume = 0.4f;
+
         private const int CrowdVoices = 7;
         private AudioSource _chantOut, _booOut, _clapOut;
         private readonly Dictionary<string, AudioClip> _crowdClips = new Dictionary<string, AudioClip>();
@@ -42,7 +45,7 @@ namespace Coachbots.PunchViewer
         {
             if (_chantOut == null || _match == null || _screen != Screen.Fight) { if (_booOut != null) _booOut.volume = 0f; return; }
             PunchCrowd h = _match.Crowd;
-            float vol = _soundVolume * (_inCorner ? 0.5f : 1f);
+            float vol = _soundVolume * CrowdVolume * (_inCorner ? 0.5f : 1f);
 
             // Boos, under everything, as loud as the anger.
             if (_booOut.clip == null) { _booOut.clip = CrowdClip("boo", "B UW1 UW1 UW1 UW1 UW1 UW1", false, 95f, 0.8f); _booOut.Play(); }
