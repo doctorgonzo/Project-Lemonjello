@@ -515,7 +515,7 @@ The designer asked for knockouts well above real life ("this is a video game"): 
 The designer's calls: the music follows **your fighter's fortunes**, with real tempo changes, in the match songs' synth
 style with a Rocky-style brass undertheme; the crowd ducks under the swells; a watcher hears the fighter they bet on.
 
-- One song, TEN COUNT (`Audio/PunchSongs.cs`), driven by `PunchViewer.Music.cs`. Made on each PC, so online each coach
+- Four songs, one per fight in turn (TEN COUNT, SOUTHPAW, LATE ROUNDS, GLASS JAW, in `Audio/PunchSongs.cs`), driven by `PunchViewer.Music.cs`. Made on each PC, so online each coach
   hears their own fighter's version. Nothing goes over the wire.
 - Tempo follows the action and his fortunes (about 0.6x to 1.3x of 112 BPM). Layers: brass fanfare when well ahead,
   extra drums when pressing, a lift in a round's last ten seconds, a heartbeat when hurt. Losing drops the bright

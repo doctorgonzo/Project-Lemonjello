@@ -20,7 +20,8 @@ namespace Coachbots.PunchViewer
     public sealed partial class PunchViewer
     {
         private MusicEngine _music;
-        private Song _fightSong;
+        private Song[] _fightSongs = Array.Empty<Song>();
+        private const string NextFightSongPref = "audio.nextPunchSong";
         private PunchMatch _musicMatch;
         private bool _musicEnded, _glory;
         private int _musicLandedMine, _musicLandedTheirs, _musicEventsSeen;
@@ -31,7 +32,7 @@ namespace Coachbots.PunchViewer
 
         private void SetUpMusic()
         {
-            try { _fightSong = PunchSongs.TenCount(); }
+            try { _fightSongs = PunchSongs.All(); }
             catch (Exception e) { Debug.LogException(e); return; }
             _music = new MusicEngine(AudioSettings.outputSampleRate, Environment.TickCount);
             _music.Volume = 0f;
@@ -74,7 +75,10 @@ namespace Coachbots.PunchViewer
                 _musicLandedMine = 0; _musicLandedTheirs = 0;
                 _musicEventsSeen = _match.Events.Count;
                 _music.Tempo = 1f; _music.Layers = 0; _music.Calm = 0f; _music.Daze = 0f; _music.Mutes = MusicEngine.VoiceBit;
-                _music.Play(_fightSong);
+                // The next song in turn, remembered between sessions, so no two fights in a row share one.
+                int next = PlayerPrefs.GetInt(NextFightSongPref, 0);
+                PlayerPrefs.SetInt(NextFightSongPref, next + 1);
+                _music.Play(_fightSongs[(next % _fightSongs.Length + _fightSongs.Length) % _fightSongs.Length]);
             }
             int who = MusicFighter();
             // A haymaker lands (either man's): the band hits with it, on the next sixteenth.
