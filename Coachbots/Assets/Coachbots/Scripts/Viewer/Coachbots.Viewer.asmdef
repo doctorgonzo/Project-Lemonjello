@@ -8,6 +8,7 @@
         "Coachbots.Net",
         "Coachbots.Tutorial",
         "Coachbots.Audio",
+        "com.whisper.unity",
         "Unity.RenderPipelines.Universal.Runtime",
         "Unity.RenderPipelines.Core.Runtime",
         "Unity.InputSystem"

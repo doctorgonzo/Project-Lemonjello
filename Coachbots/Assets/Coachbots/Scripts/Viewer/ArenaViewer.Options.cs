@@ -19,7 +19,7 @@ namespace Coachbots.Viewer
         private Rect _musicSlider, _soundSlider;
         private int _testSong = -1, _testMutes;
         private bool _testCalm;
-        private const int OptionRows = 6; // music, sound, microphone, speakers, music test, back
+        private const int OptionRows = 7; // music, sound, microphone, speakers, voice orders, music test, back
         private List<AudioDevices.Device> _mics = new List<AudioDevices.Device>(), _speakers = new List<AudioDevices.Device>();
         private int _micAt = -1, _speakerAt = -1;
         private string _deviceNote;
@@ -35,8 +35,30 @@ namespace Coachbots.Viewer
 
         private void ReadDevices()
         {
-            _mics = AudioDevices.List(true, out _micAt);
             _speakers = AudioDevices.List(false, out _speakerAt);
+            if (!LocalEar.On) { _mics = AudioDevices.List(true, out _micAt); return; }
+            // The game's own listening: Unity's microphone names, and the one the player chose (first, if none yet).
+            _mics = new List<AudioDevices.Device>();
+            _micAt = -1;
+            try
+            {
+                foreach (string d in Microphone.devices)
+                {
+                    if (d == LocalEar.Mic) _micAt = _mics.Count;
+                    _mics.Add(new AudioDevices.Device { Id = d, Name = d });
+                }
+            }
+            catch (Exception) { }
+            if (_micAt < 0 && _mics.Count > 0) _micAt = 0;
+        }
+
+        /// <summary>VOICE ORDERS: switches between Windows dictation and the game's own listening, or fetches its model.</summary>
+        private void VoiceRowPressed()
+        {
+            if (LocalEar.Downloading) { LocalEar.CancelDownload(); return; }
+            if (!LocalEar.On && !LocalEar.HasModel) { LocalEar.Download(); return; }
+            LocalEar.On = !LocalEar.On;
+            ReadDevices();
         }
 
         /// <summary>The next (or previous) microphone or speakers becomes Windows' default, for the whole PC.</summary>
@@ -46,6 +68,8 @@ namespace Coachbots.Viewer
             if (list.Count == 0) return;
             int at = microphone ? _micAt : _speakerAt;
             int next = ((at < 0 ? 0 : at + dir) % list.Count + list.Count) % list.Count;
+            // With the game's own listening on, the microphone is the game's choice and Windows is left alone.
+            if (microphone && LocalEar.On) { LocalEar.Mic = list[next].Id; ReadDevices(); _deviceNote = null; return; }
             bool ok = AudioDevices.SetDefault(list[next].Id);
             ReadDevices();
             _deviceNote = ok ? null : "WINDOWS WOULDN'T SWITCH IT  ·  SET IT IN WINDOWS' SOUND SETTINGS";
@@ -90,6 +114,9 @@ namespace Coachbots.Viewer
         private void UpdateOptions()
         {
             Keyboard k = Keyboard.current;
+            bool fetching = LocalEar.Downloading;
+            LocalEar.DownloadPoll();
+            if (fetching && !LocalEar.Downloading && LocalEar.HasModel) { LocalEar.On = true; ReadDevices(); } // it arrived: on it goes
             if (_musicTestOpen)
             {
                 if (k != null && k.escapeKey.wasPressedThisFrame) { CloseMusicTest(); return; }
@@ -108,8 +135,9 @@ namespace Coachbots.Viewer
                 if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)
                 {
                     if (_optionsFocus == 2 || _optionsFocus == 3) StepDevice(_optionsFocus == 2, 1);
-                    if (_optionsFocus == 4) { OpenMusicTest(); return; }
-                    if (_optionsFocus == 5) { CloseOptions(); return; }
+                    if (_optionsFocus == 4) VoiceRowPressed();
+                    if (_optionsFocus == 5) { OpenMusicTest(); return; }
+                    if (_optionsFocus == 6) { CloseOptions(); return; }
                 }
             }
 
@@ -142,8 +170,8 @@ namespace Coachbots.Viewer
             Vector2 c = new Vector2(w * 0.5f, h * 0.5f);
             if (_musicTestOpen) { DrawMusicTest(c); return; }
 
-            _canvas.FillRect(c + new Vector2(-380f, -330f), c + new Vector2(380f, 290f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.85f));
-            _canvas.Rect(c + new Vector2(-380f, -330f), c + new Vector2(380f, 290f), 2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.9f), 1f);
+            _canvas.FillRect(c + new Vector2(-380f, -366f), c + new Vector2(380f, 290f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.85f));
+            _canvas.Rect(c + new Vector2(-380f, -366f), c + new Vector2(380f, 290f), 2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.9f), 1f);
             _canvas.Text("OPTIONS", c + new Vector2(0f, 230f), 30f, NeonPalette.Bright, TextAlign.Center, 1.2f, 0.15f);
 
             _musicSlider = DrawSlider(c + new Vector2(0f, 160f), "MUSIC", _musicVolume, _optionsFocus == 0);
@@ -152,12 +180,24 @@ namespace Coachbots.Viewer
 
             DrawDevicePicker(c + new Vector2(0f, 0f), "MICROPHONE", true, _optionsFocus == 2);
             DrawDevicePicker(c + new Vector2(0f, -60f), "SPEAKERS", false, _optionsFocus == 3);
-            _canvas.Text(_deviceNote ?? (AudioDevices.Supported ? "THIS CHANGES WINDOWS' DEFAULT DEVICE, FOR EVERYTHING ON THIS PC" : "SET THESE IN YOUR SYSTEM'S SOUND SETTINGS"),
+            _canvas.Text(_deviceNote ?? (!AudioDevices.Supported ? "SET THESE IN YOUR SYSTEM'S SOUND SETTINGS"
+                    : LocalEar.On ? "THE MICROPHONE IS THE GAME'S OWN CHOICE  ·  SPEAKERS CHANGE WINDOWS' DEFAULT, FOR THE WHOLE PC"
+                    : "THIS CHANGES WINDOWS' DEFAULT DEVICE, FOR EVERYTHING ON THIS PC"),
                 c + new Vector2(0f, -100f), 8f, _deviceNote != null ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Center, 0.1f);
 
-            NetButton(new Rect(c.x - 160f, c.y - 180f, 320f, 54f), "MUSIC TEST", NeonPalette.Energy, _music != null, OpenMusicTest, _optionsFocus == 4);
-            NetButton(new Rect(c.x - 160f, c.y - 250f, 320f, 54f), "BACK", NeonPalette.TextDim, true, CloseOptions, _optionsFocus == 5);
-            _canvas.Text("UP/DOWN CHOOSE  ·  LEFT/RIGHT OR CLICK TO SET  ·  ENTER  ·  ESC BACK", c + new Vector2(0f, -308f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            // Voice orders: Windows dictation, or the game's own listening (LocalEar) once its model is on this PC.
+            _canvas.Text("VOICE ORDERS", c + new Vector2(-340f, -146f), 13f, _optionsFocus == 4 ? NeonPalette.Bright : NeonPalette.Text, TextAlign.Left, _optionsFocus == 4 ? 0.8f : 0.4f);
+            string voice = LocalEar.Downloading ? $"GETTING THE MODEL  {Mathf.RoundToInt(LocalEar.DownloadProgress * 100f)}%  ·  CANCEL"
+                : LocalEar.On ? "THE GAME LISTENS  ·  ON THIS PC"
+                : LocalEar.HasModel ? "WINDOWS LISTENS  ·  SWITCH TO THE GAME"
+                : "WINDOWS LISTENS  ·  GET THE GAME'S OWN (488 MB)";
+            NetButton(new Rect(c.x - 170f, c.y - 162f, 510f, 44f), voice, LocalEar.On ? NeonPalette.Energy : NeonPalette.Amber, true, VoiceRowPressed, _optionsFocus == 4, 10f);
+            _canvas.Text(LocalEar.DownloadProblem ?? "THE GAME'S OWN LISTENING NEEDS A GRAPHICS CARD TO BE QUICK  ·  YOUR VOICE STAYS ON THIS PC",
+                c + new Vector2(0f, -184f), 8f, LocalEar.DownloadProblem != null ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Center, 0.1f);
+
+            NetButton(new Rect(c.x - 160f, c.y - 256f, 320f, 48f), "MUSIC TEST", NeonPalette.Energy, _music != null, OpenMusicTest, _optionsFocus == 5);
+            NetButton(new Rect(c.x - 160f, c.y - 316f, 320f, 48f), "BACK", NeonPalette.TextDim, true, CloseOptions, _optionsFocus == 6);
+            _canvas.Text("UP/DOWN CHOOSE  ·  LEFT/RIGHT OR CLICK TO SET  ·  ENTER  ·  ESC BACK", c + new Vector2(0f, -346f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
         }
 
         /// <summary>One device row: its name between a previous and a next button.</summary>

@@ -108,10 +108,22 @@ namespace Coachbots.PunchViewer
 
         // ------------------------------------------------------------ the microphone
 
+        private bool _micShared;
+
         private void MicStart()
         {
             try
             {
+                // With the game's own listening on, its rolling recording is already open: listen-in reads that one
+                // (two recordings of one microphone would stop each other).
+                if (LocalEar.Listening)
+                {
+                    _mic = LocalEar.Clip; _micShared = true;
+                    _micRate = _mic.frequency; _micPos = LocalEar.Position;
+                    _micEncoder.Begin();
+                    _micOn = true;
+                    return;
+                }
                 if (Microphone.devices == null || Microphone.devices.Length == 0) { _micBroken = true; return; }
                 int min = 0, max = 0;
                 try { Microphone.GetDeviceCaps(null, out min, out max); } catch (Exception) { }
@@ -135,7 +147,7 @@ namespace Coachbots.PunchViewer
         private void MicPump(bool end)
         {
             if (_mic == null) return;
-            int pos = Microphone.GetPosition(null);
+            int pos = _micShared ? LocalEar.Position : Microphone.GetPosition(null);
             int len = _mic.samples;
             if (pos >= 0 && len > 0)
             {
@@ -156,6 +168,7 @@ namespace Coachbots.PunchViewer
         private void MicStop(bool send)
         {
             if (send) MicPump(true);
+            if (_micShared) { _mic = null; _micShared = false; _micOn = false; return; } // the listener's recording stays open
             try { Microphone.End(null); } catch (Exception) { }
             if (_mic != null) Destroy(_mic);
             _mic = null;

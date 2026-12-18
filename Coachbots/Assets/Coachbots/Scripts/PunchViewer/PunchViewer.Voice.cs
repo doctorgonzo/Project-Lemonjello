@@ -132,6 +132,7 @@ namespace Coachbots.PunchViewer
         {
             _link?.Dispose();
             _online?.Dispose();
+            LocalEar.Close();
 #if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
             if (_dictation != null)
             {
@@ -218,6 +219,8 @@ namespace Coachbots.PunchViewer
         {
             _link?.Poll();
             ApplyLateAi();
+            // The rolling recording runs whenever an order could be given, so a clip can start before the button.
+            if (LocalEar.Use && CanTalk && !LocalEar.Listening) { LocalEar.Open(out _); LocalEar.WarmUp(); }
             Keyboard k = Keyboard.current;
             if (k == null) return;
             // The V key, or the talk button held down with the mouse.
@@ -230,6 +233,20 @@ namespace Coachbots.PunchViewer
                 _voiceHeld = false;
                 _voiceFinishing = true;
                 _voiceFinishBy = Time.unscaledTime + 2.5f;
+                if (_earHeld)
+                {
+                    // The game's own listening: the model can take a moment longer than dictation's last word.
+                    _earHeld = false;
+                    _voiceFinishBy = Time.unscaledTime + 8f;
+                    LocalEar.End(words =>
+                    {
+                        if (!string.IsNullOrEmpty(LocalEar.Problem)) Note(LocalEar.Problem);
+                        _voiceText.Length = 0; _voiceText.Append(words); _voicePartial = null;
+                        FinishVoice();
+                    });
+                    _talkPress = false;
+                    return;
+                }
 #if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
                 if (_dictation != null && _dictation.Status == SpeechSystemStatus.Running) _dictation.Stop();
                 else FinishVoice();
@@ -241,8 +258,18 @@ namespace Coachbots.PunchViewer
             _talkPress = false;
         }
 
+        private bool _earHeld;
+
         private void StartVoice()
         {
+            // The game's own listening, where the player turned it on and has the model (LocalEar).
+            if (LocalEar.Use)
+            {
+                _voicePartial = null; _voiceText.Length = 0;
+                if (LocalEar.Begin(out string why)) { _voiceHeld = true; _earHeld = true; }
+                else Note(why);
+                return;
+            }
             if (_voiceUnavailable) { VoiceOff(); return; }
 #if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
             try

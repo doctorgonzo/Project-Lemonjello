@@ -71,6 +71,10 @@ MICROPHONE AND SPEAKERS
   them. That changes the default for your whole PC, not only for
   this game.
 
+  With the game's own listening turned on (VOICE ORDERS in
+  OPTIONS), the MICROPHONE row picks a microphone for the game
+  alone and leaves Windows as it is.
+
 UPDATES
   When there's a new version, the title screen shows
   NEW VERSION - UPDATE. Click it (or press U): the game downloads
@@ -95,8 +99,21 @@ WHAT'S IN THIS FOLDER
     Font License.
   - All voices, music and sound effects are made by the game's
     own code as it runs. There are no recordings.
-  - No speech or AI model ships with the game. Speech is turned
-    into text by Windows; the AI that reads your orders runs on
+  - A speech engine: whisper.cpp, through the whisper.unity
+    package (both open source, MIT licence). These are the
+    libwhisper.dll and ggml*.dll files under Coachbots_Data. It
+    is there so the game can do its own listening for voice
+    orders, from the microphone you pick, without sending your
+    voice anywhere. It does nothing unless you turn it on.
+  - The engine's speech model does NOT ship with the game. If
+    you choose OPTIONS > VOICE ORDERS > GET THE GAME'S OWN, the
+    game downloads it once: ggml-small.en.bin, 488 MB, OpenAI's
+    Whisper "small" English model (MIT licence), from
+    huggingface.co. It is checked against a known fingerprint
+    and kept with your saves, not in this folder. It wants a
+    graphics card to be quick.
+  - With that off (the default), speech is turned into text by
+    Windows. Either way, the AI that reads your orders runs on
     the game server.
 
   What the game saves on your PC: your settings, sign-in, play

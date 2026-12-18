@@ -4,6 +4,14 @@ Decided by the designer on 2026-12-17: the game does its own listening, with the
 
 **Why:** Windows dictation can't be pointed at a microphone (it always uses Windows' default), needs a Windows privacy setting turned on, and sends the player's voice to Microsoft. With its own listener the game can have a real microphone picker, works offline, and keeps the voice on the PC.
 
+## Where it stands (2026-12-17)
+
+Built: the engine in the project (whisper.unity 1.4.0, Vulkan), the game's own recording with a lead-in, Punch! voice orders through it, listen-in sharing the recording, the VOICE ORDERS row in OPTIONS with the model download, and the README. Off by default.
+
+- **In Unity on the designer's RTX 2060:** the 15 test clips, 13 right, 0.40 s average. One garbled clip took 2.9 s.
+- **Choices made so far:** no fallback for slow PCs beyond leaving it off (designer: friends all have good cards). The model is downloaded once from huggingface.co, not the game server, and checked by SHA-256. The MICROPHONE row is the game's own choice while this is on.
+- **Not done:** an order spoken live in a fight hasn't been tested. The arena's voice orders still use Windows dictation. The two missed test orders haven't been re-recorded.
+
 ## What was measured
 
 15 shouted orders recorded by the designer on their laptop (Ryzen 7 4800HS, RTX 2060 6 GB), 2026-12-17.
