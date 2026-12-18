@@ -15,21 +15,38 @@ HOW TO START
 
 
 PLAYING ONLINE
-  Choose PLAY ONLINE and sign in with Google or Discord (it opens
+  Choose ONLINE and sign in with Google or Discord (it opens
   your web browser). The game already knows the server:
 
       {SERVER}
 
-  If the server ever moves, change it with CHANGE SERVER on the
-  online screens.
+  If the server ever moves, change it with the server button
+  (top right) on the online screens.
 
 
 THE THREE GAMES
   ARENA  - robot tanks fight on their own. You coach them: write
            or rewrite their code in plain words, and give live
-           orders mid-match.
+           orders mid-match. LOCAL is against the computer,
+           ONLINE is against people.
 
-  SALVO  - artillery over the hills (PLAY SALVO on the title).
+           The menus are mostly pictures. Rest the mouse on one,
+           or move to it with the arrow keys, to see what it is.
+
+           T        type an order        V      hold to talk
+           C        coach a robot        G      ghost on / off
+           Space    pause                . key  one step
+           Left / Right   speed
+           R twice  restart              N twice  next seed
+           Esc      menu (options, leave)
+
+           Your last setup is remembered. The shelf button at the
+           top right of the setup screen is your saved robots,
+           where you can rename or delete them. Deleted ones move
+           to a "Deleted bots" folder beside your saves, in case
+           you want one back.
+
+  SALVO  - artillery over the hills (SALVO on the title).
            Every cannon fires at once, and you don't aim: you TALK
            to your gunner. Type things like "a bit more power" or
            "lob it higher" and press Enter, or hold TAB (or the
@@ -39,6 +56,7 @@ THE THREE GAMES
            out. Whatever you've typed by then is sent anyway.
            A repair kit, digout or dirt wall needs no words: pick
            it and it's used instead of a shot.
+           Buried? Each shot you fire digs some of the dirt away.
 
            F1-F8  pick a weapon or item
            TAB    hold to talk
@@ -75,24 +93,25 @@ THE THREE GAMES
 
 MICROPHONE AND SPEAKERS
   The game listens and plays through Windows' default devices.
-  OPTIONS on the title has MICROPHONE and SPEAKERS rows to switch
+  OPTIONS has a microphone row and a headphones row to switch
   them. That changes the default for your whole PC, not only for
-  this game.
+  this game, so those rows carry a warning sign.
 
-  With the game's own listening turned on (VOICE ORDERS in
-  OPTIONS), the MICROPHONE row picks a microphone for the game
+  With the game's own listening turned on (the ear row in
+  OPTIONS), the microphone row picks a microphone for the game
   alone and leaves Windows as it is.
 
 VOLUME
-  OPTIONS on the title has three sliders: MUSIC, SOUND and VOICES.
-  VOICES is the talking in Punch! (your fighter, the corners and
-  the bookie) and starts at half. SOUND does not change it.
+  OPTIONS on the title has three sliders: music (a note), sound (a
+  speaker) and voices (a speech bubble). Voices is the talking in Punch! (your fighter, the corners and
+  the bookie) and starts at half. The sound slider does not
+  change it.
 
 WINDOW AND SCREEN SIZE
   The game opens in a 1600 x 900 window, or the biggest size that
   fits if your screen is smaller. OPTIONS on the title has two
-  rows for it: DISPLAY switches between a window and fullscreen,
-  and SIZE picks the size. Fullscreen draws the game at that size
+  rows for it: the screen row switches between a window and
+  fullscreen, and the arrows row under it picks the size. Fullscreen draws the game at that size
   and stretches it to fill the screen. Your choice is remembered.
 
 UPDATES
@@ -126,8 +145,8 @@ WHAT'S IN THIS FOLDER
     orders, from the microphone you pick, without sending your
     voice anywhere. It does nothing unless you turn it on.
   - The engine's speech model does NOT ship with the game. If
-    you choose OPTIONS > VOICE ORDERS > GET THE GAME'S OWN, the
-    game downloads it once: ggml-small.en.bin, 488 MB, OpenAI's
+    you choose the game's own listening on the ear row in
+    OPTIONS, the game downloads it once: ggml-small.en.bin, 488 MB, OpenAI's
     Whisper "small" English model (MIT licence), from
     huggingface.co. It is checked against a known fingerprint
     and kept with your saves, not in this folder. It wants a

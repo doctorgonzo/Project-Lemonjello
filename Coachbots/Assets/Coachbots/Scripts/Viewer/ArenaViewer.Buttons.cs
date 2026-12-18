@@ -92,15 +92,21 @@ namespace Coachbots.Viewer
         private void UpdateBar()
         {
             int robot = BarRobot;
-            if (robot < 0 || _orderOpen || _voiceHeld || _voiceFinishing) return;
+            if (_orderOpen || _voiceHeld || _voiceFinishing) return;
             Keyboard k = Keyboard.current;
-            if (k != null)
+            if (k != null && robot >= 0 && !KeysQuiet)
             {
                 for (int i = 0; i < _barButtons.Length; i++)
                     if (BarKeyPressed(k, i)) PressBar(i);
                 if (k.fKey.wasPressedThisFrame) PressAbility();
                 UpdateDecisionKeys(k);
             }
+            ClickBar();
+        }
+
+        /// <summary>Clicks on the bar, and on the MENU button over the arena.</summary>
+        private void ClickBar()
+        {
             Mouse m = Mouse.current;
             if (m != null && m.leftButton.wasPressedThisFrame)
             {
@@ -315,8 +321,8 @@ namespace Coachbots.Viewer
             float fill = active ? 0.16f : 0.04f;
             _canvas.FillRect(r.min, r.max, NeonPalette.WithAlpha(active && !enabled ? NeonPalette.Scale(team, 0.6f) : c, fill + 0.25f * flash));
             _canvas.Rect(r.min, r.max, active ? 2.4f : 1.3f, NeonPalette.WithAlpha(active ? team : c, active ? 1f : 0.6f), active ? 1.1f : 0.3f);
-            _canvas.Text(key, new Vector2(r.xMin + 6f, r.yMax - 12f), 7.5f, NeonPalette.WithAlpha(c, 0.8f), TextAlign.Left, 0.2f);
-            if (active) _canvas.Text("ON", new Vector2(r.xMax - 6f, r.yMax - 12f), 6.5f, team, TextAlign.Right, 0.3f);
+            _canvas.Text(key, new Vector2(r.xMin + 6f, r.yMax - 4f - StrokeFont.Size(7.5f)), 7.5f, NeonPalette.WithAlpha(c, 0.8f), TextAlign.Left, 0.2f);
+            if (active) _canvas.Text("ON", new Vector2(r.xMax - 6f, r.yMax - 4f - StrokeFont.Size(6.5f)), 6.5f, team, TextAlign.Right, 0.3f);
             DrawButtonLabel(r, label, active ? NeonPalette.Bright : c, active ? 0.8f : 0.4f);
         }
 
@@ -360,7 +366,7 @@ namespace Coachbots.Viewer
             float flash = Mathf.Clamp01(1f - (Time.unscaledTime - _abilityPressedAt) / 0.35f);
             _canvas.FillRect(r.min, r.max, NeonPalette.WithAlpha(c, (ready ? 0.10f : left > 0f ? 0.14f * pulse : 0.03f) + 0.25f * flash));
             _canvas.Rect(r.min, r.max, ready || left > 0f ? 2.2f : 1.3f, NeonPalette.WithAlpha(c, (ready ? 0.95f : 0.6f) * pulse), ready ? 1f : 0.3f);
-            _canvas.Text("F", new Vector2(r.xMin + 6f, r.yMax - 12f), 7.5f, NeonPalette.WithAlpha(c, 0.8f), TextAlign.Left, 0.2f);
+            _canvas.Text("F", new Vector2(r.xMin + 6f, r.yMax - 4f - StrokeFont.Size(7.5f)), 7.5f, NeonPalette.WithAlpha(c, 0.8f), TextAlign.Left, 0.2f);
             _canvas.Text(a == AbilityType.None ? "NO ABILITY" : AbilityName(a), new Vector2(r.center.x, r.center.y + 2f), 11f, a == AbilityType.None || used && left <= 0f ? NeonPalette.Dead : NeonPalette.Bright, TextAlign.Center, ready ? 0.8f : 0.4f);
             _canvas.Text(state, new Vector2(r.center.x, r.yMin + 10f), 8f, c, TextAlign.Center, 0.4f);
             if (left > 0f)

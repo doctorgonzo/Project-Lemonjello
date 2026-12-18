@@ -75,6 +75,16 @@ namespace Coachbots.Salvo
             return changed;
         }
 
+        /// <summary>Takes up to the given depth of dirt off every column within r of x, never below the floor.</summary>
+        public bool LowerBy(float x, float r, float depth, float floor)
+        {
+            bool changed = false;
+            int a = Math.Max(0, (int)MathF.Floor(x - r)), b = Math.Min(_h.Length - 1, (int)MathF.Ceiling(x + r));
+            for (int i = a; i <= b; i++)
+                if (depth > 0f && MathF.Abs(i + 0.5f - x) <= r && _h[i] > floor) { _h[i] = MathF.Max(floor, _h[i] - depth); changed = true; }
+            return changed;
+        }
+
         /// <summary>Levels the columns within halfWidth of x to their average height.</summary>
         internal void Flatten(float x, float halfWidth)
         {

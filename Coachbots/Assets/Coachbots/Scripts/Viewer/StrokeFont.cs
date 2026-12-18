@@ -104,6 +104,9 @@ namespace Coachbots.Viewer
             return _glyphs.TryGetValue(ch, out Vector2[][] g) ? g : null;
         }
 
+        /// <summary>The height text asked for at this size is really drawn at (see SdfFont.MinHeight).</summary>
+        public static float Size(float height) => Mathf.Max(height, SdfFont.MinHeight);
+
         public static float Measure(string text, float height)
         {
             // Text is drawn with the game font now (SdfFont); layout measures it the same way.

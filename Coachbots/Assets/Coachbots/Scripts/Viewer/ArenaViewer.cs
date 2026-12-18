@@ -33,6 +33,7 @@ namespace Coachbots.Viewer
         /// <summary>True while the robot panels sit in side columns beside the arena (set by FitCamera each frame).</summary>
         private bool _sideColumns;
         private const float Margin = 18f;
+        private const float MinTextPixels = 8f, MaxMinText = 10.5f;
 
         private Match _match;
         private ArenaConfig _cfg;
@@ -123,6 +124,8 @@ namespace Coachbots.Viewer
             int ph = Mathf.Max(1, _cam.pixelHeight);
             float size = _cam.orthographicSize * 2f / ph;
             Vector3 c = _cam.transform.position;
+            // Small text stays readable: at least this many pixels tall, as far as the layouts have room for it.
+            SdfFont.MinHeight = Mathf.Min(MaxMinText, MinTextPixels * size);
             _canvas.PixelSize = size;
             _canvas.PixelOrigin = new Vector2(c.x - _cam.pixelWidth * 0.5f * size, c.y - ph * 0.5f * size);
         }
@@ -204,11 +207,13 @@ namespace Coachbots.Viewer
             SyncTextCamera();
             _link?.Poll();
             UpdateMusic();
+            TrackPointer();
             UpdateUiSounds();
+            if (_menuOpen && _screen != NetScreen.Room) { UpdateMenu(); return; } // an online room keeps running: see UpdateRoom
             if (_tutOn) { UpdateTutorial(); return; }
             if (_coachOpen) { if (_diffOpen) UpdateDiff(); else UpdateCoach(); return; }
             if (_screen != NetScreen.None) { UpdateNetScreen(); return; }
-            if (_inSetup) { UpdateSetup(); return; }
+            if (_inSetup) { if (_libraryOpen) UpdateLibrary(); else UpdateSetup(); return; }
             if (_match != null) UpdateVoice();
             if (_orderOpen) UpdateOrderLine(); else { HandleInput(); UpdateBar(); }
             if (_match == null) return;
@@ -271,13 +276,18 @@ namespace Coachbots.Viewer
         {
             Keyboard k = Keyboard.current;
             if (k == null) return;
+            if (k.escapeKey.wasPressedThisFrame) { OpenMenu(); return; }
+            if (KeysQuiet) return;
             if (k.spaceKey.wasPressedThisFrame) _paused = !_paused;
             if (k.rightArrowKey.wasPressedThisFrame || k.equalsKey.wasPressedThisFrame) playbackSpeed = Mathf.Min(8f, playbackSpeed * 2f);
             if (k.leftArrowKey.wasPressedThisFrame || k.minusKey.wasPressedThisFrame) playbackSpeed = Mathf.Max(0.125f, playbackSpeed * 0.5f);
             if (k.periodKey.wasPressedThisFrame && _paused && _match != null && !_match.IsOver) StepOnce();
-            if (k.rKey.wasPressedThisFrame) NewMatch(seed);
-            if (k.nKey.wasPressedThisFrame) { if (InSeries) NextRound(); else NewMatch(seed + 1); }
-            if (k.escapeKey.wasPressedThisFrame) EnterSetup();
+            if (k.rKey.wasPressedThisFrame && PressedTwice('R', InSeries ? "RESTART THE ROUND" : "RESTART THE MATCH")) NewMatch(seed);
+            if (k.nKey.wasPressedThisFrame)
+            {
+                if (InSeries) NextRound();
+                else if (PressedTwice('N', "DROP THIS MATCH FOR THE NEXT SEED")) NewMatch(seed + 1);
+            }
             if (SeriesDecided && _match != null && _match.IsOver && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)) EnterSetup();
             if (k.cKey.wasPressedThisFrame) OpenCoach(0);
             if (k.gKey.wasPressedThisFrame) _showGhosts = !_showGhosts;
@@ -618,31 +628,48 @@ namespace Coachbots.Viewer
 
         private void LateUpdate()
         {
+            _canvas.Begin();
+            _tips.Clear();
+            if (_menuOpen && _optionsOpen) { DrawGrid(); DrawOptions(); }
+            else if (_menuOpen)
+            {
+                _canvas.Fade = 0.14f;
+                _canvas.ShortPieces = true;
+                DrawScreens();
+                _canvas.Fade = 1f;
+                _canvas.ShortPieces = false;
+                _tips.Clear();
+                DrawMenu();
+            }
+            else DrawScreens();
+            DrawKeyFocus();
+            DrawHover();
+            DrawTip();
+            _canvas.End();
+        }
+
+        private void DrawScreens()
+        {
             if (_tutOn)
             {
-                _canvas.Begin();
                 if (TutorialFullScreen) DrawTutorialScreen();
-                else { DrawMatchScene(); DrawHud(); DrawOrders(); DrawBar(); DrawTutorialOverlay(); }
-                _canvas.End();
-                return;
+                else { DrawLiveMatch(); DrawTutorialOverlay(); }
             }
-            if (_inSetup || _coachOpen)
-            {
-                _canvas.Begin();
-                if (_coachOpen && _diffOpen) DrawDiff();
-                else if (_coachOpen) DrawCoach();
-                else DrawSetup();
-                _canvas.End();
-                return;
-            }
-            if (_screen != NetScreen.None) { _canvas.Begin(); DrawNetScreen(); _canvas.End(); return; }
-            if (_match == null) return;
-            _canvas.Begin();
+            else if (_coachOpen && _diffOpen) DrawDiff();
+            else if (_coachOpen) DrawCoach();
+            else if (_screen != NetScreen.None) DrawNetScreen();
+            else if (_inSetup && _libraryOpen) DrawLibrary();
+            else if (_inSetup) DrawSetup();
+            else if (_match != null) DrawLiveMatch();
+        }
+
+        private void DrawLiveMatch()
+        {
             DrawMatchScene();
             DrawHud();
             DrawOrders();
             DrawBar();
-            _canvas.End();
+            DrawMenuButton();
         }
 
         /// <summary>The arena and everything in it, without the HUD (also drawn dimmed behind the title menu).</summary>
@@ -1128,8 +1155,8 @@ namespace Coachbots.Viewer
             DrawGhostHud(w);
             DrawOnlineStatus(w);
             DrawOnlineOrdersHud(w);
-            if (Online) _canvas.Text(_match.IsOver ? "ENTER BACK TO THE ROOM  ·  ESC LEAVE THE ROOM" : _myRobot >= 0 ? "T ORDERS  ·  HOLD V TALK  ·  ESC LEAVE THE ROOM (YOUR ROBOT FIGHTS ON)" : "WATCHING  ·  ESC LEAVE THE ROOM", new Vector2(w - 12f, 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
-            else if (!_tutOn) _canvas.Text((_ghosts[0] != null || _ghosts[1] != null ? "G GHOST  ·  " : "") + "T ORDERS  ·  HOLD V TALK  ·  C COACH  ·  SPACE PAUSE  ·  ←/→ SPEED  ·  . STEP  ·  R RESTART  ·  N NEXT SEED  ·  ESC SETUP", new Vector2(w - 12f, 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            if (Online) _canvas.Text(_match.IsOver ? "ENTER BACK TO THE ROOM  ·  ESC MENU" : _myRobot >= 0 ? "T ORDERS  ·  HOLD V TALK  ·  ESC MENU" : "WATCHING  ·  ESC MENU", new Vector2(w - 12f, 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            else if (!_tutOn) _canvas.Text((_ghosts[0] != null || _ghosts[1] != null ? "G GHOST  ·  " : "") + "T ORDERS  ·  HOLD V TALK  ·  C COACH  ·  SPACE PAUSE  ·  ←/→ SPEED  ·  . STEP  ·  R TWICE RESTART  ·  " + (InSeries ? "" : "N TWICE NEXT SEED  ·  ") + "ESC MENU", new Vector2(w - 12f, 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
 
             if (_match.IsOver && !_tutOn)
             {
@@ -1140,8 +1167,10 @@ namespace Coachbots.Viewer
                 int ghostLines = (_ghosts[0] != null ? 1 : 0) + (_ghosts[1] != null ? 1 : 0);
                 float bottom = -60f - ghostLines * 18f - SeriesCardExtra;
                 // A solid backdrop just inside the border, so the result reads over the arena (opacity my call).
-                _canvas.Backdrop(center + new Vector2(-328f, bottom + 2f), center + new Vector2(328f, 68f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.9f));
-                _canvas.Rect(center + new Vector2(-330f, bottom), center + new Vector2(330f, 70f), 2f, c, 1.2f);
+                float half = 330f;
+                foreach (GhostRun g in _ghosts) if (g != null) half = Mathf.Max(half, StrokeFont.Measure("BEFORE COACHING  ·  " + GhostSummary(g), 8.5f) * 0.5f + 20f);
+                _canvas.Backdrop(center + new Vector2(2f - half, bottom + 2f), center + new Vector2(half - 2f, 68f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.9f));
+                _canvas.Rect(center + new Vector2(-half, bottom), center + new Vector2(half, 70f), 2f, c, 1.2f);
                 float gy = -62f;
                 foreach (GhostRun g in _ghosts)
                 {
@@ -1206,8 +1235,8 @@ namespace Coachbots.Viewer
             y -= 16f;
             _canvas.Text(r.Alive ? $"INTEGRITY {r.Integrity * 100f:0}%" : "OUT", new Vector2(x, y), 9f, r.Alive ? NeonPalette.Bright : NeonPalette.Red, TextAlign.Left, 0.3f);
             y -= 14f;
-            string teamTag = _match.Teams ? (r.Team == 0 ? " · CYAN TEAM" : " · MAGENTA TEAM") : "";
-            _canvas.Text(ChassisTag(r) + " CHASSIS" + teamTag, new Vector2(x, y), 7f, ChassisColor(r.Chassis), TextAlign.Left, 0.3f);
+            string teamTag = _match.Teams ? (r.Team == 0 ? " · CYAN" : " · MAGENTA") : " CHASSIS";
+            _canvas.Text(Fit(ChassisTag(r) + teamTag, 7f, width - 20f), new Vector2(x, y), 7f, ChassisColor(r.Chassis), TextAlign.Left, 0.3f);
             if (showOrders)
             {
                 y -= 14f;
@@ -1235,7 +1264,7 @@ namespace Coachbots.Viewer
 
             y -= 4f;
             _canvas.Text("NRG", new Vector2(x, y), 7.5f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
-            Vector2 eMin = new Vector2(x + 28f, y - 1f), eMax = new Vector2(xr, y + 7f);
+            Vector2 eMin = new Vector2(x + 8f + StrokeFont.Measure("NRG", 7.5f), y - 1f), eMax = new Vector2(xr, y + 7f);
             _canvas.Rect(eMin, eMax, 0.8f, NeonPalette.WithAlpha(NeonPalette.Energy, 0.5f), 0f);
             _canvas.FillRect(eMin, new Vector2(eMin.x + (eMax.x - eMin.x) * r.Energy / _cfg.MaxEnergy, eMax.y), NeonPalette.Energy);
             y -= 16f;
@@ -1277,7 +1306,7 @@ namespace Coachbots.Viewer
             }
 
             // Energy and status.
-            Vector2 eMin = origin + new Vector2(40f, 12f), eMax = origin + new Vector2(150f, 20f);
+            Vector2 eMin = origin + new Vector2(20f + StrokeFont.Measure("NRG", 7.5f), 12f), eMax = origin + new Vector2(150f, 20f);
             _canvas.Text("NRG", origin + new Vector2(12f, 12f), 7.5f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
             _canvas.Rect(eMin, eMax, 0.8f, NeonPalette.WithAlpha(NeonPalette.Energy, 0.5f), 0f);
             _canvas.FillRect(eMin, new Vector2(eMin.x + (eMax.x - eMin.x) * r.Energy / _cfg.MaxEnergy, eMax.y), NeonPalette.Energy);

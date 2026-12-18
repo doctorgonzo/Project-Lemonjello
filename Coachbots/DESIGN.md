@@ -324,3 +324,11 @@ down by 4.
 - New versions are named "<Base> vN", saved under the player data folder, and appear in match setup. Rematch (F5) replays the same seed so the change is easy to see.
 - Model `claude-opus-5-5`, effort `medium` (chosen 2026-12-15): about 1.5 minutes per rewrite (high took ~2.5). Tunable on the viewer.
 - The AI's instructions live in `Coachbots.Dev/Coach/Prompts/system.md`. Its persona and tone are **Open**.
+
+## Menus and controls (reworked 2026-12-18)
+- **Arena menus use as little text as possible** (designer): icons, with the words in a tip on hover or keyboard focus. The match screen keeps its readouts.
+- **Esc** opens a menu in a match, room or lesson (resume, restart, setup, options, leave) instead of leaving at once. **R** and **N** need two presses.
+- **Setup is remembered** between runs; the seed can be typed. **Bot library** (L in setup) renames and deletes saved bots; a deleted bot moves to a "Deleted bots" folder beside the library.
+- A local rewrite can be cancelled while the AI works. Code view keeps upper and lower case and wraps long lines.
+- Sign-in buttons carry the Google and Discord marks.
+- Smallest text is 10.5 px high at 720p.

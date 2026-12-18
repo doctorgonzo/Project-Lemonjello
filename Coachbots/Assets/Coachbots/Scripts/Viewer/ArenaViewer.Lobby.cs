@@ -54,6 +54,7 @@ namespace Coachbots.Viewer
         {
             StopOnline();
             CloseSignIn();
+            _menuOpen = _optionsOpen = _keyFocus = false;
             _screen = NetScreen.SignIn;
             _match = null; _mirror = null; _room = null;
             _cfg = new ArenaConfig();
@@ -122,7 +123,8 @@ namespace Coachbots.Viewer
                     else EnterTitle();
                     return;
                 }
-                bool enter = k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame;
+                if (UpdateKeyFocus(k)) return;
+                bool enter = !_keyFocus && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame);
                 if (enter && DevSignInOffered) DevSignIn();
                 else if (enter && _providersTask != null && _providersTask.IsCompleted && _providersTask.Status != TaskStatus.RanToCompletion) { OpenSignIn(""); return; }
             }
@@ -147,18 +149,16 @@ namespace Coachbots.Viewer
             _netHits.Clear();
             float w = _cfg.ArenaWidth;
             float cx = w * 0.5f;
-            _canvas.Text("PLAY ONLINE", new Vector2(cx, 790f), 30f, NeonPalette.Bright, TextAlign.Center, 1.2f);
-            _canvas.Text("SIGN IN TO TAKE A SEAT  ·  WATCHING NEEDS NO ACCOUNT", new Vector2(cx, 760f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+            ScreenIcon(Icon.Globe);
 
             float y = 620f;
             if (_providersTask == null || !_providersTask.IsCompleted)
-                _canvas.Text("ASKING THE SERVER HOW TO SIGN IN", new Vector2(cx, y), 12f, NeonPalette.Text, TextAlign.Center, 0.4f);
+                DrawSpinner(new Vector2(cx, y), NeonPalette.Text);
             else if (_providersTask.Status != TaskStatus.RanToCompletion)
             {
                 _canvas.Text("CAN'T REACH " + ServerLabel, new Vector2(cx, y + 20f), 14f, NeonPalette.Amber, TextAlign.Center, 0.6f);
-                _canvas.Text("CHECK THE ADDRESS WITH YOUR HOST, OR THE SERVER MAY BE OFF RIGHT NOW", new Vector2(cx, y - 6f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
-                NetButton(new Rect(cx - 250f, y - 80f, 240f, 50f), "TRY AGAIN", NeonPalette.Bright, true, () => OpenSignIn(""), true);
-                NetButton(new Rect(cx + 10f, y - 80f, 240f, 50f), "CHANGE SERVER", NeonPalette.Amber, true, OpenServerEdit);
+                NetButton(new Rect(cx - 250f, y - 80f, 240f, 54f), "TRY AGAIN", NeonPalette.Bright, true, () => OpenSignIn(""), true, 13f, Icon.Retry, "THE SERVER MAY JUST BE OFF RIGHT NOW");
+                NetButton(new Rect(cx + 10f, y - 80f, 240f, 54f), "SERVER", NeonPalette.Amber, true, OpenServerEdit, false, 13f, Icon.Server, "ANOTHER ADDRESS. ASK YOUR HOST FOR IT");
             }
             else
             {
@@ -168,32 +168,32 @@ namespace Coachbots.Viewer
                 {
                     if (p == "dev") continue;
                     any = true;
-                    string label = p == "google" ? "SIGN IN WITH GOOGLE" : p == "discord" ? "SIGN IN WITH DISCORD" : "SIGN IN WITH " + p.ToUpperInvariant();
-                    Color c = p == "google" ? NeonPalette.Teams[0] : NeonPalette.Teams[1];
+                    string label = p.ToUpperInvariant();
+                    Color c = p == "google" ? NeonPalette.Bright : p == "discord" ? new Color(0.50f, 0.56f, 1f) : NeonPalette.Teams[1];
                     string provider = p;
-                    NetButton(new Rect(cx - 200f, y - 25f, 400f, 54f), label, c, !waiting, () => BrowserSignIn(provider));
+                    NetButton(new Rect(cx - 200f, y - 25f, 400f, 54f), label, c, !waiting, () => BrowserSignIn(provider), false, 15f, p == "google" ? Icon.Google : p == "discord" ? Icon.Discord : Icon.Person, "SIGN IN IN YOUR BROWSER. ONLY PLAYING NEEDS IT, WATCHING DOESN'T");
                     y -= 80f;
                 }
                 if (DevSignInOffered)
                 {
                     y -= 10f;
-                    _canvas.Text("TEST SERVER  ·  TYPE ANY NAME", new Vector2(cx, y + 18f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
                     Rect box = new Rect(cx - 200f, y - 40f, 250f, 46f);
                     _canvas.FillRect(box.min, box.max, NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.8f));
                     _canvas.Rect(box.min, box.max, 1.4f, NeonPalette.WithAlpha(NeonPalette.Amber, 0.8f), 0.4f);
                     bool caret = !waiting && (int)(Time.unscaledTime * 2f) % 2 == 0;
                     _canvas.Text(_devName + (caret ? "_" : ""), new Vector2(box.xMin + 12f, box.center.y - 6f), 13f, NeonPalette.Bright, TextAlign.Left, 0.4f);
-                    NetButton(new Rect(cx + 60f, y - 40f, 140f, 46f), "SIGN IN", NeonPalette.Amber, !waiting, DevSignIn, false, 12f);
+                    Tip(box, "A TEST SERVER: TYPE ANY NAME");
+                    NetButton(new Rect(cx + 60f, y - 40f, 140f, 46f), null, NeonPalette.Amber, !waiting, DevSignIn, false, 12f, Icon.Check, "SIGN IN  ·  ENTER");
                     y -= 70f;
                     any = true;
                 }
                 if (!any) _canvas.Text("SIGN-IN ISN'T SET UP ON THIS SERVER YET", new Vector2(cx, y), 12f, NeonPalette.Amber, TextAlign.Center, 0.4f);
                 if (waiting)
-                    _canvas.Text("FINISH SIGNING IN IN YOUR BROWSER  ·  ESC CANCEL", new Vector2(cx, y - 20f), 11f, NeonPalette.Energy, TextAlign.Center, 0.4f);
+                    IconText(Icon.Globe, "FINISH IN YOUR BROWSER", new Vector2(cx, y - 20f), 12f, NeonPalette.Energy);
             }
             if (_signInMsg.Length > 0) _canvas.Text(_signInMsg, new Vector2(cx, 200f), 11f, NeonPalette.Amber, TextAlign.Center, 0.4f);
-            DrawServerBar(40f, _signInTask == null);
-            _canvas.Text("ESC BACK", new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            DrawServerBar(w - 76f, _signInTask == null);
+            BackButton(_netHits, "BACK  ·  ESC", EnterTitle);
         }
 
         // ============================================================ lobby
@@ -240,7 +240,8 @@ namespace Coachbots.Viewer
             if (_lobbyUnreachable)
             {
                 if (k != null && k.escapeKey.wasPressedThisFrame) { EnterTitle(); return; }
-                if (k != null && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)) { GoLobby(_sessionToken); return; }
+                if (UpdateKeyFocus(k)) return;
+                if (!_keyFocus && k != null && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)) { GoLobby(_sessionToken); return; }
                 ClickNetHits();
                 return;
             }
@@ -248,6 +249,9 @@ namespace Coachbots.Viewer
             if (_screen != NetScreen.Lobby) return;
             if (_welcomed && Time.unscaledTime > _lobbyNextList) { _net.Send(Codec.ListRooms()); _lobbyNextList = Time.unscaledTime + 2f; }
             if (k != null && k.escapeKey.wasPressedThisFrame) { EnterTitle(); return; }
+            UpdateLobbyScroll(k);
+            if (UpdateKeyFocus(k)) return;
+            if (!_keyFocus && k != null && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)) { CreateRoom(); return; }
             ClickNetHits();
         }
 
@@ -279,66 +283,60 @@ namespace Coachbots.Viewer
             _netHits.Clear();
             float w = _cfg.ArenaWidth;
             float cx = w * 0.5f;
-            _canvas.Text("ONLINE ROOMS", new Vector2(cx, 820f), 30f, NeonPalette.Bright, TextAlign.Center, 1.2f);
+            ScreenIcon(Icon.Globe);
             if (_lobbyUnreachable)
             {
                 _canvas.Text("CAN'T REACH " + ServerLabel, new Vector2(cx, 640f), 14f, NeonPalette.Amber, TextAlign.Center, 0.6f);
-                _canvas.Text("CHECK THE ADDRESS WITH YOUR HOST, OR THE SERVER MAY BE OFF RIGHT NOW", new Vector2(cx, 614f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
-                NetButton(new Rect(cx - 250f, 540f, 240f, 50f), "TRY AGAIN", NeonPalette.Bright, true, () => GoLobby(_sessionToken), true);
-                NetButton(new Rect(cx + 10f, 540f, 240f, 50f), "CHANGE SERVER", NeonPalette.Amber, true, OpenServerEdit);
-                NetButton(new Rect(40f, 40f, 180f, 40f), "SIGN OUT", NeonPalette.TextDim, true, SignOut, false, 10f);
-                DrawServerBar(236f, true);
-                _canvas.Text("ENTER TRY AGAIN  ·  ESC TITLE MENU", new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+                NetButton(new Rect(cx - 250f, 540f, 240f, 54f), "TRY AGAIN", NeonPalette.Bright, true, () => GoLobby(_sessionToken), true, 13f, Icon.Retry, "THE SERVER MAY JUST BE OFF RIGHT NOW  ·  ENTER");
+                NetButton(new Rect(cx + 10f, 540f, 240f, 54f), "SERVER", NeonPalette.Amber, true, OpenServerEdit, false, 13f, Icon.Server, "ANOTHER ADDRESS. ASK YOUR HOST FOR IT");
+                DrawLobbyCorners(w);
                 DrawNetNote(w);
                 return;
             }
-            string who = _welcomed ? $"SIGNED IN AS {(_myName ?? "").ToUpperInvariant()}" : _net != null && _net.Closed ? (_net.Failure ?? "disconnected").ToUpperInvariant() + "  ·  RETRYING" : "CONNECTING TO THE SERVER";
-            _canvas.Text(who, new Vector2(cx, 790f), 10f, _net != null && _net.Closed ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Center, 0.2f);
+            if (_net != null && _net.Closed) _canvas.Text((_net.Failure ?? "disconnected").ToUpperInvariant(), new Vector2(cx, 780f), 10f, NeonPalette.Amber, TextAlign.Center, 0.3f);
+            else if (!_welcomed && !_reconnecting) DrawSpinner(new Vector2(cx, 786f), NeonPalette.Text);
 
-            // Column heads.
-            float left = 140f, right = w - 140f, top = 730f, rowH = 46f;
-            Color head = NeonPalette.TextDim;
-            _canvas.Text("ROOM", new Vector2(left + 14f, top), 9f, head, TextAlign.Left, 0.1f);
-            _canvas.Text("HOST", new Vector2(left + 520f, top), 9f, head, TextAlign.Left, 0.1f);
-            _canvas.Text("MODE", new Vector2(left + 740f, top), 9f, head, TextAlign.Left, 0.1f);
-            _canvas.Text("PLAYERS", new Vector2(left + 960f, top), 9f, head, TextAlign.Left, 0.1f);
-            _canvas.Text("STATUS", new Vector2(right - 14f, top), 9f, head, TextAlign.Right, 0.1f);
-
+            // A room per row: its name, the kind of match, drones, players, watchers, and whether a click plays or watches.
+            float left = 140f, right = w - 140f, top = 770f, rowH = 52f;
             float y = top - 16f;
-            int shown = 0;
-            foreach (RoomInfo r in _lobbyRooms)
+            for (int i = _lobbyFirst; i < _lobbyRooms.Count && i < _lobbyFirst + LobbyRows; i++)
             {
-                if (shown >= 10) break;
+                RoomInfo r = _lobbyRooms[i];
                 Rect row = new Rect(left, y - rowH, right - left, rowH - 6f);
                 bool playing = r.State == 1;
                 Color c = playing ? NeonPalette.Energy : NeonPalette.Text;
                 _canvas.FillRect(row.min, row.max, NeonPalette.WithAlpha(c, 0.05f));
                 _canvas.Rect(row.min, row.max, 1.2f, NeonPalette.WithAlpha(c, 0.5f), 0.3f);
-                float ty = row.center.y - 5f;
                 string name = string.IsNullOrEmpty(r.Name) ? "ROOM " + r.Id : r.Name.ToUpperInvariant();
-                _canvas.Text(name, new Vector2(left + 14f, ty), 12f, NeonPalette.Bright, TextAlign.Left, 0.4f);
-                _canvas.Text(r.Id, new Vector2(left + 440f, ty), 9f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
-                _canvas.Text((r.HostName ?? "").ToUpperInvariant(), new Vector2(left + 520f, ty), 11f, NeonPalette.Text, TextAlign.Left, 0.3f);
-                _canvas.Text(ModeLabel(r.Robots, r.Teams) + (r.Drones > 0 ? $"  ·  {r.Drones} DRONES" : ""), new Vector2(left + 740f, ty), 9f, NeonPalette.Text, TextAlign.Left, 0.2f);
-                _canvas.Text($"{r.Humans}/{r.Robots}" + (r.Watchers > 0 ? $"  ·  {r.Watchers} WATCHING" : ""), new Vector2(left + 960f, ty), 10f, NeonPalette.Text, TextAlign.Left, 0.2f);
-                _canvas.Text(playing ? "PLAYING  ·  WATCH" : "WAITING  ·  JOIN", new Vector2(right - 14f, ty), 10f, c, TextAlign.Right, 0.4f);
+                float my = row.center.y;
+                _canvas.Text(Fit(name, 13f, 560f), new Vector2(left + 18f, my - StrokeFont.Size(13f) * 0.5f), 13f, NeonPalette.Bright, TextAlign.Left, 0.4f);
+                DrawModeIcons(new Vector2(left + 720f, my), r.Robots, r.Teams, 10f, 0.9f);
+                if (r.Drones > 0) IconText(Icon.Drone, r.Drones.ToString(), new Vector2(left + 860f, my), 12f, NeonPalette.Drone, TextAlign.Left);
+                IconText(Icon.Person, $"{r.Humans}/{r.Robots}", new Vector2(left + 980f, my), 12f, NeonPalette.Text, TextAlign.Left);
+                if (r.Watchers > 0) IconText(Icon.Eye, r.Watchers.ToString(), new Vector2(left + 1110f, my), 12f, NeonPalette.TextDim, TextAlign.Left);
+                DrawIcon(playing ? Icon.Eye : Icon.Play, new Vector2(right - 36f, my), 12f, c, 0.7f);
+                Tip(row, $"{(playing ? "A MATCH IS ON: WATCH IT" : "WAITING TO START: JOIN")}\nHOST {r.HostName}  ·  {ModeLabel(r.Robots, r.Teams)}{(r.Drones > 0 ? $"  ·  {r.Drones} DRONE{(r.Drones == 1 ? "" : "S")}" : "")}");
                 string id = r.Id;
                 _netHits.Add((row, () => JoinRoom(id)));
                 y -= rowH;
-                shown++;
             }
+            DrawLobbyPager(cx);
             if (_welcomed && _lobbyRooms.Count == 0)
-                _canvas.Text("NO ROOMS YET  ·  CREATE ONE AND OTHERS CAN JOIN", new Vector2(cx, top - 80f), 12f, NeonPalette.Text, TextAlign.Center, 0.4f);
+                _canvas.Text("NO ROOMS YET", new Vector2(cx, top - 120f), 13f, NeonPalette.Text, TextAlign.Center, 0.4f);
 
-            NetButton(new Rect(cx - 160f, 110f, 320f, 58f), "CREATE ROOM", NeonPalette.Bright, _welcomed, CreateRoom, true);
-            NetButton(new Rect(40f, 40f, 180f, 40f), "SIGN OUT", NeonPalette.TextDim, true, SignOut, false, 10f);
-            DrawServerBar(236f, true);
-            _canvas.Text("CLICK A ROOM TO JOIN OR WATCH  ·  ESC TITLE MENU", new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            NetButton(new Rect(cx - 160f, 100f, 320f, 62f), "NEW ROOM", NeonPalette.Bright, _welcomed, CreateRoom, true, 14f, Icon.Plus, "YOURS, FOR OTHERS TO JOIN  ·  ENTER");
+            DrawLobbyCorners(w);
             DrawNetNote(w);
         }
 
-        // ============================================================ room
+        private void DrawLobbyCorners(float w)
+        {
+            NetButton(new Rect(w - 76f, _cfg.ArenaHeight - 60f, 56f, 42f), null, NeonPalette.Text, true, SignOut, false, 13f, Icon.Leave, _welcomed ? $"SIGNED IN AS {(_myName ?? "").ToUpperInvariant()}. CLICK TO SIGN OUT" : "SIGN OUT");
+            DrawServerBar(w - 142f, true);
+            BackButton(_netHits, "TITLE MENU  ·  ESC", EnterTitle);
+        }
 
+        // ============================================================ room
         private void OnRoomState(RoomStateInfo r)
         {
             if (_screen == NetScreen.Title) return; // watching behind the title: only the match matters
@@ -383,13 +381,11 @@ namespace Coachbots.Viewer
             if (mine >= 0)
             {
                 bool voted = _room.Seats[mine].Rematch;
-                NetButton(new Rect(host ? cx + 20f : cx - 160f, 150f, 320f, 58f), voted ? "CANCEL REMATCH VOTE" : "REMATCH",
-                    voted ? NeonPalette.TextDim : NeonPalette.Spark, true, ToggleRematch, !voted && !host);
+                NetButton(new Rect(host ? cx + 10f : cx - 160f, 140f, 320f, 62f), $"REMATCH  {votes}/{players}", voted ? NeonPalette.Energy : NeonPalette.Spark, true, ToggleRematch, !voted && !host, 14f, Icon.Retry,
+                    (voted ? "YOU VOTED. CLICK TO TAKE IT BACK  ·  V" : "VOTE TO GO AGAIN  ·  V") + "\nIT STARTS WHEN MOST PLAYERS VOTE. THOSE WHO DON'T WATCH, AND THE COMPUTER TAKES THEIR SEATS");
+                return;
             }
-            if (players == 0) return;
-            _canvas.Text($"REMATCH: {votes} OF {players} VOTE{(players == 1 ? "" : "S")}  ·  STARTS WHEN MOST PLAYERS VOTE", new Vector2(cx, 112f), 9f,
-                votes > 0 ? NeonPalette.Spark : NeonPalette.TextDim, TextAlign.Center, votes > 0 ? 0.4f : 0.2f);
-            _canvas.Text("PLAYERS WHO DON'T VOTE WATCH THE REMATCH  ·  AI BOTS TAKE THEIR SEATS", new Vector2(cx, 97f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            if (players > 0) Tip(IconText(Icon.Retry, $"{votes}/{players}", new Vector2(cx, 118f), 13f, votes > 0 ? NeonPalette.Spark : NeonPalette.TextDim), "VOTES FOR A REMATCH. IT STARTS WHEN MOST PLAYERS VOTE");
         }
 
         private int MySeat()
@@ -417,6 +413,7 @@ namespace Coachbots.Viewer
         private void LeaveRoom()
         {
             if (_orderOpen) CloseOrderLine();
+            _menuOpen = _optionsOpen = _keyFocus = false;
             if (_net != null && _net.Connected && _welcomed) _net.Send(Codec.Leave());
             _diffOpen = false;
             _room = null;
@@ -439,11 +436,12 @@ namespace Coachbots.Viewer
             if (_screen != NetScreen.Room) return;
             if (reconnecting)
             {
-                // Reconnecting: the last picture stays up and a note can still be typed, but nothing is sent. Esc leaves.
+                // Reconnecting: the last picture stays up and a note can still be typed, but nothing is sent. Esc: the menu.
                 if (Online && !_roomScreenOverMatch) { _cfg = _match.Config; StepBackground(); }
-                if (k != null && k.escapeKey.wasPressedThisFrame)
+                if (_menuOpen) UpdateMenu();
+                else if (k != null && k.escapeKey.wasPressedThisFrame)
                 {
-                    if (_diffOpen) _diffOpen = false; else LeaveRoom();
+                    if (_diffOpen) _diffOpen = false; else OpenMenu();
                 }
                 return;
             }
@@ -453,11 +451,12 @@ namespace Coachbots.Viewer
                 _cfg = _match.Config;
                 StepBackground();
                 if (_match.IsOver && _orderOpen) CloseOrderLine();
-                if (UpdateOnlineMatchKeys()) return;
+                if (_menuOpen) UpdateMenu(); else UpdateOnlineMatchKeys();
+                if (_screen != NetScreen.Room || _match == null) return; // left from the menu
                 if (_match.IsOver)
                 {
                     if (_roomMatchOverSince < 0f) _roomMatchOverSince = Time.unscaledTime;
-                    bool enter = k != null && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame);
+                    bool enter = !_menuOpen && k != null && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame);
                     // A series break starts its clock when the round ends, so its screen comes up right away (designer 2026-12-16).
                     bool inBreak = _room != null && _room.State == 2;
                     if (enter || inBreak || Time.unscaledTime - _roomMatchOverSince > 8f) ShowRoomScreen();
@@ -465,16 +464,19 @@ namespace Coachbots.Viewer
                 return;
             }
 
+            if (_menuOpen) { UpdateMenu(); return; }
             if (_diffOpen) { UpdateDiff(); return; }
             if (_room != null && _room.State == 2) { UpdateBreak(k); if (_screen == NetScreen.Room && !_diffOpen) ClickNetHits(); return; }
             if (k != null)
             {
-                if (k.escapeKey.wasPressedThisFrame) { LeaveRoom(); return; }
+                if (k.escapeKey.wasPressedThisFrame) { OpenMenu(); return; }
                 if (_room != null) UpdateRevealKeys(k);
                 if (_diffOpen) return;
+                // Tab belongs to the code changes while the last round's are on show.
+                if (UpdateKeyFocus(k, _lastReveal == null || _room == null || _room.Series.Phase != SeriesPhase.Over)) return;
                 if (k.rKey.wasPressedThisFrame && MySeat() >= 0) ToggleReady();
                 if (k.vKey.wasPressedThisFrame) ToggleRematch();
-                if ((k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame) && CanStart()) _net.Send(Codec.StartMatch());
+                if (!_keyFocus && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame) && CanStart()) _net.Send(Codec.StartMatch());
             }
             ClickNetHits();
         }
@@ -515,18 +517,14 @@ namespace Coachbots.Viewer
             _canvas.Text(title, new Vector2(cx, 830f), 28f, NeonPalette.Bright, TextAlign.Center, 1.1f);
             string hostName = "";
             foreach (SeatInfo s in _room.Seats) if (s.UserId == _room.HostUserId) hostName = s.Name;
-            string sub = $"ROOM {_room.Id}" + (hostName.Length > 0 ? $"  ·  HOST {hostName.ToUpperInvariant()}" : host ? "  ·  YOU'RE THE HOST" : "")
-                + (_room.Watchers > 0 ? $"  ·  {_room.Watchers} WATCHING" : "");
-            _canvas.Text(sub, new Vector2(cx, 802f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+            Tip(new Rect(cx - 300f, 820f, 600f, 46f), $"ROOM {_room.Id}" + (hostName.Length > 0 ? $"  ·  HOST {hostName}" : ""));
+            if (_room.Watchers > 0) Tip(IconText(Icon.Eye, _room.Watchers.ToString(), new Vector2(96f, 861f), 12f, NeonPalette.Text, TextAlign.Left), _room.Watchers == 1 ? "1 PERSON WATCHING" : $"{_room.Watchers} PEOPLE WATCHING");
 
             if (_room.State == 2)
             {
                 // A series break: coaching instead of the rules and seats.
                 DrawSeriesBreak(w, cx, mine);
-                NetButton(new Rect(40f, 40f, 200f, 40f), "LEAVE ROOM", NeonPalette.TextDim, true, LeaveRoom, false, 10f);
-                string keys = mine >= 0 ? "TYPE A NOTE  ·  ENTER SEND  ·  SHIFT+ENTER NEW LINE  ·  F4 CANCEL  ·  F5 READY  ·  TAB/F2 CHANGES  ·  ESC LEAVE"
-                    : "TAB NEXT CHANGE  ·  F2 VIEW CODE  ·  ESC LEAVE";
-                _canvas.Text(keys, new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+                BackButton(_netHits, "LEAVE THE ROOM", LeaveRoom, Icon.Leave);
                 DrawNetNote(w);
                 return;
             }
@@ -534,24 +532,24 @@ namespace Coachbots.Viewer
             // The host's rules: a row of steppers (read-only for everyone else).
             float y = 740f;
             bool edit = host && waiting;
-            string arena = c.Arena < 0 ? "RANDOM" : ArenaLayouts.All[c.Arena].Name.ToUpperInvariant();
-            // Column widths by weight: MODE, ARENA, DRONES, RADAR, MOVING, STILL, BEST OF.
-            float[] weights = { 1.25f, 1f, 0.6f, 1.25f, 1f, 1f, 0.6f };
-            float unit = (w - 120f) / 6.7f, sx = 60f;
-            Rect Col(int i) { float cw = unit * weights[i]; Rect rc = new Rect(sx, y, cw - 14f, 52f); sx += cw; return rc; }
-            DrawStepper(Col(0), "MODE", ModeLabel(c.Robots, c.Teams), edit,
-                d => SendConfig(x => { var m = Modes[Wrap(ModeOf(x) + d, 4)]; x.Robots = m.robots; x.Teams = m.teams; }));
-            DrawStepper(Col(1), "ARENA", arena, edit,
+            string arena = c.Arena < 0 ? "?" : ArenaLayouts.All[c.Arena].Name.ToUpperInvariant();
+            // Column widths by weight: mode, arena, drones, radar through cover, moving, still, best of.
+            float[] weights = { 1.3f, 1.25f, 0.7f, 0.7f, 0.95f, 0.95f, 0.75f };
+            float unit = (w - 120f) / 6.6f, sx = 60f;
+            Rect Col(int i) { float cw = unit * weights[i]; Rect rc = new Rect(sx, y, cw - 14f, 46f); sx += cw; return rc; }
+            DrawStepper(Col(0), Icon.None, "", ModeLabel(c.Robots, c.Teams), edit,
+                d => SendConfig(x => { var m = Modes[Wrap(ModeOf(x) + d, 4)]; x.Robots = m.robots; x.Teams = m.teams; }), at => DrawModeIcons(at, c.Robots, c.Teams, 10f));
+            DrawStepper(Col(1), Icon.Arena, arena, c.Arena < 0 ? "A RANDOM ARENA" : "THE ARENA", edit,
                 d => SendConfig(x => x.Arena = Wrap(x.Arena + 1 + d, ArenaLayouts.All.Count + 1) - 1));
-            DrawStepper(Col(2), "DRONES", c.Drones == 0 ? "NONE" : c.Drones.ToString(), edit,
+            DrawStepper(Col(2), Icon.Drone, c.Drones.ToString(), "HOSTILE DRONES", edit,
                 d => SendConfig(x => x.Drones = Mathf.Clamp(x.Drones + d, 0, MaxDrones)));
-            DrawStepper(Col(3), "RADAR", c.RadarThroughCover ? "SEES THROUGH COVER" : "BLOCKED BY COVER", edit,
+            DrawStepper(Col(3), c.RadarThroughCover ? Icon.SeeThrough : Icon.SeeBlocked, "", c.RadarThroughCover ? "RADAR SEES THROUGH COVER" : "COVER BLOCKS RADAR", edit,
                 d => SendConfig(x => x.RadarThroughCover = !x.RadarThroughCover));
-            DrawStepper(Col(4), "RADAR RANGE MOVING", $"{c.RadarMoving:0.00}×", edit,
+            DrawStepper(Col(4), Icon.RadarMoving, $"{c.RadarMoving * 100f:0}%", "RADAR RANGE WHILE DRIVING", edit,
                 d => SendConfig(x => x.RadarMoving = Mathf.Clamp(Mathf.Round((x.RadarMoving + d * SliderStep) / SliderStep) * SliderStep, MovingMin, MovingMax)));
-            DrawStepper(Col(5), "RADAR RANGE STILL", $"{c.RadarStill:0.00}×", edit,
+            DrawStepper(Col(5), Icon.RadarStill, $"{c.RadarStill * 100f:0}%", "RADAR RANGE STANDING STILL", edit,
                 d => SendConfig(x => x.RadarStill = Mathf.Clamp(Mathf.Round((x.RadarStill + d * SliderStep) / SliderStep) * SliderStep, StillMin, StillMax)));
-            DrawStepper(Col(6), "BEST OF", Math.Max(1, c.BestOf).ToString(), edit,
+            DrawStepper(Col(6), Icon.Trophy, Math.Max(1, c.BestOf).ToString(), c.BestOf > 1 ? $"BEST OF {c.BestOf}, WITH A COACHING BREAK BETWEEN ROUNDS" : "A SINGLE MATCH", edit,
                 d => SendConfig(x =>
                 {
                     int[] bo = OnlineCoaching.BestOfChoices;
@@ -559,7 +557,7 @@ namespace Coachbots.Viewer
                 }));
             SeriesInfo series = _room.Series ?? new SeriesInfo();
             if (series.BestOf > 1 && (series.Phase == SeriesPhase.Playing || (!waiting && series.Round > 0)))
-                _canvas.Text($"BEST OF {series.BestOf}  ·  ROUND {series.Round}  ·  {WinsText(series)}", new Vector2(cx, 703f), 10f, NeonPalette.Spark, TextAlign.Center, 0.4f);
+                Tip(IconText(Icon.Trophy, WinsText(series), new Vector2(cx, 710f), 12f, NeonPalette.Spark), $"ROUND {series.Round}, BEST OF {series.BestOf}");
 
             // Seats.
             int n = _room.Seats.Length;
@@ -573,35 +571,34 @@ namespace Coachbots.Viewer
             if (waiting && series.BestOf > 1 && series.Phase == SeriesPhase.Over) DrawSeriesOver(cx);
             else if (_room.LastWinner != -2 && waiting)
             {
-                string res = _room.LastWinner < 0 ? "LAST MATCH: DRAW" : $"LAST MATCH: {(_room.LastWinnerName ?? "").ToUpperInvariant()} {(c.Teams ? "WIN" : "WINS")}";
-                _canvas.Text(res + "  ·  " + (_room.LastReason ?? "").ToUpperInvariant(), new Vector2(cx, 306f), 10f, NeonPalette.Text, TextAlign.Center, 0.3f);
-                DrawOrderReveal(cx, 288f);
+                Tip(IconText(Icon.Trophy, _room.LastWinner < 0 ? "DRAW" : (_room.LastWinnerName ?? "").ToUpperInvariant(), new Vector2(cx, 304f), 12f, _room.LastWinner < 0 ? NeonPalette.Text : c.Teams ? NeonPalette.Teams[_room.LastWinner % 2] : SideColor(_room.LastWinner), TextAlign.Center, 0.5f),
+                    $"THE LAST MATCH\n{_room.LastReason}");
+                DrawOrderReveal(cx, 272f);
             }
             if (!waiting)
             {
-                _canvas.Text(_mirror != null && _mirror.HasState ? "MATCH IN PROGRESS" : "MATCH STARTING", new Vector2(cx, 200f), 14f, NeonPalette.Energy, TextAlign.Center, 0.6f);
-                if (Online) NetButton(new Rect(cx - 140f, 120f, 280f, 54f), "WATCH THE MATCH", NeonPalette.Energy, true, () => _roomScreenOverMatch = false);
+                if (Online) NetButton(new Rect(cx - 160f, 140f, 320f, 62f), "WATCH", NeonPalette.Energy, true, () => _roomScreenOverMatch = false, false, 14f, Icon.Eye, "A MATCH IS ON");
+                else DrawSpinner(new Vector2(cx, 170f), NeonPalette.Energy);
             }
             else if (host)
             {
                 // With a rematch vote on offer the host's START sits beside the REMATCH button.
-                float sx0 = voteButton ? cx - 340f : cx - 160f;
+                float sx0 = voteButton ? cx - 330f : cx - 160f;
                 bool can = CanStart();
-                NetButton(new Rect(sx0, 150f, 320f, 58f), "START MATCH", NeonPalette.Bright, can, () => _net.Send(Codec.StartMatch()), can);
-                string why = can ? "ENTER START" : mine < 0 && !AnyoneSeated() ? "SOMEONE NEEDS TO TAKE A SEAT" : "WAITING FOR EVERYONE SEATED TO BE READY";
-                _canvas.Text(why, new Vector2(sx0 + 160f, 130f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+                string why = can ? "ENTER" : mine < 0 && !AnyoneSeated() ? "SOMEONE NEEDS TO TAKE A SEAT FIRST" : "ONCE EVERYONE SEATED IS READY";
+                NetButton(new Rect(sx0, 140f, 320f, 62f), "START", NeonPalette.Bright, can, () => _net.Send(Codec.StartMatch()), can, 14f, Icon.Play, why);
             }
-            else if (voteButton)
+            else if (!voteButton)
             {
-                _canvas.Text("OR THE HOST STARTS WHEN EVERYONE SEATED IS READY", new Vector2(cx, 132f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
-            }
-            else
-            {
-                _canvas.Text(mine >= 0 ? "THE HOST STARTS WHEN EVERYONE SEATED IS READY" : "YOU'RE WATCHING  ·  TAKE AN EMPTY SEAT TO PLAY", new Vector2(cx, 180f), 11f, NeonPalette.Text, TextAlign.Center, 0.3f);
+                if (mine < 0)
+                {
+                    DrawIcon(Icon.Eye, new Vector2(cx, 186f), 18f, NeonPalette.TextDim, 0.3f);
+                    Tip(new Rect(cx - 30f, 160f, 60f, 52f), "YOU'RE WATCHING. TAKE AN EMPTY SEAT TO PLAY");
+                }
+                else if (_room.Seats[mine].Ready) _canvas.Text("WAITING FOR THE HOST", new Vector2(cx, 180f), 11f, NeonPalette.Text, TextAlign.Center, 0.3f);
             }
             if (rematch) DrawRematch(cx, mine, host);
-            NetButton(new Rect(40f, 40f, 200f, 40f), "LEAVE ROOM", NeonPalette.TextDim, true, LeaveRoom, false, 10f);
-            _canvas.Text("EMPTY SEATS ARE PLAYED BY RANDOM SAMPLE BOTS  ·  R READY" + (voteButton ? "  ·  V REMATCH" : "") + "  ·  ESC LEAVE", new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            BackButton(_netHits, "LEAVE THE ROOM", LeaveRoom, Icon.Leave);
             DrawNetNote(w);
         }
 
@@ -611,16 +608,19 @@ namespace Coachbots.Viewer
             return false;
         }
 
-        private void DrawStepper(Rect r, string label, string value, bool editable, Action<int> change)
+        /// <summary>One choice: its picture and value, with arrows either side for whoever may change it.</summary>
+        private void DrawStepper(Rect r, Icon icon, string value, string tip, bool editable, Action<int> change, Action<Vector2> picture = null)
         {
             _canvas.FillRect(r.min, r.max, NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.5f));
             _canvas.Rect(r.min, r.max, 1.2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.7f), 0.3f);
-            _canvas.Text(label, new Vector2(r.center.x, r.yMax - 15f), 7.5f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
-            _canvas.Text(value, new Vector2(r.center.x, r.yMin + 12f), 10.5f, editable ? NeonPalette.Bright : NeonPalette.Text, TextAlign.Center, 0.4f);
+            if (picture != null) picture(r.center);
+            else if (value.Length == 0) DrawIcon(icon, r.center, 14f, editable ? NeonPalette.Bright : NeonPalette.Text, 0.4f);
+            else IconText(icon, Fit(value, 11f, r.width - 106f), r.center, 11f, editable ? NeonPalette.Bright : NeonPalette.Text);
+            Tip(r, tip);
             if (!editable) return;
             Rect lt = new Rect(r.xMin, r.yMin, 34f, r.height), rt = new Rect(r.xMax - 34f, r.yMin, 34f, r.height);
-            _canvas.Text("<", new Vector2(lt.center.x, lt.center.y - 7f), 14f, NeonPalette.Bright, TextAlign.Center, 0.6f);
-            _canvas.Text(">", new Vector2(rt.center.x, rt.center.y - 7f), 14f, NeonPalette.Bright, TextAlign.Center, 0.6f);
+            DrawIcon(Icon.Left, lt.center, 7f, NeonPalette.Bright, 0.5f);
+            DrawIcon(Icon.Right, rt.center, 7f, NeonPalette.Bright, 0.5f);
             _netHits.Add((lt, () => change(-1)));
             _netHits.Add((rt, () => change(1)));
         }
@@ -633,49 +633,41 @@ namespace Coachbots.Viewer
             bool isMine = i == mine;
             _canvas.FillRect(r.min, r.max, NeonPalette.WithAlpha(team, isMine ? 0.08f : 0.03f));
             _canvas.Rect(r.min, r.max, isMine ? 2.4f : 1.4f, NeonPalette.WithAlpha(team, isMine ? 1f : 0.6f), isMine ? 1f : 0.4f);
-            string head = $"SEAT {i + 1}" + (c.Teams ? (i % 2 == 0 ? "  ·  TEAM 1" : "  ·  TEAM 2") : "");
-            _canvas.Text(head, new Vector2(r.center.x, r.yMax - 24f), 9f, team, TextAlign.Center, 0.3f);
+            SeatHead(i, s, new Vector2(r.center.x, r.yMax - 34f), 14f);
 
             float cy = r.yMax - 80f;
             if (s.Taken)
             {
                 _canvas.Text(s.Name.ToUpperInvariant(), new Vector2(r.center.x, cy), 18f, NeonPalette.Bright, TextAlign.Center, 0.8f);
-                string tags = (s.UserId == _room.HostUserId ? "HOST" : "") + (isMine ? (s.UserId == _room.HostUserId ? "  ·  YOU" : "YOU") : "");
-                if (tags.Length > 0) _canvas.Text(tags, new Vector2(r.center.x, cy - 24f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
                 string bot = SeatBotLabel(s);
-                string status = !s.Connected ? "DISCONNECTED" : s.Ready ? "READY" : "NOT READY";
-                Color sc = !s.Connected ? NeonPalette.Amber : s.Ready ? NeonPalette.Energy : NeonPalette.TextDim;
+                bool voted = s.Rematch && RematchOffered;
                 if (isMine && waiting)
                 {
                     // Your bot and, under it, your ability (designer 2026-12-16; only you see it until the match starts).
-                    DrawStepper(new Rect(r.xMin + 16f, cy - 96f, r.width - 32f, 44f), "YOUR BOT", _uploadPending != null ? "UPLOADING..." : bot, true, CycleBot);
-                    AbilityType mineAb = s.Ability;
-                    _myAbility = mineAb;
-                    DrawStepper(new Rect(r.xMin + 16f, cy - 148f, r.width - 32f, 44f), "YOUR ABILITY  ·  ONLY YOU SEE IT",
-                        mineAb == AbilityType.None ? "NONE" : AbilityLongName(mineAb), true, SendAbilityPick);
-                    if (s.Rematch && RematchOffered) status += "  ·  VOTED REMATCH";
-                    _canvas.Text(status, new Vector2(r.center.x, r.yMin + 110f), 11f, sc, TextAlign.Center, 0.6f);
+                    _myAbility = s.Ability;
+                    DrawStepper(new Rect(r.xMin + 16f, cy - 72f, r.width - 32f, 46f), Icon.Robot, _uploadPending != null ? "UPLOADING" : bot, "YOUR BOT", true, CycleBot);
+                    DrawStepper(new Rect(r.xMin + 16f, cy - 126f, r.width - 32f, 46f), AbilityIcon(s.Ability), "",
+                        (s.Ability == AbilityType.None ? "NO ABILITY" : $"{AbilityLongName(s.Ability)}: {AbilityBlurb(s.Ability)}") + "\nONLY YOU SEE YOUR PICK", true, SendAbilityPick);
+                    NetButton(new Rect(r.xMin + 16f, r.yMin + 62f, r.width - 32f, 48f), "READY", s.Ready ? NeonPalette.Energy : NeonPalette.Text, true, ToggleReady, !s.Ready, 13f, Icon.Check, s.Ready ? "CLICK TO TAKE IT BACK  ·  R" : "R");
+                    NetButton(new Rect(r.xMin + 16f, r.yMin + 14f, r.width - 32f, 40f), null, NeonPalette.TextDim, true, () => _net.Send(Codec.LeaveSeat()), false, 9f, Icon.Leave, "LEAVE THE SEAT");
                 }
                 else
                 {
-                    _canvas.Text("BOT  " + bot, new Vector2(r.center.x, cy - 80f), 10f, NeonPalette.Text, TextAlign.Center, 0.3f);
-                    _canvas.Text(status, new Vector2(r.center.x, r.yMin + 120f), 13f, sc, TextAlign.Center, 0.6f);
-                    if (s.Rematch && RematchOffered) _canvas.Text("VOTED REMATCH", new Vector2(r.center.x, r.yMin + 144f), 9f, NeonPalette.Spark, TextAlign.Center, 0.5f);
-                }
-                if (isMine && waiting)
-                {
-                    NetButton(new Rect(r.xMin + 16f, r.yMin + 60f, r.width - 32f, 44f), s.Ready ? "NOT READY" : "READY", s.Ready ? NeonPalette.TextDim : NeonPalette.Energy, true, ToggleReady, !s.Ready, 12f);
-                    NetButton(new Rect(r.xMin + 16f, r.yMin + 14f, r.width - 32f, 36f), "LEAVE SEAT", NeonPalette.TextDim, true, () => _net.Send(Codec.LeaveSeat()), false, 9f);
+                    IconText(Icon.Robot, Fit(bot, 11f, r.width - 60f), new Vector2(r.center.x, cy - 60f), 11f, NeonPalette.Text);
+                    var at = new Vector2(r.center.x, r.yMin + 90f);
+                    SeatState(s, at, 20f);
+                    if (voted) DrawIcon(Icon.Retry, at + new Vector2(56f, 0f), 12f, NeonPalette.Spark, 0.6f);
+                    Tip(r, (!s.Connected ? "DISCONNECTED" : s.Ready ? "READY" : "NOT READY") + (voted ? "  ·  VOTED FOR A REMATCH" : ""));
                 }
             }
             else
             {
-                _canvas.Text("AI FILL-IN", new Vector2(r.center.x, cy), 16f, NeonPalette.Text, TextAlign.Center, 0.4f);
-                _canvas.Text(string.IsNullOrEmpty(s.BotName) ? "RANDOM SAMPLE BOT" : s.BotName.ToUpperInvariant(), new Vector2(r.center.x, cy - 24f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+                _canvas.Text(string.IsNullOrEmpty(s.BotName) ? "?" : Fit(s.BotName.ToUpperInvariant(), 13f, r.width - 24f), new Vector2(r.center.x, cy), 13f, NeonPalette.Text, TextAlign.Center, 0.4f);
+                Tip(r, string.IsNullOrEmpty(s.BotName) ? "THE COMPUTER PLAYS THIS SEAT, WITH A RANDOM BOT" : "THE COMPUTER PLAYS THIS SEAT");
                 if (waiting && _myUserId != null)
                 {
                     int seat = i;
-                    NetButton(new Rect(r.xMin + 16f, r.yMin + 40f, r.width - 32f, 50f), mine >= 0 ? "MOVE HERE" : "TAKE SEAT", team, true, () => _net.Send(Codec.TakeSeat(seat)), mine < 0, 12f);
+                    NetButton(new Rect(r.xMin + 16f, r.yMin + 40f, r.width - 32f, 54f), "SIT HERE", team, true, () => _net.Send(Codec.TakeSeat(seat)), mine < 0, 13f, Icon.Person);
                 }
             }
         }

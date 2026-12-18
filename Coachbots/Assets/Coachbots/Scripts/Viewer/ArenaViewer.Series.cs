@@ -40,6 +40,7 @@ namespace Coachbots.Viewer
         /// <summary>Start button on the setup screen: begins a single match or round 1 of a series.</summary>
         private void StartFromSetup()
         {
+            SaveSetup();
             _seriesRound = _seriesBestOf > 1 ? 1 : 0;
             _seriesWins[0] = _seriesWins[1] = 0;
             _seriesHistory.Clear();
@@ -132,7 +133,7 @@ namespace Coachbots.Viewer
                 int wsd = SeriesWinner;
                 Color c = NeonPalette.Teams[wsd];
                 _canvas.Text($"{_match.Robots[wsd].Name.ToUpperInvariant()} WINS THE SERIES  {SeriesScore}", center + new Vector2(0f, y), 15f, c, TextAlign.Center, 1f);
-                _canvas.Text("ENTER OR ESC: BACK TO SETUP FOR A NEW SERIES", center + new Vector2(0f, y - 22f), 8.5f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+                _canvas.Text("ENTER: BACK TO SETUP FOR A NEW SERIES", center + new Vector2(0f, y - 22f), 8.5f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
             }
             else
             {
@@ -145,27 +146,38 @@ namespace Coachbots.Viewer
         {
             if (!InSeries) return;
             Color c0 = NeonPalette.Teams[0], c1 = NeonPalette.Teams[1];
-            _canvas.Text($"{FormatName(_seriesBestOf)}  ·  FIRST TO {WinsNeeded}", new Vector2(60f, 852f), 10f, NeonPalette.TextDim, TextAlign.Left, 0.2f);
             _canvas.Text(_seriesWins[0].ToString(), new Vector2(w * 0.5f - 190f, 848f), 26f, c0, TextAlign.Right, 1f);
             _canvas.Text(_seriesWins[1].ToString(), new Vector2(w * 0.5f + 190f, 848f), 26f, c1, TextAlign.Left, 1f);
 
-            // Round history, oldest first.
-            float x = 60f;
+            // Round history, oldest first: a dot in the winner's colour.
+            float x = w * 0.5f - 240f - (_seriesHistory.Count - 1) * 26f;
             foreach (RoundResult r in _seriesHistory)
             {
                 Color c = r.Winner < 0 ? NeonPalette.TextDim : NeonPalette.Teams[r.Winner];
-                string who = r.Winner < 0 ? "DRAW" : r.WinnerName.ToUpperInvariant();
-                _canvas.Text($"R{r.Round} {r.Arena.ToUpperInvariant()}: {who}", new Vector2(x, 128f), 8f, NeonPalette.WithAlpha(c, 0.8f), TextAlign.Left, 0.2f);
-                x += 250f;
+                RoundDot(new Vector2(x, 858f), c, $"ROUND {r.Round} ON {r.Arena.ToUpperInvariant()}: {(r.Winner < 0 ? "A DRAW" : r.WinnerName.ToUpperInvariant() + " WON")}");
+                x += 26f;
             }
         }
 
-        private void DrawFormatToggle(Rect toggle, bool focused)
+        private void RoundDot(Vector2 at, Color c, string tip)
         {
-            Color c = _seriesBestOf > 1 ? NeonPalette.Spark : NeonPalette.Text;
-            _canvas.Rect(toggle.min, toggle.max, focused ? 1.8f : 1f, NeonPalette.WithAlpha(c, focused ? 0.9f : 0.35f), focused ? 0.8f : 0.2f);
-            string extra = _seriesBestOf > 1 ? "  ·  ARENAS ROTATE" : "";
-            _canvas.Text($"FORMAT:  {FormatName(_seriesBestOf)}{extra}", new Vector2(toggle.center.x, toggle.yMin + 8f), 10f, c, TextAlign.Center, focused ? 0.8f : 0.3f);
+            _canvas.FillCircle(at, 7f, NeonPalette.WithAlpha(c, 0.8f), 16);
+            _canvas.Circle(at, 9f, 1.2f, c, 0.5f, 20);
+            Tip(new Rect(at.x - 12f, at.y - 12f, 24f, 24f), tip);
+        }
+
+        private void DrawFormatToggle(Rect r, bool duel)
+        {
+            Color c = !duel ? NeonPalette.Dead : _seriesBestOf > 1 ? NeonPalette.Spark : NeonPalette.Text;
+            if (duel) OptionTile(r, 5, c, _seriesBestOf > 1 ? $"BEST OF {_seriesBestOf}, A NEW ARENA EACH ROUND" : "A SINGLE MATCH", true);
+            else
+            {
+                _canvas.Rect(r.min, r.max, 1f, NeonPalette.WithAlpha(c, 0.35f), 0f);
+                Tip(r, "A SINGLE MATCH. A SERIES IS ONE AGAINST ONE ONLY");
+            }
+            // As many cups as rounds could be played.
+            int cups = duel ? _seriesBestOf : 1;
+            for (int i = 0; i < cups; i++) DrawIcon(Icon.Trophy, new Vector2(r.center.x + (i - (cups - 1) * 0.5f) * 30f, r.center.y), 11f, c, _focus == 5 ? 0.8f : 0.4f);
         }
 
         private void CycleFormat(int delta)

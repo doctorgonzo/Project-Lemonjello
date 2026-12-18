@@ -287,7 +287,7 @@ namespace Coachbots.SalvoViewer
                 case SalvoItem.Digout: return ("WILL DIG OUT INSTEAD OF A SHOT  ·  F1 TO SHOOT", SalvoColors.Good);
                 case SalvoItem.DirtWall: return ($"WILL RAISE A WALL ON YOUR {(s.MyAngle <= 90f ? "RIGHT" : "LEFT")}  ·  F1 TO SHOOT", SalvoColors.Good);
             }
-            if (m.Match.Cannons[s.Me].Buried) return ("YOU'RE BURIED: A SHOT WOULD BURST IN THE DIRT", SalvoColors.Warn);
+            if (m.Match.Cannons[s.Me].Buried) return ("YOU'RE BURIED: A SHOT ONLY DIGS YOU OUT A LITTLE", SalvoColors.Warn);
             if (s.AllIn) return ("ALL ORDERS IN: FIRING. SAY MORE TO CHANGE YOURS.", SalvoColors.Accent);
             if (!s.Players[s.Me].Ordered) return ("", SalvoColors.InkDim);
             bool others = false;

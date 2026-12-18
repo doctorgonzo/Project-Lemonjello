@@ -44,7 +44,7 @@ namespace Coachbots.Viewer
             if (string.IsNullOrEmpty(text)) return;
             _reqs.Add(new Req
             {
-                Key = key, Text = text, Pos = pos, Anchor = anchor ?? pos, Height = height, Color = color,
+                Key = key, Text = text, Pos = pos, Anchor = anchor ?? pos, Height = StrokeFont.Size(height), Color = color,
                 Align = align, Glow = glow, Priority = priority, Order = _reqs.Count,
             });
         }

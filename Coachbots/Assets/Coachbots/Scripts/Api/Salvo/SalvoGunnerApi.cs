@@ -25,7 +25,7 @@ namespace Coachbots.Api
         DirtWall,
         /// <summary>Action: restores some health instead of firing.</summary>
         RepairKit,
-        /// <summary>Action: clears the dirt burying your cannon. While buried, your shells burst uselessly in the dirt.</summary>
+        /// <summary>Action: clears the dirt burying your cannon. While buried, your shells burst in the dirt over you and only blow some of it off.</summary>
         Digout,
         /// <summary>Shop only: no fall damage the next time the ground under you is blown away (used up by that fall).</summary>
         Parachute,

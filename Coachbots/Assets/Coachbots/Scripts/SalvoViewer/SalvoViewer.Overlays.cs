@@ -62,7 +62,7 @@ namespace Coachbots.SalvoViewer
             ("ADD TO IT", "Orders in one volley add up. When every player's order is in, the volley fires without waiting for the clock."),
             ("READ THE FIELD", "Crosses mark where your last shot came down. The wind at the top changes every volley and pushes shells sideways."),
             ("WEAPONS", "Pick one with F1 to F8 before the volley fires. A repair kit, digout or dirt wall is used instead of a shot: picking it is enough, no words needed."),
-            ("DIRT", "Blasts dig the ground out from under cannons, and falls hurt. Buried cannons can't shoot until something clears the dirt."),
+            ("DIRT", "Blasts dig the ground out from under cannons, and falls hurt. A buried cannon's shots burst in the dirt on top of it, but each one blows some off: a digout clears it all at once."),
             ("THE SHOP", "Damage, knockouts and surviving pay. Spend it between rounds; what you don't use carries over, except shields."),
             ("THE COMPUTERS", "BRACKETER goes after whoever hit it. BOMBARDIER goes for the strongest and saves up for big shells. MOLE picks on the weakest and buries them."),
         };

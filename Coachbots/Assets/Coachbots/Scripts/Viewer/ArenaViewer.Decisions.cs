@@ -42,10 +42,6 @@ namespace Coachbots.Viewer
             new DecisionButton { Label = "CALL DRONE", Order = OrderButton.CallDrone, Key = "D", Kind = DecisionKind.Drone },
         };
 
-        /// <summary>Every bar key in one line, for the setup screen.</summary>
-        private const string BarKeyLegend =
-            "IN THE MATCH:  ORDERS 1-0 Q W E  ·  ABILITY F  ·  ENERGY Y U I O  ·  REPAIR H J K L  ·  ZONE Z X  ·  MINE M  ·  DRONE D  ·  T TYPE ORDERS";
-
         private static readonly string[] DecisionGroups ={ "ENERGY", "REPAIR FIRST", "ZONE", "MINES", "DRONE" };
 
         private readonly float[] _decisionPressedAt = { -99f, -99f, -99f, -99f, -99f, -99f, -99f, -99f, -99f, -99f, -99f, -99f };
@@ -212,7 +208,7 @@ namespace Coachbots.Viewer
                     x += bw + inner;
                 }
                 float gx1 = x - inner;
-                DrawGroupHeader(DecisionGroups[g], gx0, gx1, top + 9f, cd > 0f ? $"{cd:0.0} S" : null);
+                DrawGroupHeader(DecisionGroups[g], gx0, gx1, top + 5f, cd > 0f ? $"{cd:0.0} S" : null);
                 if (cd > 0f)
                 {
                     float frac = Mathf.Clamp01(cd / DecisionCooldownTotal(kind));
@@ -224,7 +220,7 @@ namespace Coachbots.Viewer
             // Mine: no cooldown, 3 per round.
             Rect mr = new Rect(x, bottom, bw * 1.5f, top - bottom);
             NoteTutorRect(OrderButton.DropMine, mr);
-            DrawGroupHeader(DecisionGroups[3], mr.xMin, mr.xMax, top + 9f, null);
+            DrawGroupHeader(DecisionGroups[3], mr.xMin, mr.xMax, top + 5f, null);
             DrawMineButton(mr, robot, team, live);
             if (live) _barHits.Add((mr, () => PressDecision(10)));
             x = mr.xMax + groupGap;
@@ -232,7 +228,7 @@ namespace Coachbots.Viewer
             // Drone: once per round, costs energy.
             Rect dr = new Rect(x, bottom, w - pad - x, top - bottom);
             NoteTutorRect(OrderButton.CallDrone, dr);
-            DrawGroupHeader(DecisionGroups[4], dr.xMin, dr.xMax, top + 9f, null);
+            DrawGroupHeader(DecisionGroups[4], dr.xMin, dr.xMax, top + 5f, null);
             DrawDroneButton(dr, robot, r, team, live);
             if (live) _barHits.Add((dr, () => PressDecision(11)));
         }
@@ -258,8 +254,8 @@ namespace Coachbots.Viewer
             float flash = Mathf.Clamp01(1f - (Time.unscaledTime - _decisionPressedAt[10]) / 0.35f);
             _canvas.FillRect(rc.min, rc.max, NeonPalette.WithAlpha(c, (ready ? 0.06f : 0.03f) + 0.25f * flash));
             _canvas.Rect(rc.min, rc.max, ready ? 1.8f : 1.3f, NeonPalette.WithAlpha(c, ready ? 0.85f : 0.5f), ready ? 0.6f : 0.2f);
-            _canvas.Text("M", new Vector2(rc.xMin + 6f, rc.yMax - 12f), 7.5f, NeonPalette.WithAlpha(c, 0.8f), TextAlign.Left, 0.2f);
-            _canvas.Text("DROP MINE", new Vector2(rc.center.x, rc.center.y + 1f), 10f, ready ? NeonPalette.Bright : NeonPalette.Dead, TextAlign.Center, ready ? 0.6f : 0.2f);
+            _canvas.Text("M", new Vector2(rc.xMin + 6f, rc.yMax - 4f - StrokeFont.Size(7.5f)), 7.5f, NeonPalette.WithAlpha(c, 0.8f), TextAlign.Left, 0.2f);
+            _canvas.Text("DROP MINE", new Vector2(rc.center.x, rc.center.y - 3f), 10f, ready ? NeonPalette.Bright : NeonPalette.Dead, TextAlign.Center, ready ? 0.6f : 0.2f);
             // One pip per mine: filled while still in hand.
             float pip = 9f, gap = 6f, px = rc.center.x - (total * pip + (total - 1) * gap) * 0.5f;
             for (int k = 0; k < total; k++)
@@ -269,7 +265,7 @@ namespace Coachbots.Viewer
                 if (have) _canvas.FillCircle(pc, pip * 0.5f, NeonPalette.WithAlpha(c, 0.8f), 10);
                 _canvas.Circle(pc, pip * 0.5f, 1.2f, NeonPalette.WithAlpha(have ? c : NeonPalette.Dead, have ? 1f : 0.6f), have ? 0.6f : 0f, 10);
             }
-            _canvas.Text(left > 0 ? $"{left} LEFT" : "NONE LEFT", new Vector2(rc.xMax - 6f, rc.yMax - 12f), 6.5f, c, TextAlign.Right, 0.2f);
+            _canvas.Text(left > 0 ? $"{left} LEFT" : "NONE LEFT", new Vector2(rc.xMax - 6f, rc.yMax - 4f - StrokeFont.Size(6.5f)), 6.5f, c, TextAlign.Right, 0.2f);
         }
 
         private void DrawDroneButton(Rect rc, int robot, Robot r, Color team, bool live)
@@ -288,10 +284,10 @@ namespace Coachbots.Viewer
             float flash = Mathf.Clamp01(1f - (Time.unscaledTime - _decisionPressedAt[11]) / 0.35f);
             _canvas.FillRect(rc.min, rc.max, NeonPalette.WithAlpha(c, (ready ? 0.10f : activeLeft > 0f ? 0.14f * pulse : 0.03f) + 0.25f * flash));
             _canvas.Rect(rc.min, rc.max, ready || activeLeft > 0f ? 2.2f : 1.3f, NeonPalette.WithAlpha(c, (ready ? 0.95f : 0.6f) * pulse), ready ? 1f : 0.3f);
-            _canvas.Text("D", new Vector2(rc.xMin + 6f, rc.yMax - 12f), 7.5f, NeonPalette.WithAlpha(c, 0.8f), TextAlign.Left, 0.2f);
-            _canvas.Text($"{DroneCost:0} NRG", new Vector2(rc.xMax - 6f, rc.yMax - 12f), 6.5f, rich || called ? NeonPalette.TextDim : NeonPalette.Amber, TextAlign.Right, 0.1f);
-            _canvas.Text("CALL DRONE", new Vector2(rc.center.x, rc.center.y + 1f), 10f, ready || activeLeft > 0f ? NeonPalette.Bright : NeonPalette.Dead, TextAlign.Center, ready ? 0.8f : 0.3f);
-            _canvas.Text(state, new Vector2(rc.center.x, rc.yMin + 8f), 7.5f, c, TextAlign.Center, 0.4f);
+            _canvas.Text("D", new Vector2(rc.xMin + 6f, rc.yMax - 4f - StrokeFont.Size(7.5f)), 7.5f, NeonPalette.WithAlpha(c, 0.8f), TextAlign.Left, 0.2f);
+            _canvas.Text($"{DroneCost:0} NRG", new Vector2(rc.xMax - 6f, rc.yMax - 4f - StrokeFont.Size(6.5f)), 6.5f, rich || called ? NeonPalette.TextDim : NeonPalette.Amber, TextAlign.Right, 0.1f);
+            _canvas.Text("CALL DRONE", new Vector2(rc.center.x, rc.center.y - 3f), 10f, ready || activeLeft > 0f ? NeonPalette.Bright : NeonPalette.Dead, TextAlign.Center, ready ? 0.8f : 0.3f);
+            _canvas.Text(state, new Vector2(rc.center.x, rc.yMin + 7f), 7.5f, c, TextAlign.Center, 0.4f);
             if (activeLeft > 0f)
             {
                 float frac = Mathf.Clamp01(activeLeft / DroneLifetime);

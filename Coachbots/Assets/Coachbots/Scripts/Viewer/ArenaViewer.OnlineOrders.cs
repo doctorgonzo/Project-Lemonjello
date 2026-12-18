@@ -44,17 +44,16 @@ namespace Coachbots.Viewer
 
         private bool CanOrderOnline => Online && _myRobot >= 0 && _match != null && !_match.IsOver;
 
-        /// <summary>Keys during an online match (instead of the local match keys). Returns true if the room was left.</summary>
-        private bool UpdateOnlineMatchKeys()
+        /// <summary>Keys during an online match (instead of the local match keys).</summary>
+        private void UpdateOnlineMatchKeys()
         {
             Keyboard k = Keyboard.current;
             if (CanOrderOnline) UpdateVoice();
-            if (_orderOpen) { UpdateOrderLine(); return false; }
-            if (k == null) return false;
-            if (k.tKey.wasPressedThisFrame && CanOrderOnline) { OpenOrderLine(_myRobot); return false; }
-            if (k.escapeKey.wasPressedThisFrame) { LeaveRoom(); return true; }
-            if (CanOrderOnline) UpdateBar();
-            return false;
+            if (_orderOpen) { UpdateOrderLine(); return; }
+            if (k == null) return;
+            if (k.tKey.wasPressedThisFrame && CanOrderOnline) { OpenOrderLine(_myRobot); return; }
+            if (k.escapeKey.wasPressedThisFrame) { OpenMenu(); return; }
+            if (CanOrderOnline) UpdateBar(); else ClickBar();
         }
 
         /// <summary>The order line opened online: slow the match from this player's budget (typed orders only, not voice).</summary>
@@ -174,21 +173,18 @@ namespace Coachbots.Viewer
             return count + "ENTER SEND  ·  ESC CANCEL  ·  " + slow;
         }
 
-        /// <summary>Every order of the last match (the latest few), revealed on the room screen.</summary>
-        private void DrawOrderReveal(float cx, float top, int maxLines = 4)
+        /// <summary>The last match's orders, revealed on the room screen: how many, with the words in the tip.</summary>
+        private void DrawOrderReveal(float cx, float y)
         {
             if (_lastMatchOrders.Count == 0) return;
-            _canvas.Text("ORDERS GIVEN LAST MATCH", new Vector2(cx, top), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
-            int shown = 0;
-            for (int i = _lastMatchOrders.Count - 1; i >= 0 && shown < maxLines; i--, shown++)
+            var lines = new List<string> { "THE ORDERS GIVEN LAST MATCH" };
+            for (int i = Mathf.Max(0, _lastMatchOrders.Count - 8); i < _lastMatchOrders.Count; i++)
             {
                 OrderLogEntry e = _lastMatchOrders[i];
-                Color c = e.Robot >= 0 && e.Robot < NeonPalette.Teams.Length ? NeonPalette.Teams[e.Robot] : NeonPalette.Text;
                 string words = e.Words.Length > 60 ? e.Words.Substring(0, 60) + "..." : e.Words;
-                _canvas.Text($"{FormatTime(e.Time)}  {e.Player.ToUpperInvariant()}: \"{words.ToUpperInvariant()}\"  →  {e.Summary}", new Vector2(cx, top - 14f - shown * 13f), 8f, c, TextAlign.Center, 0.2f);
+                lines.Add($"{FormatTime(e.Time)}  {e.Player}: \"{words}\"  →  {e.Summary}");
             }
-            if (_lastMatchOrders.Count > maxLines)
-                _canvas.Text($"AND {_lastMatchOrders.Count - maxLines} EARLIER", new Vector2(cx, top - 14f - maxLines * 13f), 7f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            Tip(IconText(Icon.Talk, _lastMatchOrders.Count.ToString(), new Vector2(cx, y), 11f, NeonPalette.Text), string.Join("\n", lines));
         }
     }
 }

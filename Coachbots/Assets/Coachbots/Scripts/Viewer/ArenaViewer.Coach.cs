@@ -66,8 +66,10 @@ namespace Coachbots.Viewer
         private void OnDisable()
         {
             if (Keyboard.current != null) Keyboard.current.onTextInput -= OnTextInput;
+            if (_inSetup && !_tutOn && _screen == NetScreen.None) SaveSetup();
             _link?.Dispose();
             _link = null;
+            SdfFont.MinHeight = 0f; // SALVO and Punch! set their own
         }
 
         private void OpenCoach(int side)
@@ -92,6 +94,9 @@ namespace Coachbots.Viewer
 
         private void OnTextInput(char ch)
         {
+            if (_menuOpen) return;
+            if (KeysQuiet) { _keysQuietUntil = Time.unscaledTime + 1.2f; return; }
+            if (SetupTextInput(ch)) { TypeSound(ch); return; }
             if (NetTextInput(ch)) { TypeSound(ch); return; }
             if (!_coachOpen && OrderTextInput(ch)) { TypeSound(ch); return; }
             if (!_coachOpen || _diffOpen) return;
@@ -121,6 +126,7 @@ namespace Coachbots.Viewer
                 if (k.escapeKey.wasPressedThisFrame) { CloseCoach(); return; }
                 if (k.f5Key.wasPressedThisFrame) { Rematch(); return; }
                 if (k.f2Key.wasPressedThisFrame) { OpenDiff(_coachSide); return; }
+                if ((k.leftCtrlKey.isPressed || k.rightCtrlKey.isPressed) && k.xKey.wasPressedThisFrame) CancelLocalRewrite(_coachSide);
                 if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)
                 {
                     CoachSlot s = _slots[_coachSide];
@@ -152,8 +158,7 @@ namespace Coachbots.Viewer
             NewMatch(seed);
         }
 
-        private string RematchLabel =>
-            InSeries && _roundRecorded ? (SeriesDecided ? "SERIES OVER  ·  NEW SERIES" : $"START ROUND {_seriesRound + 1}  ·  F5") : "REMATCH  ·  F5";
+        private string RematchLabel => !InSeries || !_roundRecorded ? "REMATCH" : SeriesDecided ? "NEW SERIES" : $"ROUND {_seriesRound + 1}";
 
         // ------------------------------------------------------------ the AI round trip
 
@@ -180,6 +185,17 @@ namespace Coachbots.Viewer
                 });
             }
             else Ask(s, bot, summary);
+        }
+
+        /// <summary>Stops a rewrite that's running; the note goes back in its box.</summary>
+        private void CancelLocalRewrite(int side)
+        {
+            CoachSlot s = _slots[side];
+            if (s.State != CoachState.Waiting) return;
+            _link?.Cancel(s.RequestId);
+            s.RequestId = null;
+            s.State = CoachState.Editing;
+            if (s.Note.Length == 0) s.Note.Append(s.SentNote);
         }
 
         private void Ask(CoachSlot s, BotRecord bot, string summary)
@@ -212,6 +228,7 @@ namespace Coachbots.Viewer
                 int idx = Library.IndexOf(rec);
                 _botSel[side] = idx + 1;
                 _botPicked[side] = idx;
+                SaveSetup();
             }
             catch (Exception e) { Fail(s, "Couldn't load the new bot: " + e.Message); }
         }
@@ -233,40 +250,34 @@ namespace Coachbots.Viewer
             for (float y = 100f; y < h; y += 100f) _canvas.Line(new Vector2(0f, y), new Vector2(w, y), 1f, NeonPalette.GridMinor, 0f);
             _canvas.Rect(Vector2.zero, new Vector2(w, h), 2.5f, NeonPalette.Border, 1f);
 
-            _canvas.Text("COACHING", new Vector2(w * 0.5f, 850f), 28f, NeonPalette.Bright, TextAlign.Center, 1.2f);
+            BackButton(_coachHits, "BACK TO THE MATCH  ·  ESC", CloseCoach);
             if (_match?.Result != null)
             {
                 MatchResult res = _match.Result;
-                string head = res.Winner < 0 ? "LAST MATCH: DRAW" : $"LAST MATCH: {WinnerName(res.Winner)} WON";
-                _canvas.Text($"{head}  ·  {res.Reason.ToUpperInvariant()}  ·  {_arenas[_arenaPicked].Name.ToUpperInvariant()}", new Vector2(w * 0.5f, 818f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+                Color rc = res.Winner < 0 ? NeonPalette.Text : NeonPalette.Teams[res.Winner];
+                Tip(IconText(Icon.Trophy, res.Winner < 0 ? "DRAW" : WinnerName(res.Winner), new Vector2(w * 0.5f, 862f), 15f, rc, TextAlign.Center, 0.8f),
+                    $"THE LAST MATCH, ON {_arenas[_arenaPicked].Name}:\n{res.Reason}");
             }
-            else if (_match != null)
-                _canvas.Text($"MATCH STOPPED AT {FormatTime(_match.Time)}", new Vector2(w * 0.5f, 818f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
 
-            // Two columns at a time; with 3-4 robots, Tab pages to the pair holding the robot being coached.
+            // Two columns at a time; with 3-4 robots, Tab (or the robots up here) pages to the pair holding the robot being coached.
             int first = (_coachSide / 2) * 2;
             DrawCoachColumn(first, new Rect(40f, 150f, 740f, 640f));
             if (first + 1 < CoachCount) DrawCoachColumn(first + 1, new Rect(820f, 150f, 740f, 640f));
             if (CoachCount > 2)
-                _canvas.Text($"ROBOTS {first + 1}-{Mathf.Min(first + 2, CoachCount)} OF {CoachCount}  ·  TAB FOR THE NEXT ROBOT", new Vector2(w * 0.5f, 800f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+                for (int i = 0; i < CoachCount; i++)
+                {
+                    int side = i;
+                    PutButton(_coachHits, new Rect(w * 0.5f + (i - CoachCount * 0.5f) * 56f + 3f, 798f, 50f, 34f), Icon.Robot, null, $"{Library.Bots[_botPicked[i]].Name.ToUpperInvariant()}  ·  TAB FOR THE NEXT",
+                        NeonPalette.Teams[i], true, () => _coachSide = side, i == _coachSide);
+                }
 
-            // Buttons.
             bool anyWaiting = Array.Exists(_slots, s => s.State == CoachState.Waiting);
-            Rect rematch = new Rect(w * 0.5f - 330f, 60f, 320f, 56f), back = new Rect(w * 0.5f + 10f, 60f, 320f, 56f);
-            Button(rematch, anyWaiting ? RematchLabel.Split('·')[0].Trim() + " (AI STILL WORKING)" : RematchLabel, NeonPalette.Bright, Rematch);
+            string what = InSeries ? "THE NEXT ROUND, IN THE NEXT ARENA" : "THE SAME MATCH WITH THE BOTS AS THEY ARE NOW";
+            PutButton(_coachHits, new Rect(w * 0.5f - 170f, 60f, 340f, 58f), InSeries ? Icon.Play : Icon.Retry, RematchLabel, what + "  ·  F5" + (anyWaiting ? "\nTHE AI IS STILL WRITING A NEW VERSION" : ""),
+                anyWaiting ? NeonPalette.TextDim : NeonPalette.Bright, true, Rematch, false, 15f);
             DrawSeriesCoachBanner(w);
-            Button(back, "BACK TO MATCH  ·  ESC", NeonPalette.TextDim, CloseCoach);
             if (_link != null && !_link.Running && _link.Problem != null)
-                _canvas.Text(_link.Problem.ToUpperInvariant(), new Vector2(w * 0.5f, 42f), 9f, NeonPalette.Amber, TextAlign.Center, 0.4f);
-            _canvas.Text("TAB SWITCH ROBOT  ·  TYPE A NOTE  ·  ENTER SEND TO AI  ·  SHIFT+ENTER NEW LINE  ·  " + (InSeries ? "NEXT ROUND MOVES TO THE NEXT ARENA" : "REMATCH REPLAYS THE SAME SEED"), new Vector2(w * 0.5f, 24f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
-        }
-
-        private void Button(Rect r, string label, Color c, Action action)
-        {
-            _canvas.FillRect(r.min, r.max, NeonPalette.WithAlpha(c, 0.06f));
-            _canvas.Rect(r.min, r.max, 1.6f, NeonPalette.WithAlpha(c, 0.8f), 0.6f);
-            _canvas.Text(label, new Vector2(r.center.x, r.center.y - 6f), 12f, c, TextAlign.Center, 0.6f);
-            _coachHits.Add((r, action));
+                _canvas.Text(_link.Problem.ToUpperInvariant(), new Vector2(w * 0.5f, 34f), 9f, NeonPalette.Amber, TextAlign.Center, 0.4f);
         }
 
         private void DrawCoachColumn(int side, Rect r)
@@ -281,43 +292,23 @@ namespace Coachbots.Viewer
             _canvas.Rect(r.min, r.max, focused ? 2.2f : 1.2f, NeonPalette.WithAlpha(team, focused ? 0.95f : 0.35f), focused ? 1f : 0.3f);
 
             float x0 = r.xMin + 24f, top = r.yMax;
-            _canvas.Text(side == 0 ? "CYAN" : "MAGENTA", new Vector2(x0, top - 34f), 12f, team, TextAlign.Left, 0.6f);
-            _canvas.Text(bot.Name.ToUpperInvariant(), new Vector2(x0 + 110f, top - 36f), 18f, team, TextAlign.Left, focused ? 1f : 0.5f);
-            _canvas.Text(bot.IsSample ? "BUILT-IN SAMPLE" : $"AI-WRITTEN  ·  {bot.Notes.Count} NOTE{(bot.Notes.Count == 1 ? "" : "S")}", new Vector2(r.xMax - 24f, top - 34f), 9f, NeonPalette.TextDim, TextAlign.Right, 0.2f);
-
-            if (_match != null)
+            DrawIcon(side == HumanRobot ? Icon.Person : Icon.Robot, new Vector2(x0 + 12f, top - 32f), 13f, team, focused ? 0.9f : 0.4f);
+            _canvas.Text(Fit(bot.Name.ToUpperInvariant(), 18f, r.width - 350f), new Vector2(x0 + 40f, top - 40f), 18f, team, TextAlign.Left, focused ? 1f : 0.5f);
+            DrawVersionChips(side, bot, new Vector2(r.xMax - 20f, top - 32f));
+            if (_match != null && _match.Robots[side].BudgetOverruns > 0)
             {
-                Robot rb = _match.Robots[side];
-                string line = $"LAST MATCH: INTEGRITY {rb.Integrity * 100f:0}%  ·  ENERGY {rb.Energy:0}" + (rb.BudgetOverruns > 0 ? $"  ·  {rb.BudgetOverruns} TICKS OVER BUDGET" : "");
-                _canvas.Text(line, new Vector2(x0, top - 62f), 9f, rb.BudgetOverruns > 0 ? NeonPalette.Amber : NeonPalette.Text, TextAlign.Left, 0.2f);
+                var warn = new Rect(r.xMin + 20f, r.yMin + 12f, 48f, 34f);
+                DrawIcon(Icon.Warning, warn.center, 12f, NeonPalette.Amber, 0.6f);
+                Tip(warn, $"ITS CODE WAS TOO SLOW {_match.Robots[side].BudgetOverruns} TIMES LAST MATCH, AND IT STOOD STILL FOR A MOMENT EACH TIME");
             }
-
-            DrawVersionChips(side, bot, new Vector2(r.xMax - 24f, top - 64f));
             if (Library.ParentOf(bot) != null)
-            {
-                Rect diff = new Rect(r.xMax - 300f, r.yMin + 12f, 280f, 32f);
-                _canvas.FillRect(diff.min, diff.max, NeonPalette.WithAlpha(team, 0.05f));
-                _canvas.Rect(diff.min, diff.max, 1.3f, NeonPalette.WithAlpha(team, focused ? 0.8f : 0.4f), 0.4f);
-                _canvas.Text("VIEW CODE CHANGES  ·  F2", new Vector2(diff.center.x, diff.center.y - 5f), 10f, NeonPalette.WithAlpha(team, focused ? 1f : 0.6f), TextAlign.Center, 0.4f);
-                _coachHits.Insert(0, (diff, () => { _coachSide = side; OpenDiff(side); }));
-            }
+                PutButton(_coachHits, new Rect(r.xMax - 80f, r.yMin + 12f, 60f, 36f), Icon.Code, null, "WHAT CHANGED IN ITS CODE  ·  F2" + (string.IsNullOrEmpty(bot.Changes) ? "" : "\n" + bot.Changes),
+                    team, true, () => { _coachSide = side; OpenDiff(side); }, false, 13f, true);
 
             // Note box.
-            Rect box = new Rect(r.xMin + 20f, r.yMax - 344f, r.width - 40f, 240f);
+            Rect box = new Rect(r.xMin + 20f, r.yMax - 344f, r.width - 40f, 280f);
             bool editing = s.State != CoachState.Waiting;
-            _canvas.FillRect(box.min, box.max, NeonPalette.WithAlpha(NeonPalette.Background, 0.7f));
-            _canvas.Rect(box.min, box.max, focused && editing ? 1.6f : 1f, NeonPalette.WithAlpha(team, focused && editing ? 0.7f : 0.25f), 0.3f);
-            _canvas.Text("YOUR NOTE FOR THE AI", new Vector2(box.xMin + 10f, box.yMax + 8f), 8f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
-
-            string text = s.State == CoachState.Waiting ? s.SentNote : s.Note.ToString();
-            bool caret = focused && editing && (Time.unscaledTime * 2f) % 2f < 1f;
-            if (string.IsNullOrEmpty(text) && !(focused && editing))
-                DrawLeftWrapped("CLICK HERE OR PRESS TAB, THEN TYPE", new Vector2(box.xMin + 12f, box.yMax - 24f), box.width - 24f, 11f, NeonPalette.WithAlpha(NeonPalette.TextDim, 0.6f), 8);
-            else if (string.IsNullOrEmpty(text))
-                DrawLeftWrapped("E.G. KEEP YOUR FRONT ARMOR TOWARD THE ENEMY AND STOP CHASING PICKUPS UNDER FIRE" + (caret ? "|" : ""), new Vector2(box.xMin + 12f, box.yMax - 24f), box.width - 24f, 11f, NeonPalette.WithAlpha(NeonPalette.TextDim, 0.6f), 8);
-            else
-                DrawLeftWrapped(text + (caret ? "|" : ""), new Vector2(box.xMin + 12f, box.yMax - 24f), box.width - 24f, 11f, s.State == CoachState.Waiting ? NeonPalette.TextDim : NeonPalette.Bright, 11);
-            _canvas.Text($"{(s.State == CoachState.Waiting ? s.SentNote.Length : s.Note.Length)}/{MaxNoteChars}", new Vector2(box.xMax - 8f, box.yMin + 8f), 7f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            DrawNoteBox(box, editing ? s.Note.ToString() : s.SentNote, focused && editing, !editing, team, MaxNoteChars, 13);
 
             // Status / result area under the box.
             float y = box.yMin - 30f;
@@ -326,14 +317,12 @@ namespace Coachbots.Viewer
                 case CoachState.Editing:
                     if (focused)
                     {
-                        Rect send = new Rect(r.xMin + 20f, y - 26f, 260f, 38f);
-                        Button(send, "SEND TO AI  ·  ENTER", team, () => { if (_slots[side].State == CoachState.Editing) SendNote(side); });
                         // Through the server the model is the server's (as online), whatever this machine would have picked.
                         bool viaServer = _link != null && _link.UsingServer;
                         string model = viaServer ? Coachbots.Net.OnlineCoaching.Model : coachModel, effort = viaServer ? Coachbots.Net.OnlineCoaching.Effort : coachEffort;
-                        _canvas.Text($"MODEL {model.ToUpperInvariant()}  ·  EFFORT {effort.ToUpperInvariant()}", new Vector2(r.xMin + 300f, y - 12f), 8f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
+                        PutButton(_coachHits, new Rect(r.xMin + 20f, y - 32f, 160f, 48f), Icon.Send, null, $"SEND THE NOTE TO THE AI  ·  ENTER\nIT TAKES A MINUTE OR TWO. {model}, {effort} EFFORT", team, true,
+                            () => { if (_slots[side].State == CoachState.Editing) SendNote(side); }, false, 13f, true);
                     }
-                    if (bot.Changes != null) DrawChanges("WHAT THE AI CHANGED LAST TIME", bot.Changes, r, y - 60f, NeonPalette.TextDim, Library.ParentOf(bot) != null);
                     break;
 
                 case CoachState.Waiting:
@@ -342,22 +331,29 @@ namespace Coachbots.Viewer
                     DrawSpinner(new Vector2(r.xMin + 44f, y - 6f), team);
                     _canvas.Text($"{s.Progress.ToUpperInvariant()}...", new Vector2(r.xMin + 76f, y - 12f), 12f, team, TextAlign.Left, 0.6f);
                     _canvas.Text($"{t:0}S", new Vector2(r.xMax - 24f, y - 12f), 12f, NeonPalette.TextDim, TextAlign.Right, 0.2f);
-                    _canvas.Text("USUALLY TAKES ONE TO THREE MINUTES. YOU CAN COACH THE OTHER ROBOT MEANWHILE.", new Vector2(r.xMin + 24f, y - 46f), 8f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
+                    PutButton(_coachHits, new Rect(r.xMin + 20f, y - 92f, 160f, 48f), Icon.Cross, null, "STOP IT  ·  CTRL+X", NeonPalette.Amber, true, () => CancelLocalRewrite(side), false, 13f, true);
                     break;
                 }
 
                 case CoachState.Done:
-                    _canvas.Text($"NEW VERSION READY: {s.Result.Name.ToUpperInvariant()}", new Vector2(r.xMin + 24f, y - 12f), 13f, team, TextAlign.Left, 0.9f);
-                    _canvas.Text($"{s.FinishedAt - s.StartedAt:0}S  ·  {s.TokensIn / 1000f:0.0}K TOKENS IN  ·  {s.TokensOut / 1000f:0.0}K OUT", new Vector2(r.xMax - 24f, y - 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
-                    DrawChanges("WHAT THE AI CHANGED", s.Changes ?? "(No change list came back.)", r, y - 46f, NeonPalette.Text, Library.ParentOf(bot) != null);
+                    Tip(IconText(Icon.Check, Fit(s.Result.Name.ToUpperInvariant(), 13f, r.width - 120f), new Vector2(r.xMin + 24f, y - 6f), 13f, team, TextAlign.Left, 0.9f),
+                        $"THE NEW VERSION IS READY, AND PICKED\n{s.FinishedAt - s.StartedAt:0} SECONDS, {s.TokensIn / 1000f:0.0}K TOKENS IN, {s.TokensOut / 1000f:0.0}K OUT");
+                    float cy = y - 46f;
+                    if (s.Result.SaveProblem != null)
+                    {
+                        _canvas.Text(Fit($"NOT SAVED: {s.Result.SaveProblem.ToUpperInvariant()}", 9f, r.width - 140f), new Vector2(r.xMin + 24f, y - 44f), 9f, NeonPalette.Amber, TextAlign.Left, 0.4f);
+                        PutButton(_coachHits, new Rect(r.xMax - 80f, y - 56f, 60f, 36f), Icon.Save, null, "TRY SAVING IT AGAIN. UNSAVED, IT'S GONE WHEN YOU CLOSE THE GAME", NeonPalette.Amber, true, () => Library.RetrySave(s.Result), false, 13f, true);
+                        cy -= 32f;
+                    }
+                    DrawChanges(s.Changes, r, cy, NeonPalette.Text, Library.ParentOf(bot) != null);
                     break;
 
                 case CoachState.Failed:
-                    _canvas.Text("NO NEW VERSION", new Vector2(r.xMin + 24f, y - 12f), 13f, NeonPalette.Red, TextAlign.Left, 0.9f);
-                    float ey = DrawLeftWrapped((s.Error ?? "").ToUpperInvariant(), new Vector2(r.xMin + 24f, y - 40f), r.width - 48f, 9f, NeonPalette.Amber, 4);
-                    for (int i = 0; i < Math.Min(4, s.CompileErrors.Count); i++)
-                        ey = DrawLeftWrapped(s.CompileErrors[i].ToUpperInvariant(), new Vector2(r.xMin + 24f, ey), r.width - 48f, 8f, NeonPalette.TextDim, 2);
-                    _canvas.Text("EDIT THE NOTE AND PRESS ENTER TO TRY AGAIN", new Vector2(r.xMin + 24f, r.yMin + 16f), 8f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
+                    DrawIcon(Icon.Cross, new Vector2(r.xMin + 36f, y - 6f), 11f, NeonPalette.Red, 0.9f);
+                    Tip(new Rect(r.xMin + 20f, y - 24f, 34f, 36f), "NO NEW VERSION. CHANGE THE NOTE AND PRESS ENTER TO TRY AGAIN");
+                    float ey = DrawLeftWrapped((s.Error ?? "").ToUpperInvariant(), new Vector2(r.xMin + 64f, y - 12f), r.width - 90f, 9f, NeonPalette.Amber, 4);
+                    for (int i = 0; i < Math.Min(2, s.CompileErrors.Count); i++)
+                        ey = DrawLeftWrapped(s.CompileErrors[i].ToUpperInvariant(), new Vector2(r.xMin + 64f, ey), r.width - 90f, 8f, NeonPalette.TextDim, 2);
                     break;
             }
         }
@@ -384,9 +380,9 @@ namespace Coachbots.Viewer
                 _canvas.Text(v.IsSample ? "V1" : $"V{v.Version}", new Vector2(chip.center.x, chip.yMin + 6f), 8f, NeonPalette.WithAlpha(team, cur ? 1f : 0.6f), TextAlign.Center, cur ? 0.6f : 0.1f);
                 BotRecord pick = v;
                 _coachHits.Insert(0, (chip, () => PickVersion(side, pick)));
+                Tip(chip, cur ? "THE VERSION THAT FIGHTS" : "FIGHT WITH THIS VERSION");
                 x -= chipW + 6f;
             }
-            _canvas.Text("VERSIONS", new Vector2(x - 4f, topRight.y - 4f), 7.5f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
         }
 
         private void PickVersion(int side, BotRecord v)
@@ -398,12 +394,24 @@ namespace Coachbots.Viewer
             _coachSide = side;
         }
 
-        private void DrawChanges(string title, string changes, Rect r, float y, Color color, bool roomForButton)
+        /// <summary>The box a note is typed in. Empty, it shows a pencil; its tip says what it's for.</summary>
+        private void DrawNoteBox(Rect box, string text, bool typing, bool sent, Color team, int most, int lines)
         {
-            // Leave room for the "view code changes" button along the column's bottom edge.
+            _canvas.FillRect(box.min, box.max, NeonPalette.WithAlpha(NeonPalette.Background, 0.7f));
+            _canvas.Rect(box.min, box.max, typing ? 1.6f : 1f, NeonPalette.WithAlpha(team, typing ? 0.7f : 0.25f), 0.3f);
+            Tip(box, "TELL THE AI WHAT TO CHANGE, IN PLAIN WORDS. IT REWRITES THE ROBOT'S CODE\nLIKE: KEEP YOUR FRONT ARMOR TOWARD THE ENEMY AND STOP CHASING PICKUPS UNDER FIRE");
+            text = text ?? "";
+            if (text.Length == 0) DrawIcon(Icon.Pencil, box.center, 26f, NeonPalette.WithAlpha(team, typing ? 0.55f : 0.3f), 0.3f);
+            bool caret = typing && (Time.unscaledTime * 2f) % 2f < 1f;
+            DrawLeftWrapped(text + (caret ? "|" : ""), new Vector2(box.xMin + 14f, box.yMax - 26f), box.width - 28f, 11f, sent ? NeonPalette.TextDim : NeonPalette.Bright, lines);
+            if (text.Length > most * 3 / 4) _canvas.Text($"{text.Length}/{most}", new Vector2(box.xMax - 8f, box.yMin + 8f), 7f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+        }
+
+        private void DrawChanges(string changes, Rect r, float y, Color color, bool roomForButton)
+        {
+            if (string.IsNullOrEmpty(changes)) return;
+            // Leave room for the code button along the column's bottom edge.
             float floor = r.yMin + (roomForButton ? 56f : 20f);
-            _canvas.Text(title, new Vector2(r.xMin + 24f, y), 8f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
-            y -= 22f;
             foreach (string raw in changes.Replace("\r", "").Split('\n'))
             {
                 string line = raw.Trim().TrimStart('-', '*', '•').Trim();

@@ -7,7 +7,7 @@ namespace Coachbots.Viewer
     /// <summary>
     /// The game's text font: Chakra Petch SemiBold baked into a signed-distance-field atlas
     /// (Resources/TextFont.bytes, made by Coachbots.Dev/Tools/BakeFont.cs). Text sizes are cap heights, like the old
-    /// stroke font, and text is shown in uppercase. Loaded on first use.
+    /// stroke font, and text is shown in uppercase unless the caller keeps its case (code). Loaded on first use.
     /// </summary>
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public static partial class SdfFont
@@ -17,6 +17,10 @@ namespace Coachbots.Viewer
             public float Advance, BearingX, BearingY, Width, Height;
             public Rect Uv; // atlas rect including the distance-field padding
         }
+
+        /// <summary>No text is drawn or measured smaller than this (world units); 0 = as asked. The arena sets it each frame
+        /// from the window's size.</summary>
+        public static float MinHeight;
 
         private static Dictionary<char, GlyphInfo> _glyphs;
         private static Texture2D _atlas;
@@ -30,22 +34,23 @@ namespace Coachbots.Viewer
 
         public static float CapHeight { get { Load(); return _capHeight; } }
 
-        public static bool TryGet(char ch, out GlyphInfo g)
+        public static bool TryGet(char ch, out GlyphInfo g, bool keepCase = false)
         {
             Load();
-            if (ch >= 'a' && ch <= 'z') ch = char.ToUpperInvariant(ch);
+            if (!keepCase && ch >= 'a' && ch <= 'z') ch = char.ToUpperInvariant(ch);
             if (_glyphs.TryGetValue(ch, out g)) return true;
             return _glyphs.TryGetValue('?', out g);
         }
 
         /// <summary>Width of a line of text drawn at this cap height.</summary>
-        public static float Measure(string text, float height)
+        public static float Measure(string text, float height, bool keepCase = false)
         {
             if (string.IsNullOrEmpty(text)) return 0f;
             Load();
+            if (height < MinHeight) height = MinHeight;
             float scale = height / _capHeight, w = 0f;
             foreach (char ch in text)
-                if (TryGet(ch, out GlyphInfo g)) w += g.Advance;
+                if (TryGet(ch, out GlyphInfo g, keepCase)) w += g.Advance;
             return w * scale;
         }
 

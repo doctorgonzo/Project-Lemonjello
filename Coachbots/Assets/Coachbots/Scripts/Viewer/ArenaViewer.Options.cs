@@ -37,6 +37,9 @@ namespace Coachbots.Viewer
             ("TAPE HISS", MusicEngine.HissBit), ("VOICE", MusicEngine.VoiceBit),
         };
 
+        /// <summary>The music test takes the music over, so not from inside a match.</summary>
+        private bool CanMusicTest => _music != null && !_menuOpen;
+
         private void OpenOptions() { _optionsOpen = true; _optionsFocus = 0; _deviceNote = null; ReadDevices(); }
 
         private void ReadDevices()
@@ -147,7 +150,7 @@ namespace Coachbots.Viewer
                     if (_optionsFocus == 5) VoiceRowPressed();
                     if (_optionsFocus == 6) DisplaySettings.ToggleFullscreen();
                     if (_optionsFocus == 7) DisplaySettings.StepSize(DisplaySettings.CanStep(1) ? 1 : -1);
-                    if (_optionsFocus == 8) { OpenMusicTest(); return; }
+                    if (_optionsFocus == 8 && CanMusicTest) { OpenMusicTest(); return; }
                     if (_optionsFocus == 9) { CloseOptions(); return; }
                 }
             }
@@ -183,66 +186,64 @@ namespace Coachbots.Viewer
             Vector2 c = new Vector2(w * 0.5f, h * 0.5f);
             if (_musicTestOpen) { DrawMusicTest(c); return; }
 
-            // One grid for every row: labels down the left, each control across the same band on the right.
-            _canvas.FillRect(c + new Vector2(-400f, -420f), c + new Vector2(400f, 380f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.92f));
-            _canvas.Rect(c + new Vector2(-400f, -420f), c + new Vector2(400f, 380f), 2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.9f), 1f);
-            _canvas.Text("OPTIONS", c + new Vector2(0f, 318f), 30f, NeonPalette.Bright, TextAlign.Center, 1.2f, 0.15f);
+            // One grid for every row: icons down the left, each control across the same band on the right.
+            _canvas.FillRect(c + new Vector2(-380f, -350f), c + new Vector2(380f, 380f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.92f));
+            _canvas.Rect(c + new Vector2(-380f, -350f), c + new Vector2(380f, 380f), 2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.9f), 1f);
+            DrawIcon(Icon.Options, c + new Vector2(0f, 322f), 21f, NeonPalette.Bright, 0.35f);
 
-            _musicSlider = DrawSlider(c + new Vector2(0f, 244f), "MUSIC", _musicVolume, _optionsFocus == 0);
-            _soundSlider = DrawSlider(c + new Vector2(0f, 186f), "SOUND", _soundVolume, _optionsFocus == 1);
-            _voicesSlider = DrawSlider(c + new Vector2(0f, 128f), "VOICES", _voicesVolume, _optionsFocus == 2);
-            DrawDevicePicker(c + new Vector2(0f, 70f), "MICROPHONE", true, _optionsFocus == 3);
-            DrawDevicePicker(c + new Vector2(0f, 12f), "SPEAKERS", false, _optionsFocus == 4);
+            _musicSlider = DrawSlider(c + new Vector2(0f, 244f), Icon.Music, "MUSIC", _musicVolume, _optionsFocus == 0);
+            _soundSlider = DrawSlider(c + new Vector2(0f, 186f), Icon.Speaker, "SOUND EFFECTS", _soundVolume, _optionsFocus == 1);
+            _voicesSlider = DrawSlider(c + new Vector2(0f, 128f), Icon.Talk, "VOICES: FIGHTERS, CORNERS AND THE BOOKIE IN PUNCH!", _voicesVolume, _optionsFocus == 2);
+            DrawDevicePicker(c + new Vector2(0f, 70f), Icon.Mic, "MICROPHONE", true, _optionsFocus == 3);
+            DrawDevicePicker(c + new Vector2(0f, 12f), Icon.Headphones, "SPEAKERS", false, _optionsFocus == 4);
 
             // Voice orders: Windows dictation, or the game's own listening (LocalEar) once its model is on this PC.
-            OptionLabel(c + new Vector2(0f, -46f), "VOICE", _optionsFocus == 5);
-            string voice = LocalEar.Downloading ? $"DOWNLOADING {Mathf.RoundToInt(LocalEar.DownloadProgress * 100f)}%  ·  CANCEL"
-                : LocalEar.On ? "THE GAME LISTENS"
-                : LocalEar.HasModel ? "WINDOWS LISTENS"
-                : "WINDOWS LISTENS  ·  GET THE GAME'S OWN (488 MB)";
-            NetButton(new Rect(c.x + BandLeft, c.y - 66f, BandRight - BandLeft, 40f), voice, LocalEar.On ? NeonPalette.Energy : NeonPalette.Amber, true, VoiceRowPressed, _optionsFocus == 5, 11f);
+            OptionLabel(c + new Vector2(0f, -46f), Icon.Ear, LocalEar.On ? "WHO TURNS WHAT YOU SAY INTO WORDS: THE GAME. YOUR VOICE STAYS ON THIS PC"
+                : "WHO TURNS WHAT YOU SAY INTO WORDS: WINDOWS. THE GAME CAN DO IT ITSELF, AND NEEDS A GRAPHICS CARD FOR IT", _optionsFocus == 5);
+            string voice = LocalEar.Downloading ? $"{Mathf.RoundToInt(LocalEar.DownloadProgress * 100f)}%  ·  CANCEL" : LocalEar.On ? "THIS GAME" : LocalEar.HasModel ? "WINDOWS" : "WINDOWS  ·  GET OURS (488 MB)";
+            NetButton(new Rect(c.x + BandLeft, c.y - 66f, BandRight - BandLeft, 40f), voice, LocalEar.On ? NeonPalette.Energy : NeonPalette.Amber, true, VoiceRowPressed, _optionsFocus == 5, 11f,
+                LocalEar.Downloading || !LocalEar.HasModel ? Icon.Download : Icon.None);
 
             // The window: fullscreen or not, and how big.
-            OptionLabel(c + new Vector2(0f, -104f), "DISPLAY", _optionsFocus == 6);
+            string editor = Application.isEditor ? "\nTAKES EFFECT IN THE BUILT GAME, NOT THE EDITOR" : "";
+            OptionLabel(c + new Vector2(0f, -104f), Icon.Monitor, "FULLSCREEN OR A WINDOW" + editor, _optionsFocus == 6);
             NetButton(new Rect(c.x + BandLeft, c.y - 124f, BandRight - BandLeft, 40f), DisplaySettings.Fullscreen ? "FULLSCREEN" : "WINDOW", NeonPalette.Energy, true, DisplaySettings.ToggleFullscreen, _optionsFocus == 6, 11f);
-            OptionLabel(c + new Vector2(0f, -162f), "SIZE", _optionsFocus == 7);
-            NetButton(new Rect(c.x + BandLeft, c.y - 182f, 40f, 40f), "<", NeonPalette.Energy, DisplaySettings.CanStep(-1), () => DisplaySettings.StepSize(-1), false, 12f);
+            OptionLabel(c + new Vector2(0f, -162f), Icon.Size, (DisplaySettings.Fullscreen ? "SIZE: DRAWN AT THIS SIZE AND STRETCHED TO THE SCREEN" : "WINDOW SIZE") + editor, _optionsFocus == 7);
+            NetButton(new Rect(c.x + BandLeft, c.y - 182f, 40f, 40f), null, NeonPalette.Energy, DisplaySettings.CanStep(-1), () => DisplaySettings.StepSize(-1), false, 12f, Icon.Left);
             _canvas.Text($"{DisplaySettings.Size.x} X {DisplaySettings.Size.y}", c + new Vector2((BandLeft + BandRight) * 0.5f, -167f), 11f, NeonPalette.Bright, TextAlign.Center, _optionsFocus == 7 ? 0.7f : 0.35f);
-            NetButton(new Rect(c.x + BandRight - 40f, c.y - 182f, 40f, 40f), ">", NeonPalette.Energy, DisplaySettings.CanStep(1), () => DisplaySettings.StepSize(1), false, 12f);
+            NetButton(new Rect(c.x + BandRight - 40f, c.y - 182f, 40f, 40f), null, NeonPalette.Energy, DisplaySettings.CanStep(1), () => DisplaySettings.StepSize(1), false, 12f, Icon.Right);
 
-            // One note, about whichever row is chosen (or what just went wrong).
             string problem = _deviceNote ?? LocalEar.DownloadProblem;
-            string note = problem ?? (_optionsFocus == 2 ? "FIGHTERS, CORNERS AND THE BOOKIE IN PUNCH!"
-                : _optionsFocus == 3 ? (LocalEar.On ? "THIS GAME ONLY" : "CHANGES IT FOR THE WHOLE PC")
-                : _optionsFocus == 4 ? "CHANGES IT FOR THE WHOLE PC"
-                : _optionsFocus == 5 ? (LocalEar.On ? "YOUR VOICE STAYS ON THIS PC  ·  CLICK TO USE WINDOWS" : "CLICK TO LET THE GAME LISTEN  ·  NEEDS A GRAPHICS CARD")
-                : _optionsFocus == 7 && DisplaySettings.Fullscreen ? "FULLSCREEN DRAWS AT THIS SIZE AND STRETCHES IT TO THE SCREEN"
-                : (_optionsFocus == 6 || _optionsFocus == 7) && Application.isEditor ? "TAKES EFFECT IN THE BUILT GAME, NOT THE EDITOR"
-                : "");
-            if (note.Length > 0) _canvas.Text(note, c + new Vector2(0f, -226f), 10f, problem != null ? NeonPalette.Amber : NeonPalette.Text, TextAlign.Center, 0.3f);
+            if (!string.IsNullOrEmpty(problem)) _canvas.Text(problem, c + new Vector2(0f, -226f), 10f, NeonPalette.Amber, TextAlign.Center, 0.3f);
 
-            NetButton(new Rect(c.x - 250f, c.y - 312f, 240f, 48f), "MUSIC TEST", NeonPalette.Energy, _music != null, OpenMusicTest, _optionsFocus == 8);
-            NetButton(new Rect(c.x + 10f, c.y - 312f, 240f, 48f), "BACK", NeonPalette.Text, true, CloseOptions, _optionsFocus == 9);
-            _canvas.Text("ARROWS CHOOSE AND SET  ·  ENTER  ·  ESC BACK", c + new Vector2(0f, -386f), 10f, NeonPalette.Text, TextAlign.Center, 0.2f);
+            NetButton(new Rect(c.x - 340f, c.y - 312f, 100f, 48f), null, NeonPalette.Energy, CanMusicTest, OpenMusicTest, _optionsFocus == 8, 13f, Icon.Play, "HEAR THE GAME'S MUSIC AND SOUNDS");
+            NetButton(new Rect(c.x - 120f, c.y - 312f, 460f, 48f), null, NeonPalette.Text, true, CloseOptions, _optionsFocus == 9, 13f, Icon.Check, "DONE  ·  ESC");
         }
 
-        // Every row's label starts at LabelLeft; every control runs from BandLeft to BandRight (from the centre).
-        private const float LabelLeft = -340f, BandLeft = -120f, BandRight = 340f;
+        // Every row's icon sits at LabelLeft; every control runs from BandLeft to BandRight (from the centre).
+        private const float LabelLeft = -320f, BandLeft = -240f, BandRight = 340f;
 
-        private void OptionLabel(Vector2 at, string label, bool focused) =>
-            _canvas.Text(label, at + new Vector2(LabelLeft, -6f), 13f, focused ? NeonPalette.Bright : NeonPalette.Text, TextAlign.Left, focused ? 0.8f : 0.4f);
+        /// <summary>A row's icon, and its words as the tip of the whole row.</summary>
+        private void OptionLabel(Vector2 at, Icon icon, string tip, bool focused)
+        {
+            DrawIcon(icon, at + new Vector2(LabelLeft, 0f), 13f, focused ? NeonPalette.Bright : NeonPalette.Text, focused ? 0.9f : 0.4f);
+            Tip(new Rect(at.x - 350f, at.y - 27f, 700f, 54f), tip, focused);
+        }
 
         /// <summary>One device row: its name between a previous and a next button.</summary>
-        private void DrawDevicePicker(Vector2 at, string label, bool microphone, bool focused)
+        private void DrawDevicePicker(Vector2 at, Icon icon, string label, bool microphone, bool focused)
         {
             List<AudioDevices.Device> list = microphone ? _mics : _speakers;
             int cur = microphone ? _micAt : _speakerAt;
-            OptionLabel(at, label, focused);
+            bool wholePc = !(microphone && LocalEar.On);
+            OptionLabel(at, icon, label + (wholePc ? "\nCHANGES IT FOR THE WHOLE PC, NOT JUST THIS GAME" : "\nTHIS GAME ONLY"), focused);
+            // Always on show: the mouse changes it without ever choosing the row.
+            if (wholePc) DrawIcon(Icon.Warning, at + new Vector2(LabelLeft + 38f, 0f), 9f, NeonPalette.Amber, 0.5f);
             string name = list.Count == 0 ? "NONE FOUND" : cur < 0 ? "NONE CHOSEN" : ShortDevice(list[cur].Name);
             bool many = list.Count > 1 || (list.Count == 1 && cur < 0);
-            NetButton(new Rect(at.x + BandLeft, at.y - 20f, 40f, 40f), "<", NeonPalette.Energy, many, () => StepDevice(microphone, -1), false, 12f);
+            NetButton(new Rect(at.x + BandLeft, at.y - 20f, 40f, 40f), null, NeonPalette.Energy, many, () => { _optionsFocus = microphone ? 3 : 4; StepDevice(microphone, -1); }, false, 12f, Icon.Left);
             _canvas.Text(name, at + new Vector2((BandLeft + BandRight) * 0.5f, -5f), 11f, list.Count == 0 ? NeonPalette.Text : NeonPalette.Bright, TextAlign.Center, focused ? 0.7f : 0.35f);
-            NetButton(new Rect(at.x + BandRight - 40f, at.y - 20f, 40f, 40f), ">", NeonPalette.Energy, many, () => StepDevice(microphone, 1), false, 12f);
+            NetButton(new Rect(at.x + BandRight - 40f, at.y - 20f, 40f, 40f), null, NeonPalette.Energy, many, () => { _optionsFocus = microphone ? 3 : 4; StepDevice(microphone, 1); }, false, 12f, Icon.Right);
         }
 
         /// <summary>"Microphone (BlackShark V3 X)" → "BLACKSHARK V3 X": the row already says which kind it is.</summary>
@@ -254,10 +255,10 @@ namespace Coachbots.Viewer
             return name.Length > 30 ? name.Substring(0, 29) + "..." : name;
         }
 
-        /// <summary>A labelled volume slider; returns its track (for clicks and drags).</summary>
-        private Rect DrawSlider(Vector2 at, string label, float value, bool focused)
+        /// <summary>A volume slider with its icon; returns its track (for clicks and drags).</summary>
+        private Rect DrawSlider(Vector2 at, Icon icon, string tip, float value, bool focused)
         {
-            OptionLabel(at, label, focused);
+            OptionLabel(at, icon, tip, focused);
             var track = new Rect(at.x + BandLeft, at.y - 3f, BandRight - BandLeft - 70f, 6f);
             _canvas.FillRect(track.min, track.max, NeonPalette.WithAlpha(NeonPalette.Text, 0.3f));
             _canvas.FillRect(track.min, new Vector2(track.xMin + track.width * value, track.yMax), NeonPalette.WithAlpha(NeonPalette.Energy, focused ? 0.9f : 0.6f));
@@ -341,7 +342,7 @@ namespace Coachbots.Viewer
                 float x = c.x - 520f + (i % perRow) * cell, y = c.y - 302f - (i / perRow) * 28f;
                 NetButton(new Rect(x, y, cell - 4f, 24f), SfxLabel(id), i < 5 ? NeonPalette.Teams[1] : id >= SfxId.Launch ? NeonPalette.Amber : NeonPalette.Teams[0], _music != null, () => Sfx(id), false, 6.5f);
             }
-            NetButton(new Rect(c.x - 160f, c.y - 400f, 320f, 38f), "BACK", NeonPalette.TextDim, true, CloseMusicTest, false);
+            BackButton(_netHits, "BACK  ·  ESC", CloseMusicTest);
         }
 
         private int _testLayers;

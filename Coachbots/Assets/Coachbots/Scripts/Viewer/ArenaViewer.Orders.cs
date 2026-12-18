@@ -55,7 +55,7 @@ namespace Coachbots.Viewer
                 side = _myRobot; // online you order only your own robot
             }
             // Offline orders go through the coach helper (warmed up here while the coach types); without it, say so and stop.
-            if (!Online && !Link.EnsureRunning()) { Flash((Link.Problem ?? "COACH HELPER NOT RUNNING").ToUpperInvariant(), 5f); return; }
+            if (!Online && !Link.EnsureRunning()) { _keysQuietUntil = Time.unscaledTime + 1.5f; Flash((Link.Problem ?? "COACH HELPER NOT RUNNING").ToUpperInvariant(), 5f); return; }
             _orderOpen = true;
             _orderSide = side;
             _orderText.Length = 0;
@@ -203,7 +203,8 @@ namespace Coachbots.Viewer
             {
                 Color team = NeonPalette.Teams[_orderSide];
                 Vector2 min = new Vector2(w * 0.5f - 460f, 34f), max = new Vector2(w * 0.5f + 460f, 76f);
-                _canvas.FillRect(min, max, NeonPalette.PanelFill);
+                // Solid, so what's written behind it (the ghost lines, the feed) doesn't show through.
+                _canvas.Backdrop(min + Vector2.one, max - Vector2.one, NeonPalette.WithAlpha(NeonPalette.PanelFill, 1f));
                 _canvas.Rect(min, max, 1.5f, team, 0.8f);
                 string who = $"ORDERS FOR {Name(_orderSide)}";
                 _canvas.Text(who, new Vector2(min.x + 12f, max.y - 13f), 9f, team, TextAlign.Left, 0.5f);

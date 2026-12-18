@@ -264,7 +264,7 @@ namespace Coachbots.Viewer
         private void UpdateBreak(Keyboard k)
         {
             if (k == null) return;
-            if (k.escapeKey.wasPressedThisFrame) { LeaveRoom(); return; }
+            if (k.escapeKey.wasPressedThisFrame) { OpenMenu(); return; }
             if (k.tabKey.wasPressedThisFrame) CycleReveal(1);
             if (k.f2Key.wasPressedThisFrame) { OpenRevealDiff(); return; }
             if (MySeat() < 0) return;
@@ -326,7 +326,7 @@ namespace Coachbots.Viewer
         private string SideName(int side)
         {
             if (_room == null) return "";
-            if (_room.Config.Teams) return $"TEAM {side + 1}";
+            if (_room.Config.Teams) return side == 0 ? "CYAN TEAM" : "MAGENTA TEAM";
             if (side < 0 || side >= _room.Seats.Length) return $"SIDE {side + 1}";
             SeatInfo s = _room.Seats[side];
             if (s.Taken) return s.Name.ToUpperInvariant();
@@ -359,13 +359,14 @@ namespace Coachbots.Viewer
             return $"{t / 60}:{t % 60:00}";
         }
 
-        /// <summary>Cuts a single line to fit (the stroke font is monospaced).</summary>
+        /// <summary>Cuts a single line to fit.</summary>
         private static string Fit(string s, float height, float maxWidth)
         {
             s = (s ?? "").Replace("\r", "").Replace('\n', ' ').Trim();
             if (StrokeFont.Measure(s, height) <= maxWidth) return s;
-            int keep = Mathf.Max(1, Mathf.FloorToInt(maxWidth / height) - 3);
-            return s.Substring(0, Mathf.Min(s.Length, keep)) + "...";
+            int keep = s.Length - 1;
+            while (keep > 1 && StrokeFont.Measure(s.Substring(0, keep) + "...", height) > maxWidth) keep--;
+            return s.Substring(0, keep).TrimEnd() + "...";
         }
 
         private static IEnumerable<string> ChangeLines(string changes)
@@ -390,9 +391,13 @@ namespace Coachbots.Viewer
         {
             SeriesInfo x = _room.Series;
 
-            // Series banner: format on the left, wins per side in the middle, the clock on the right.
-            _canvas.Text($"BEST OF {x.BestOf}  ·  FIRST TO {x.BestOf / 2 + 1}", new Vector2(60f, 768f), 10f, NeonPalette.TextDim, TextAlign.Left, 0.2f);
-            _canvas.Text($"ROUND {x.Round} NEXT", new Vector2(60f, 742f), 13f, NeonPalette.Bright, TextAlign.Left, 0.5f);
+            // Wins per side in the middle, the rounds so far on the left, the clock on the right.
+            Tip(IconText(Icon.Trophy, $"{x.Round}/{x.BestOf}", new Vector2(60f, 768f), 13f, NeonPalette.Bright, TextAlign.Left, 0.5f), $"ROUND {x.Round} IS NEXT. BEST OF {x.BestOf}, SO {x.BestOf / 2 + 1} WINS TAKE IT");
+            for (int i = 0; i < x.RoundWinners.Length; i++)
+            {
+                int win = x.RoundWinners[i];
+                RoundDot(new Vector2(72f + i * 26f, 734f), win < 0 ? NeonPalette.TextDim : SideColor(win), $"ROUND {i + 1}: {(win < 0 ? "A DRAW" : SideName(win) + " WON")}");
+            }
             int sides = x.Wins.Length;
             float segW = sides > 0 ? Mathf.Min(220f, 700f / sides) : 0f;
             for (int i = 0; i < sides; i++)
@@ -407,25 +412,12 @@ namespace Coachbots.Viewer
             {
                 var names = new List<string>();
                 foreach (SeatInfo s in _room.Seats) if (s.Taken && s.Coach == CoachPhase.Rewriting) names.Add(s.Name.ToUpperInvariant());
-                string who = names.Count == 0 ? "WAITING FOR THE LAST REWRITES" : $"WAITING FOR {string.Join(" AND ", names)}'S REWRITE{(names.Count > 1 ? "S" : "")}";
-                _canvas.Text(Fit(who, 9f, 420f), new Vector2(w - 60f, 768f), 9f, NeonPalette.Amber, TextAlign.Right, 0.4f);
-                _canvas.Text(Clock(left), new Vector2(w - 60f, 736f), 22f, NeonPalette.Amber, TextAlign.Right, 0.8f);
+                string who = names.Count == 0 ? "THE LAST REWRITES" : string.Join(" AND ", names) + (names.Count > 1 ? "'S REWRITES" : "'S REWRITE");
+                Tip(new Rect(w - 220f, 720f, 170f, 60f), $"WAITING FOR {who}");
+                DrawSpinner(new Vector2(w - 190f, 748f), NeonPalette.Amber);
             }
-            else
-            {
-                _canvas.Text("COACHING BREAK", new Vector2(w - 60f, 768f), 9f, NeonPalette.TextDim, TextAlign.Right, 0.2f);
-                _canvas.Text(Clock(left), new Vector2(w - 60f, 736f), 22f, left < 20f ? NeonPalette.Amber : NeonPalette.Bright, TextAlign.Right, 0.8f);
-            }
-
-            // Round history, oldest first.
-            float hx = cx - x.RoundWinners.Length * 110f;
-            for (int i = 0; i < x.RoundWinners.Length; i++)
-            {
-                int win = x.RoundWinners[i];
-                string label = $"R{i + 1}: {(win < 0 ? "DRAW" : Fit(SideName(win), 8f, 170f))}";
-                Color c = win < 0 ? NeonPalette.TextDim : SideColor(win);
-                _canvas.Text(label, new Vector2(hx + 110f + i * 220f, 712f), 8f, NeonPalette.WithAlpha(c, 0.85f), TextAlign.Center, 0.2f);
-            }
+            else Tip(new Rect(w - 220f, 720f, 170f, 60f), "THE BREAK: COACH YOUR ROBOT BEFORE THE NEXT ROUND");
+            _canvas.Text(Clock(left), new Vector2(w - 60f, 736f), 26f, x.Phase == SeriesPhase.Late || left < 20f ? NeonPalette.Amber : NeonPalette.Bright, TextAlign.Right, 0.8f);
 
             // Seats.
             int n = _room.Seats.Length;
@@ -440,9 +432,8 @@ namespace Coachbots.Viewer
             {
                 _canvas.FillRect(lp.min, lp.max, NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.3f));
                 _canvas.Rect(lp.min, lp.max, 1.2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.5f), 0.3f);
-                _canvas.Text("YOU'RE WATCHING", new Vector2(lp.center.x, lp.center.y + 30f), 16f, NeonPalette.Text, TextAlign.Center, 0.5f);
-                _canvas.Text("THE PLAYERS ARE COACHING THEIR BOTS FOR THE NEXT ROUND", new Vector2(lp.center.x, lp.center.y - 4f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
-                _canvas.Text("WHAT THEY CHANGED IS REVEALED AFTER THE ROUND", new Vector2(lp.center.x, lp.center.y - 24f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+                DrawIcon(Icon.Eye, lp.center, 34f, NeonPalette.TextDim, 0.4f);
+                Tip(lp, "YOU'RE WATCHING. THE PLAYERS ARE COACHING THEIR ROBOTS, AND WHAT THEY CHANGED SHOWS AFTER THE ROUND");
             }
             DrawRevealPanel(rp);
         }
@@ -454,21 +445,28 @@ namespace Coachbots.Viewer
             bool isMine = i == mine;
             _canvas.FillRect(r.min, r.max, NeonPalette.WithAlpha(team, isMine ? 0.08f : 0.03f));
             _canvas.Rect(r.min, r.max, isMine ? 2.4f : 1.4f, NeonPalette.WithAlpha(team, isMine ? 1f : 0.6f), isMine ? 1f : 0.4f);
-            string head = $"SEAT {i + 1}" + (_room.Config.Teams ? (i % 2 == 0 ? "  ·  TEAM 1" : "  ·  TEAM 2") : "") + (isMine ? "  ·  YOU" : "");
-            _canvas.Text(head, new Vector2(r.center.x, r.yMax - 16f), 8f, team, TextAlign.Center, 0.3f);
-            _canvas.Text(Fit(s.Taken ? s.Name.ToUpperInvariant() : "AI FILL-IN", 13f, r.width - 20f), new Vector2(r.center.x, r.yMax - 38f), 13f, NeonPalette.Bright, TextAlign.Center, 0.6f);
-            _canvas.Text(Fit(SeatBotLabel(s), 8f, r.width - 20f), new Vector2(r.center.x, r.yMax - 56f), 8f, NeonPalette.Text, TextAlign.Center, 0.2f);
-            if (!s.Taken)
-            {
-                _canvas.Text("KEEPS ITS BOT", new Vector2(r.center.x, r.yMin + 14f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
-                return;
-            }
-            string coach = CoachPhaseLabel(s.Coach) + (s.Coach == CoachPhase.Rewriting ? new string('.', 1 + (int)(Time.unscaledTime * 3f) % 3) : "");
-            _canvas.Text(coach, new Vector2(r.center.x, r.yMin + 26f), 9.5f, CoachPhaseColor(s.Coach), TextAlign.Center, 0.5f);
-            string ready = !s.Connected ? "DISCONNECTED" : s.Ready ? "READY" : "NOT READY";
-            Color rc = !s.Connected ? NeonPalette.Amber : s.Ready ? NeonPalette.Energy : NeonPalette.TextDim;
-            _canvas.Text(ready, new Vector2(r.center.x, r.yMin + 9f), 8f, rc, TextAlign.Center, 0.4f);
+            SeatHead(i, s, new Vector2(r.center.x, r.yMax - 20f), 10f);
+            _canvas.Text(Fit(s.Taken ? s.Name.ToUpperInvariant() : SeatBotLabel(s), 13f, r.width - 20f), new Vector2(r.center.x, r.yMax - 54f), 13f, NeonPalette.Bright, TextAlign.Center, 0.6f);
+            if (!s.Taken) { Tip(r, "THE COMPUTER PLAYS THIS SEAT, AND KEEPS ITS BOT AS IT IS"); return; }
+            // On the left how the rewrite is going, on the right ready or not.
+            var at = new Vector2(r.center.x - 34f, r.yMin + 24f);
+            if (s.Coach == CoachPhase.Rewriting) DrawSpinner(at, NeonPalette.Amber);
+            else DrawIcon(s.Coach == CoachPhase.Ready ? Icon.Code : s.Coach == CoachPhase.Failed ? Icon.Cross : Icon.Pencil, at, 10f, CoachPhaseColor(s.Coach), 0.5f);
+            SeatState(s, new Vector2(r.center.x + 34f, r.yMin + 24f), 10f);
+            Tip(r, $"{SeatBotLabel(s)}\n{CoachPhaseLabel(s.Coach)}  ·  {(!s.Connected ? "DISCONNECTED" : s.Ready ? "READY" : "NOT READY")}");
         }
+
+        /// <summary>Who sits here: a person or the computer, in the side's colour, with a crown for the host.</summary>
+        private void SeatHead(int seat, SeatInfo s, Vector2 at, float size)
+        {
+            Color c = _room.Config.Teams ? NeonPalette.Teams[seat % 2] : SideColor(seat);
+            DrawIcon(s.Taken ? Icon.Person : Icon.Robot, at, size, c, 0.6f);
+            if (s.Taken && s.UserId == _room.HostUserId) DrawIcon(Icon.Crown, at + new Vector2(size * 2.6f, 0f), size * 0.8f, NeonPalette.Spark, 0.5f);
+        }
+
+        /// <summary>Ready (a lit tick), not ready (a dim one) or gone (a warning).</summary>
+        private void SeatState(SeatInfo s, Vector2 at, float size) =>
+            DrawIcon(!s.Connected ? Icon.Warning : Icon.Check, at, size, !s.Connected ? NeonPalette.Amber : s.Ready ? NeonPalette.Energy : NeonPalette.WithAlpha(NeonPalette.TextDim, 0.45f), s.Ready && s.Connected ? 0.8f : 0.1f);
 
         /// <summary>Your coaching panel: note box, the rewrite's progress or result, rewrites left, and the buttons.</summary>
         private void DrawOnlineCoachPanel(Rect r, int mine)
@@ -482,25 +480,13 @@ namespace Coachbots.Viewer
             _canvas.Rect(r.min, r.max, 2f, NeonPalette.WithAlpha(team, 0.85f), 0.8f);
 
             float x0 = r.xMin + 20f, top = r.yMax;
-            _canvas.Text("COACH YOUR BOT", new Vector2(x0, top - 30f), 12f, team, TextAlign.Left, 0.6f);
-            _canvas.Text(Fit(SeatBotLabel(seat), 12f, r.width - 240f), new Vector2(r.xMax - 20f, top - 30f), 12f, NeonPalette.Bright, TextAlign.Right, 0.5f);
-            string count = RewritesKnown ? $"{_coachStatus.RewritesLeft} REWRITES LEFT THIS HOUR" : $"{OnlineCoaching.RewritesPerHour} REWRITES PER HOUR";
-            _canvas.Text(count, new Vector2(x0, top - 54f), 9f, NoRewritesLeft ? NeonPalette.Amber : NeonPalette.Text, TextAlign.Left, 0.3f);
-            _canvas.Text($"MODEL {OnlineCoaching.Model.ToUpperInvariant()}", new Vector2(r.xMax - 20f, top - 54f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            IconText(Icon.Robot, Fit(SeatBotLabel(seat), 13f, r.width - 220f), new Vector2(x0, top - 28f), 13f, team, TextAlign.Left, 0.6f);
+            int leftNow = RewritesKnown ? _coachStatus.RewritesLeft : OnlineCoaching.RewritesPerHour;
+            Tip(IconText(Icon.Pencil, leftNow.ToString(), new Vector2(r.xMax - 20f, top - 28f), 13f, NoRewritesLeft ? NeonPalette.Amber : NeonPalette.Text, TextAlign.Right, 0.4f),
+                $"NEW VERSIONS THE AI WILL WRITE YOU THIS HOUR  ·  {OnlineCoaching.Model}");
 
-            // Note box.
-            Rect box = new Rect(r.xMin + 20f, top - 262f, r.width - 40f, 180f);
-            _canvas.FillRect(box.min, box.max, NeonPalette.WithAlpha(NeonPalette.Background, 0.7f));
-            _canvas.Rect(box.min, box.max, rewriting ? 1f : 1.6f, NeonPalette.WithAlpha(team, rewriting ? 0.25f : 0.7f), 0.3f);
-            _canvas.Text("YOUR NOTE FOR THE AI", new Vector2(box.xMin + 10f, box.yMax + 8f), 8f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
-            string text = rewriting ? _coachStatus?.Note ?? "" : _onlineNote.ToString();
-            bool caret = !rewriting && (Time.unscaledTime * 2f) % 2f < 1f;
-            Vector2 at = new Vector2(box.xMin + 12f, box.yMax - 24f);
-            if (string.IsNullOrEmpty(text) && !rewriting)
-                DrawLeftWrapped("E.G. KEEP YOUR FRONT ARMOR TOWARD THE ENEMY AND STOP CHASING PICKUPS UNDER FIRE" + (caret ? "|" : ""), at, box.width - 24f, 11f, NeonPalette.WithAlpha(NeonPalette.TextDim, 0.6f), 7);
-            else
-                DrawLeftWrapped(text + (caret ? "|" : ""), at, box.width - 24f, 11f, rewriting ? NeonPalette.TextDim : NeonPalette.Bright, 8);
-            _canvas.Text($"{text.Length}/{OnlineCoaching.MaxNoteChars}", new Vector2(box.xMax - 8f, box.yMin + 8f), 7f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            Rect box = new Rect(r.xMin + 20f, top - 262f, r.width - 40f, 210f);
+            DrawNoteBox(box, rewriting ? _coachStatus?.Note : _onlineNote.ToString(), !rewriting, rewriting, team, OnlineCoaching.MaxNoteChars, 9);
 
             // Status under the box.
             float y = box.yMin - 30f;
@@ -513,48 +499,43 @@ namespace Coachbots.Viewer
                     DrawSpinner(new Vector2(x0 + 20f, y - 6f), team);
                     _canvas.Text(Fit(progress, 12f, r.width - 160f) + "...", new Vector2(x0 + 52f, y - 12f), 12f, team, TextAlign.Left, 0.6f);
                     _canvas.Text($"{t:0}S", new Vector2(r.xMax - 24f, y - 12f), 12f, NeonPalette.TextDim, TextAlign.Right, 0.2f);
-                    _canvas.Text("USUALLY TAKES ABOUT A MINUTE  ·  CTRL+X CANCELS IT", new Vector2(x0 + 4f, y - 46f), 8f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
                     break;
                 }
                 case CoachPhase.Ready:
                 {
                     string name = _coachStatus?.NewBot?.Name ?? SeatBotLabel(seat);
-                    _canvas.Text(Fit($"NEW VERSION READY: {name.ToUpperInvariant()}", 13f, r.width - 220f), new Vector2(x0 + 4f, y - 12f), 13f, team, TextAlign.Left, 0.9f);
-                    _canvas.Text("IT FIGHTS NEXT ROUND", new Vector2(r.xMax - 24f, y - 12f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
-                    string changes = _coachStatus?.NewBot?.Changes;
-                    DrawChanges("WHAT THE AI CHANGED", string.IsNullOrEmpty(changes) ? "(No change list came back.)" : changes, r, y - 46f, NeonPalette.Text, true);
+                    Tip(IconText(Icon.Check, Fit(name.ToUpperInvariant(), 13f, r.width - 120f), new Vector2(x0 + 4f, y - 6f), 13f, team, TextAlign.Left, 0.9f), "THE NEW VERSION IS READY AND FIGHTS NEXT ROUND");
+                    DrawChanges(_coachStatus?.NewBot?.Changes, r, y - 40f, NeonPalette.Text, true);
                     break;
                 }
                 case CoachPhase.Failed:
                 {
-                    _canvas.Text("NO NEW VERSION", new Vector2(x0 + 4f, y - 12f), 13f, NeonPalette.Red, TextAlign.Left, 0.9f);
+                    DrawIcon(Icon.Cross, new Vector2(x0 + 14f, y - 6f), 11f, NeonPalette.Red, 0.9f);
+                    Tip(new Rect(x0, y - 24f, 34f, 36f), "NO NEW VERSION. CHANGE THE NOTE AND PRESS ENTER TO TRY AGAIN, OR YOUR ROBOT FIGHTS AS IT IS");
                     string err = string.IsNullOrEmpty(_coachStatus?.Error) ? "THE REWRITE FAILED." : _coachStatus.Error.ToUpperInvariant();
-                    DrawLeftWrapped(err, new Vector2(x0 + 4f, y - 40f), r.width - 48f, 9f, NeonPalette.Amber, 4);
-                    DrawBreakBlocker(r, late, "EDIT THE NOTE AND PRESS ENTER TO TRY AGAIN  ·  YOUR BOT FIGHTS AS IT IS OTHERWISE");
+                    DrawLeftWrapped(err, new Vector2(x0 + 44f, y - 12f), r.width - 90f, 9f, NeonPalette.Amber, 4);
+                    DrawBreakBlocker(r, late);
                     break;
                 }
                 default:
-                    DrawLeftWrapped("TELL THE AI WHAT TO CHANGE, THEN PRESS ENTER. IT REWRITES YOUR BOT'S CODE ON THE SERVER AND THE NEW VERSION FIGHTS NEXT ROUND.",
-                        new Vector2(x0 + 4f, y - 12f), r.width - 48f, 9f, NeonPalette.TextDim, 3);
-                    DrawBreakBlocker(r, late, null);
+                    DrawBreakBlocker(r, late);
                     break;
             }
 
             // Buttons.
             float bw = (r.width - 40f - 18f) / 4f, by = r.yMin + 12f;
             bool canSend = !rewriting && !late && !NoRewritesLeft;
-            NetButton(new Rect(x0, by, bw, 38f), "SEND TO AI  ·  ENTER", team, canSend, SendOnlineNote, false, 8f);
-            NetButton(new Rect(x0 + (bw + 6f), by, bw, 38f), "CANCEL  ·  CTRL+X", NeonPalette.Amber, rewriting, CancelRewrite, false, 8f);
-            NetButton(new Rect(x0 + (bw + 6f) * 2f, by, bw, 38f), "VIEW CHANGES  ·  F3", team, phase == CoachPhase.Ready && _coachStatus?.NewBot != null, ViewMyNewVersion, false, 8f);
-            NetButton(new Rect(x0 + (bw + 6f) * 3f, by, bw, 38f), seat.Ready ? "NOT READY  ·  CTRL+R" : "READY  ·  CTRL+R", seat.Ready ? NeonPalette.TextDim : NeonPalette.Energy, true, BreakReady, !seat.Ready, 8f);
+            NetButton(new Rect(x0, by, bw, 42f), null, team, canSend, SendOnlineNote, false, 10f, Icon.Send, "SEND THE NOTE TO THE AI  ·  ENTER");
+            NetButton(new Rect(x0 + (bw + 6f), by, bw, 42f), null, NeonPalette.Amber, rewriting, CancelRewrite, false, 10f, Icon.Cross, "STOP THE REWRITE  ·  CTRL+X");
+            NetButton(new Rect(x0 + (bw + 6f) * 2f, by, bw, 42f), null, team, phase == CoachPhase.Ready && _coachStatus?.NewBot != null, ViewMyNewVersion, false, 10f, Icon.Code, "WHAT CHANGED IN ITS CODE  ·  F3");
+            NetButton(new Rect(x0 + (bw + 6f) * 3f, by, bw, 42f), "READY", seat.Ready ? NeonPalette.Energy : NeonPalette.Text, true, BreakReady, !seat.Ready, 11f, Icon.Check, seat.Ready ? "CLICK TO TAKE IT BACK  ·  CTRL+R" : "CTRL+R");
         }
 
-        /// <summary>Why a note can't be sent now (or a hint), just above the buttons.</summary>
-        private void DrawBreakBlocker(Rect r, bool late, string hint)
+        /// <summary>Why a note can't be sent now, just above the buttons.</summary>
+        private void DrawBreakBlocker(Rect r, bool late)
         {
-            string msg = late ? "THE BREAK IS OVER  ·  NO NEW REWRITES" : NoRewritesLeft ? "NO REWRITES LEFT THIS HOUR  ·  YOUR BOT FIGHTS AS IT IS" : hint;
-            if (msg == null) return;
-            _canvas.Text(msg, new Vector2(r.xMin + 24f, r.yMin + 66f), 8.5f, late || NoRewritesLeft ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Left, 0.2f);
+            string msg = late ? "THE BREAK IS OVER" : NoRewritesLeft ? "NO REWRITES LEFT THIS HOUR" : null;
+            if (msg != null) _canvas.Text(msg, new Vector2(r.xMin + 24f, r.yMin + 66f), 10f, NeonPalette.Amber, TextAlign.Left, 0.3f);
         }
 
         /// <summary>The last round's code changes, one block per changed robot; click or Tab selects, F2 opens the diff.</summary>
@@ -565,20 +546,19 @@ namespace Coachbots.Viewer
             float x0 = r.xMin + 20f, top = r.yMax;
             if (_lastReveal == null)
             {
-                _canvas.Text("CODE CHANGES", new Vector2(x0, top - 30f), 11f, NeonPalette.Text, TextAlign.Left, 0.4f);
-                _canvas.Text("WHAT EACH SIDE CHANGED IS REVEALED HERE AFTER EACH ROUND", new Vector2(r.center.x, r.center.y), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+                DrawIcon(Icon.Code, r.center, 34f, NeonPalette.TextDim, 0.3f);
+                Tip(r, "WHAT EACH SIDE CHANGED SHOWS HERE AFTER EACH ROUND");
                 return;
             }
-            _canvas.Text($"CODE CHANGES THAT FOUGHT IN ROUND {_lastReveal.Round}", new Vector2(x0, top - 30f), 11f, NeonPalette.Bright, TextAlign.Left, 0.5f);
             int n = _lastReveal.Entries.Count;
             if (n == 0)
             {
-                _canvas.Text($"NO ONE CHANGED THEIR BOT FOR ROUND {_lastReveal.Round}", new Vector2(r.center.x, r.center.y), 10f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+                DrawIcon(Icon.Code, r.center, 34f, NeonPalette.TextDim, 0.3f);
+                Tip(r, $"NOBODY CHANGED THEIR BOT FOR ROUND {_lastReveal.Round}");
                 return;
             }
-            _canvas.Text("TAB NEXT  ·  F2 VIEW CODE", new Vector2(r.xMax - 20f, top - 30f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
             _revealPick = Mathf.Clamp(_revealPick, 0, n - 1);
-            float areaTop = top - 46f, areaBottom = r.yMin + 10f;
+            float areaTop = top - 8f, areaBottom = r.yMin + 10f;
             float per = Mathf.Min(200f, (areaTop - areaBottom) / n);
             for (int i = 0; i < n; i++)
             {
@@ -592,20 +572,10 @@ namespace Coachbots.Viewer
                 string who = string.IsNullOrEmpty(e.Player) ? SideName(e.Robot) : e.Player.ToUpperInvariant();
                 _canvas.Text(Fit($"{who}: {e.OldName.ToUpperInvariant()}  →  {e.NewName.ToUpperInvariant()}", 10f, er.width - 200f), new Vector2(er.xMin + 12f, y), 10f, c, TextAlign.Left, sel ? 0.7f : 0.4f);
                 int idx = i;
-                NetButton(new Rect(er.xMax - 170f, er.yMax - 32f, 160f, 26f), "VIEW CODE  ·  F2", c, true, () => { _revealPick = idx; OpenRevealDiff(); }, false, 8f);
-                y -= 22f;
-                if (!string.IsNullOrEmpty(e.Note) && y > er.yMin + 8f)
-                {
-                    _canvas.Text(Fit($"\"{e.Note.ToUpperInvariant()}\"", 8.5f, er.width - 24f), new Vector2(er.xMin + 12f, y), 8.5f, NeonPalette.Text, TextAlign.Left, 0.2f);
-                    y -= 17f;
-                }
-                foreach (string line in ChangeLines(e.Changes))
-                {
-                    if (y < er.yMin + 8f) break;
-                    _canvas.Text("·", new Vector2(er.xMin + 14f, y), 9f, NeonPalette.TextDim, TextAlign.Left, 0.2f);
-                    _canvas.Text(Fit(line.ToUpperInvariant(), 8f, er.width - 44f), new Vector2(er.xMin + 28f, y), 8f, NeonPalette.TextDim, TextAlign.Left, 0.15f);
-                    y -= 14f;
-                }
+                NetButton(new Rect(er.xMax - 68f, er.yMax - 42f, 58f, 34f), null, c, true, () => { _revealPick = idx; OpenRevealDiff(); }, false, 8f, Icon.Code, "THE CODE THAT CHANGED  ·  F2");
+                if (!string.IsNullOrEmpty(e.Note) && y - 24f > er.yMin + 6f)
+                    _canvas.Text(Fit($"\"{e.Note.ToUpperInvariant()}\"", 9f, er.width - 24f), new Vector2(er.xMin + 12f, y - 28f), 9f, NeonPalette.Text, TextAlign.Left, 0.2f);
+                Tip(er, $"WHAT THE AI CHANGED FOR ROUND {_lastReveal.Round}:\n" + string.Join("\n", ChangeLines(e.Changes)));
                 _netHits.Add((er, () => _revealPick = idx));
             }
         }
@@ -615,12 +585,11 @@ namespace Coachbots.Viewer
         {
             SeriesInfo x = _room.Series;
             Color c = x.Winner < 0 ? NeonPalette.Text : SideColor(x.Winner);
-            _canvas.Text(SeriesResultText(x) + $"  ·  BEST OF {x.BestOf}", new Vector2(cx, 306f), 11f, c, TextAlign.Center, 0.6f);
-            DrawOrderReveal(cx, 290f, 2);
+            Tip(IconText(Icon.Trophy, SeriesResultText(x), new Vector2(cx, 312f), 12f, c, TextAlign.Center, 0.6f), $"BEST OF {x.BestOf}");
+            DrawOrderReveal(cx, 284f);
             if (_lastReveal == null || _lastReveal.Entries.Count == 0) return;
             int n = _lastReveal.Entries.Count;
             _revealPick = Mathf.Clamp(_revealPick, 0, n - 1);
-            _canvas.Text($"CODE CHANGES THAT FOUGHT IN ROUND {_lastReveal.Round}" + (n > 1 ? "  ·  TAB SELECT" : "") + "  ·  F2 VIEW CODE", new Vector2(cx, 236f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
             // Two lines at a time, keeping the selected one in view.
             int first = Mathf.Clamp(_revealPick - 1, 0, Mathf.Max(0, n - 2));
             for (int i = first, row = 0; i < n && row < 2; i++, row++)
@@ -628,10 +597,10 @@ namespace Coachbots.Viewer
                 RevealEntry e = _lastReveal.Entries[i];
                 bool sel = i == _revealPick;
                 string who = string.IsNullOrEmpty(e.Player) ? SideName(e.Robot) : e.Player.ToUpperInvariant();
-                string first1 = "";
-                foreach (string line in ChangeLines(e.Changes)) { first1 = "  ·  " + line.ToUpperInvariant(); break; }
-                string text = Fit($"{(sel ? "> " : "")}{who}: {e.OldName.ToUpperInvariant()}  →  {e.NewName.ToUpperInvariant()}{first1}", 8f, 900f);
-                _canvas.Text(text, new Vector2(cx, 222f - row * 13f), 8f, NeonPalette.WithAlpha(SideColor(e.Robot), sel ? 1f : 0.6f), TextAlign.Center, sel ? 0.4f : 0.15f);
+                Rect at = IconText(Icon.Code, Fit($"{who}: {e.OldName.ToUpperInvariant()}  →  {e.NewName.ToUpperInvariant()}", 9f, 700f), new Vector2(cx, 256f - row * 24f), 9f, NeonPalette.WithAlpha(SideColor(e.Robot), sel ? 1f : 0.6f), TextAlign.Center, sel ? 0.5f : 0.15f);
+                int idx = i;
+                _netHits.Add((at, () => { _revealPick = idx; OpenRevealDiff(); }));
+                Tip(at, "THE CODE THAT CHANGED  ·  F2\n" + string.Join("\n", ChangeLines(e.Changes)));
             }
         }
     }

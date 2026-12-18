@@ -173,7 +173,15 @@ namespace Coachbots.Salvo
 
             foreach ((SalvoCannon c, SalvoOrder o) in shots)
             {
-                if (c.Buried) { Emit(SalvoEventType.Smothered, cannon: c.Index, item: o.Item, pos: c.Centre); continue; }
+                if (c.Buried)
+                {
+                    // The shot is lost, but it digs (designer 2026-12-18): a buried cannon can always shoot its way out.
+                    float depth = _cfg.SmotherDepth(o.Item);
+                    bool dug = _terrain.LowerBy(c.X, _cfg.DigoutRadius, depth, c.Y);
+                    Emit(SalvoEventType.Smothered, cannon: c.Index, item: o.Item, value: dug ? depth : 0f, pos: c.Centre);
+                    if (dug) UpdateBuried(c.Index);
+                    continue;
+                }
                 Vec2 dir = Vec2.FromAngle(o.Angle);
                 var sh = new SalvoShell
                 {

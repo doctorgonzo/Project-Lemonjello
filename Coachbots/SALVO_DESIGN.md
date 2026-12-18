@@ -77,7 +77,7 @@ None of these were decided. They are starting values to tune in play.
 | Heavy shell / nuke | 2x / 4x radius, 1.3x / 2x damage |
 | Cluster | 5 bomblets, 15 damage each, 25 radius |
 | Fall damage | 2 per 10 units fallen, max 30 (none with a parachute) |
-| Buried | No damage, but a buried cannon's shells explode in the dirt until it digs out |
+| Buried | No damage, but a buried cannon's shells explode in the dirt over it; each one digs some off (20 for a basic shell, more for bigger ones) |
 | Repair kit | +25 health |
 | Wind | -10 to +10, new each volley |
 | Angle / power | 0-180 degrees, 0-100% power |
@@ -148,8 +148,9 @@ only `Coachbots.Api`). Checks: `dotnet run -- salvo` in `Coachbots.Dev/SimRunner
 
 **My calls, flagged (yours to change):**
 - At the turn limit, the team with the most health left wins; a tie is a draw.
-- A buried cannon's shot is wasted: it bursts in the dirt with **no damage and no crater** (so it can't dig itself
-  out by firing). The item is still used up.
+- A buried cannon's shot is wasted: it bursts in the dirt with **no damage**, but it blows 20 of the dirt off
+  (twice that for a heavy shell, four times for a nuke, none for a dirt ball), so about two basic shots free a cannon
+  with no digout (designer 2026-12-18). The item is still used up.
 - Ordering an item you don't have is rejected: that cannon fires nothing that volley (like silence).
 - Actions (repair, digout, wall) happen before any shell flies, in cannon order.
 - The dirt wall goes on the side the order's angle points (90° or less = right).

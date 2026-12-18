@@ -292,10 +292,18 @@ namespace Coachbots.Dev
                 target.Buried && Of(m, SalvoEventType.Buried).Any(e => e.Cannon == 1 && e.Source == 0) && Of(m, SalvoEventType.Mound).Count() == 1);
             check("dirt does no damage", target.Health == 100f && !Of(m, SalvoEventType.Damage).Any());
 
-            float[] before = m.Terrain.ToArray();
+            float over = m.Terrain.HeightAt(1500f);
             m.FireVolley(Orders(2, 1, SalvoOrder.Shot(135f, 60f)));
-            check("a buried cannon's shell bursts in place: no launch, no crater, no damage",
-                Of(m, SalvoEventType.Smothered).Count() == 1 && !Of(m, SalvoEventType.Launched).Any() && m.Terrain.ToArray().SequenceEqual(before) && target.Buried);
+            check($"a buried cannon's shell bursts in place: no launch, no damage, but it digs 20 (from {over - target.Y:0} over it)",
+                Of(m, SalvoEventType.Smothered).Count(e => e.Value == 20f) == 1 && !Of(m, SalvoEventType.Launched).Any() && !Of(m, SalvoEventType.Damage).Any()
+                && Near(m.Terrain.HeightAt(1500f), over - 20f, 0.01f) && target.Buried);
+
+            SalvoMatch digger = FlatMatch(Calm(), 200f, Ffa(2), new[] { 600f, 1500f });
+            digger.Detonate(0, SalvoItem.DirtBall, -1, new Vec2(1500f, 205f), -1);
+            int volleys = 0;
+            while (digger.Cannons[1].Buried && volleys < 10) { digger.FireVolley(Orders(2, 1, SalvoOrder.Shot(135f, 60f))); volleys++; }
+            check($"with no digout it shoots its way out (in {volleys} shots), and no lower than its base",
+                !digger.Cannons[1].Buried && volleys == 2 && digger.Terrain.HeightAt(1500f) >= digger.Cannons[1].Y && !Of(digger, SalvoEventType.Fell).Any());
 
             m.FireVolley(Orders(2, 1, SalvoOrder.Use(SalvoItem.Digout)));
             check("digout clears the dirt and frees the cannon",

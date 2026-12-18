@@ -62,12 +62,9 @@ namespace Coachbots.Viewer
 
         // ============================================================ the CHANGE SERVER box
 
-        /// <summary>The server line and its CHANGE SERVER button, bottom left of the sign-in and room-list screens.</summary>
-        private void DrawServerBar(float x, bool enabled)
-        {
-            _canvas.Text("SERVER  ·  " + ServerLabel, new Vector2(40f, 94f), 9f, NeonPalette.TextDim, TextAlign.Left, 0.2f);
-            NetButton(new Rect(x, 40f, 200f, 40f), "CHANGE SERVER", NeonPalette.TextDim, enabled, OpenServerEdit, false, 10f);
-        }
+        /// <summary>The way to another server, top right of the sign-in and room-list screens.</summary>
+        private void DrawServerBar(float x, bool enabled) =>
+            NetButton(new Rect(x, _cfg.ArenaHeight - 60f, 56f, 42f), null, NeonPalette.Text, enabled, OpenServerEdit, false, 13f, Icon.Server, $"SERVER: {ServerLabel}\nCLICK TO CHANGE IT");
 
         private void OpenServerEdit()
         {
@@ -146,23 +143,22 @@ namespace Coachbots.Viewer
             _netHits.Clear();
             float w = _cfg.ArenaWidth, h = _cfg.ArenaHeight;
             Vector2 c = new Vector2(w * 0.5f, h * 0.5f);
-            _canvas.Text("SERVER ADDRESS", new Vector2(c.x, 790f), 30f, NeonPalette.Bright, TextAlign.Center, 1.2f);
-            _canvas.Text("THE ADDRESS YOUR HOST GAVE YOU  ·  REMEMBERED ON THIS COMPUTER", new Vector2(c.x, 760f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+            ScreenIcon(Icon.Server);
 
             Rect box = new Rect(c.x - 520f, c.y + 60f, 1040f, 54f);
             _canvas.FillRect(box.min, box.max, NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.8f));
             _canvas.Rect(box.min, box.max, 1.4f, NeonPalette.WithAlpha(NeonPalette.Amber, 0.8f), 0.4f);
             bool caret = (int)(Time.unscaledTime * 2f) % 2 == 0;
             _canvas.Text(_serverEdit.ToString().ToUpperInvariant() + (caret ? "_" : ""), new Vector2(box.xMin + 14f, box.center.y - 7f), 14f, NeonPalette.Bright, TextAlign.Left, 0.4f);
-            _canvas.Text($"{_serverEdit.Length}/{MaxServerChars}", new Vector2(box.xMax - 8f, box.yMin - 14f), 7f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            if (_serverEdit.Length > MaxServerChars * 4 / 5) _canvas.Text($"{_serverEdit.Length}/{MaxServerChars}", new Vector2(box.xMax - 8f, box.yMin - 16f), 7f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            Tip(box, "THE ADDRESS YOUR HOST GAVE YOU. CTRL+V PASTES");
             if (_serverEditMsg.Length > 0) _canvas.Text(_serverEditMsg, new Vector2(c.x, box.yMin - 34f), 11f, NeonPalette.Amber, TextAlign.Center, 0.4f);
 
-            NetButton(new Rect(c.x - 330f, c.y - 80f, 320f, 54f), "SAVE AND CONNECT", NeonPalette.Bright, true, SaveServerEdit, true);
-            NetButton(new Rect(c.x + 10f, c.y - 80f, 320f, 54f), "CANCEL", NeonPalette.TextDim, true, CloseServerEdit);
             bool onDefault = ServerBase == ServerDefault;
-            NetButton(new Rect(c.x - 160f, c.y - 180f, 320f, 46f), "RESET TO DEFAULT", NeonPalette.Amber, !onDefault, ResetServer, false, 11f);
-            _canvas.Text("DEFAULT  ·  " + ServerDefault.ToUpperInvariant() + (onDefault ? "  ·  IN USE" : ""), new Vector2(c.x, c.y - 204f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
-            _canvas.Text("ENTER SAVE AND CONNECT  ·  CTRL+V PASTE  ·  ESC CANCEL", new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            NetButton(new Rect(c.x - 235f, c.y - 80f, 320f, 54f), "CONNECT", NeonPalette.Bright, true, SaveServerEdit, true, 13f, Icon.Check, "ENTER");
+            NetButton(new Rect(c.x + 95f, c.y - 80f, 140f, 54f), null, NeonPalette.Amber, !onDefault, ResetServer, false, 13f, Icon.Retry,
+                onDefault ? "YOU'RE ON THE USUAL SERVER" : $"BACK TO THE USUAL SERVER: {ServerDefault.ToUpperInvariant()}");
+            BackButton(_netHits, "BACK  ·  ESC", CloseServerEdit);
         }
 
         // ============================================================ saved session

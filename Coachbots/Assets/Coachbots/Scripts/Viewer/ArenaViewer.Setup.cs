@@ -28,9 +28,9 @@ namespace Coachbots.Viewer
         private readonly int[] _botPicked = { 0, 1, 2, 3 };
         private int _arenaPicked;
         // Focus: 0 cyan robot, 1 arena, 2 magenta robot, 3 radar toggle, 4 start button, 5 format, 6 moving radar,
-        // 7 still radar, 8 mode, 9 drones, 10 lime robot, 11 white robot, 12 your ability. Tab and Up/Down walk FocusOrder.
+        // 7 still radar, 8 mode, 9 drones, 10 lime robot, 11 white robot, 12 your ability, 13 seed, 14 bot library. Tab and Up/Down walk FocusOrder.
         private int _focus = 4;
-        private static int[] FocusOrder => new[] { 0, 12, 10, 1, 2, 11, 8, 3, 5, 9, 6, 4, 7 };
+        private static int[] FocusOrder => new[] { 0, 12, 10, 1, 2, 11, 8, 3, 5, 9, 6, 4, 7, FocusLibrary, FocusSeed };
 
         // Match mode (designer 2026-12-16): one-on-one, 3- or 4-robot free-for-all, or 2v2 teams.
         private const int ModeDuel = 0, ModeFfa3 = 1, ModeFfa4 = 2, ModeTeams = 3;
@@ -69,7 +69,9 @@ namespace Coachbots.Viewer
 
         private void EnterSetup()
         {
+            LoadSetup();
             _inSetup = true;
+            _libraryOpen = false;
             _paused = false;
             _focus = 4;
             if (_previewMatch == null)
@@ -97,6 +99,7 @@ namespace Coachbots.Viewer
         private void Change(int column, int delta)
         {
             if (column == 3) _radarThroughCover = !_radarThroughCover;
+            else if (column == FocusSeed) { seed = Mathf.Clamp(seed + delta, 0, MaxSeed); _seedFresh = true; }
             else if (column == 12) _abilitySel[HumanRobot] = CycleAbility(_abilitySel[HumanRobot], delta);
             else if (column == 8)
             {
@@ -132,9 +135,14 @@ namespace Coachbots.Viewer
                 if (k.upArrowKey.wasPressedThisFrame) MoveFocus(-1);
                 if (k.leftArrowKey.wasPressedThisFrame) Change(_focus, -1);
                 if (k.rightArrowKey.wasPressedThisFrame) Change(_focus, 1);
-                if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame) { StartFromSetup(); return; }
-                if (k.escapeKey.wasPressedThisFrame && _match != null) { _inSetup = false; return; }
-                if (k.escapeKey.wasPressedThisFrame || k.backspaceKey.wasPressedThisFrame) { EnterTitle(); return; }
+                if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)
+                {
+                    if (_focus == FocusLibrary) OpenLibrary(); else StartFromSetup();
+                    return;
+                }
+                if (k.lKey.wasPressedThisFrame) { OpenLibrary(); return; }
+                if (k.escapeKey.wasPressedThisFrame && _match != null) { SaveSetup(); _inSetup = false; return; }
+                if (k.escapeKey.wasPressedThisFrame || (k.backspaceKey.wasPressedThisFrame && _focus != FocusSeed)) { EnterTitle(); return; }
             }
 
             Mouse m = Mouse.current;
@@ -185,84 +193,73 @@ namespace Coachbots.Viewer
             for (float y = 100f; y < h; y += 100f) _canvas.Line(new Vector2(0f, y), new Vector2(w, y), 1f, NeonPalette.GridMinor, 0f);
             _canvas.Rect(Vector2.zero, new Vector2(w, h), 2.5f, NeonPalette.Border, 1f);
 
-            _canvas.Text("MATCH SETUP", new Vector2(w * 0.5f, 830f), 30f, NeonPalette.Bright, TextAlign.Center, 1.2f);
-            _canvas.Text("PICK EACH ROBOT AND THE ARENA, OR LEAVE THEM ON RANDOM", new Vector2(w * 0.5f, 800f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+            BackButton(_hits, _match != null ? "BACK TO THE MATCH  ·  ESC" : "TITLE MENU  ·  ESC", _match != null ? (Action)(() => { SaveSetup(); _inSetup = false; }) : EnterTitle);
+            if (_match != null) PutButton(_hits, new Rect(86f, h - 60f, 56f, 42f), Icon.Leave, null, "TITLE MENU  ·  BACKSPACE", NeonPalette.Text, true, EnterTitle);
+            PutButton(_hits, new Rect(w - 76f, h - 60f, 56f, 42f), Icon.Library, null, "THE BOTS THE AI WROTE FOR YOU  ·  L", NeonPalette.Energy, true, OpenLibrary, _focus == FocusLibrary);
 
             // Robot columns: one robot per side in 1v1; with 3-4 robots each side splits into two half-height panels.
             int n = RobotCount;
-            if (n == 2) DrawRobotColumn(0, new Rect(60f, 230f, 420f, 530f));
-            else { DrawRobotColumn(0, new Rect(60f, 497f, 420f, 263f)); DrawRobotColumn(2, new Rect(60f, 230f, 420f, 263f)); }
-            DrawArenaColumn(new Rect(530f, 230f, 540f, 530f));
-            if (n == 4) { DrawRobotColumn(1, new Rect(1120f, 497f, 420f, 263f)); DrawRobotColumn(3, new Rect(1120f, 230f, 420f, 263f)); }
-            else DrawRobotColumn(1, new Rect(1120f, 230f, 420f, 530f));
+            const float low = 262f, tall = 550f, halfTall = 271f;
+            if (n == 2) DrawRobotColumn(0, new Rect(60f, low, 420f, tall));
+            else { DrawRobotColumn(0, new Rect(60f, low + tall - halfTall, 420f, halfTall)); DrawRobotColumn(2, new Rect(60f, low, 420f, halfTall)); }
+            DrawArenaColumn(new Rect(530f, low, 540f, tall));
+            if (n == 4) { DrawRobotColumn(1, new Rect(1120f, low + tall - halfTall, 420f, halfTall)); DrawRobotColumn(3, new Rect(1120f, low, 420f, halfTall)); }
+            else DrawRobotColumn(1, new Rect(1120f, low, 420f, tall));
 
-            // Start button.
-            Rect start = new Rect(w * 0.5f - 160f, 120f, 320f, 64f);
-            // Option row: mode, radar rule, format, drones.
-            Rect mode = new Rect(60f, 196f, 355f, 26f);
-            Rect toggle = new Rect(435f, 196f, 355f, 26f);
-            Rect format = new Rect(810f, 196f, 355f, 26f);
-            Rect drones = new Rect(1185f, 196f, 355f, 26f);
-            bool mf = _focus == 8;
-            Color mc = n == 2 ? NeonPalette.Text : NeonPalette.Spark;
-            _canvas.Rect(mode.min, mode.max, mf ? 1.8f : 1f, NeonPalette.WithAlpha(mc, mf ? 0.9f : 0.35f), mf ? 0.8f : 0.2f);
-            _canvas.Text($"MODE:  {ModeName(_mode)}", new Vector2(mode.center.x, mode.yMin + 8f), 10f, mc, TextAlign.Center, mf ? 0.8f : 0.3f);
-            _hits.Add((mode, () => { _focus = 8; Change(8, 1); }));
-            if (n == 2)
-            {
-                DrawFormatToggle(format, _focus == 5);
-                _hits.Add((format, () => { _focus = 5; Change(5, 1); }));
-            }
-            else
-            {
-                _canvas.Rect(format.min, format.max, 1f, NeonPalette.WithAlpha(NeonPalette.TextDim, 0.25f), 0f);
-                _canvas.Text("FORMAT:  SINGLE MATCH  ·  SERIES ARE 1V1", new Vector2(format.center.x, format.yMin + 8f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
-            }
-            _droneTrack = DrawDroneSlider(drones);
-            bool tf = _focus == 3;
+            // Option row: mode, radar rule, format, drones. All pictures; the tips have the words.
+            Rect Tile(int i) => new Rect(60f + i * 375f, 200f, 355f, 46f);
+            Rect mode = Tile(0);
+            OptionTile(mode, 8, n == 2 ? NeonPalette.Text : NeonPalette.Spark, ModeName(_mode), true);
+            DrawModeIcons(mode.center, n, _mode == ModeTeams, 12f);
+
+            Rect toggle = Tile(1);
             Color tc = _radarThroughCover ? NeonPalette.Amber : NeonPalette.Teams[0];
-            _canvas.Rect(toggle.min, toggle.max, tf ? 1.8f : 1f, NeonPalette.WithAlpha(tc, tf ? 0.9f : 0.35f), tf ? 0.8f : 0.2f);
-            _canvas.Text($"RADAR THROUGH COVER:  {(_radarThroughCover ? "ON" : "OFF")}", new Vector2(toggle.center.x, toggle.yMin + 8f), 10f, tc, TextAlign.Center, tf ? 0.8f : 0.3f);
-            _hits.Add((toggle, () => { _focus = 3; Change(3, 1); }));
+            OptionTile(toggle, 3, tc, _radarThroughCover ? "RADAR SEES THROUGH COVER" : "COVER BLOCKS RADAR", false);
+            DrawIcon(_radarThroughCover ? Icon.SeeThrough : Icon.SeeBlocked, toggle.center, 15f, tc, _focus == 3 ? 0.9f : 0.5f);
+
+            DrawFormatToggle(Tile(2), n == 2);
+            _droneTrack = DrawDroneSlider(Tile(3));
 
             // Radar range sliders either side of the start button.
-            _movingTrack = DrawSlider(6, new Rect(70f, 128f, 440f, 48f), "MOVING RADAR RANGE", _radarMoving, MovingMin, MovingMax, new ArenaConfig().RadarMovingRangeMultiplier);
-            _stillTrack = DrawSlider(7, new Rect(w - 510f, 128f, 440f, 48f), "STILL RADAR RANGE", _radarStill, StillMin, StillMax, new ArenaConfig().RadarStillRangeMultiplier);
+            _movingTrack = DrawSlider(6, new Rect(60f, 128f, 460f, 48f), Icon.RadarMoving, "RADAR RANGE WHILE DRIVING", _radarMoving, MovingMin, MovingMax, new ArenaConfig().RadarMovingRangeMultiplier);
+            _stillTrack = DrawSlider(7, new Rect(w - 520f, 128f, 460f, 48f), Icon.RadarStill, "RADAR RANGE STANDING STILL", _radarStill, StillMin, StillMax, new ArenaConfig().RadarStillRangeMultiplier);
 
-            bool f = _focus == 4;
-            float pulse = f ? 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 4f) : 0.55f;
-            _canvas.FillRect(start.min, start.max, NeonPalette.WithAlpha(NeonPalette.Bright, f ? 0.10f : 0.04f));
-            _canvas.Rect(start.min, start.max, f ? 2.4f : 1.4f, NeonPalette.WithAlpha(NeonPalette.Bright, pulse), f ? 1.4f : 0.4f);
-            _canvas.Text(_seriesBestOf > 1 ? "START SERIES" : "START MATCH", new Vector2(start.center.x, start.center.y - 9f), 18f, NeonPalette.WithAlpha(NeonPalette.Bright, pulse + 0.2f), TextAlign.Center, f ? 1.2f : 0.5f);
-            _hits.Add((start, StartFromSetup));
-
-            _canvas.Text($"SEED {seed}", new Vector2(w * 0.5f, 92f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
-            _canvas.Text("UP/DOWN OR TAB CHOOSE  ·  LEFT/RIGHT CHANGE  ·  ENTER START  ·  CLICKING WORKS TOO", new Vector2(w * 0.5f, 40f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
-            _canvas.Text(BarKeyLegend, new Vector2(w * 0.5f, 62f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
-            if (_match != null) _canvas.Text("ESC  BACK TO MATCH", new Vector2(w - 20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
-            Rect title = new Rect(12f, 8f, 190f, 26f);
-            _canvas.Text(_match != null ? "BACKSPACE  TITLE MENU" : "ESC  TITLE MENU", new Vector2(20f, 20f), 8f, NeonPalette.TextDim, TextAlign.Left, 0.1f);
-            _hits.Add((title, EnterTitle));
+            PutButton(_hits, new Rect(w * 0.5f - 160f, 120f, 320f, 64f), Icon.Play, "START", _seriesBestOf > 1 ? $"A SERIES, BEST OF {_seriesBestOf}  ·  ENTER" : "ENTER", NeonPalette.Bright, true, StartFromSetup, _focus == 4, 18f);
+            DrawSeedRow(w * 0.5f);
         }
 
-        /// <summary>The drone count slider: label on the left, a 0-6 track with notches on the right. Returns the track rect.</summary>
+        /// <summary>The frame of one option: a click (or the right arrow) steps it, the arrows at its ends step either way.</summary>
+        private void OptionTile(Rect r, int column, Color c, string tip, bool arrows)
+        {
+            bool f = _focus == column;
+            _canvas.Rect(r.min, r.max, f ? 1.8f : 1f, NeonPalette.WithAlpha(c, f ? 0.9f : 0.35f), f ? 0.8f : 0.2f);
+            _hits.Add((r, () => { _focus = column; Change(column, 1); }));
+            Tip(r, tip, f);
+            if (!arrows) return;
+            StepArrow(new Rect(r.xMin, r.yMin, 44f, r.height), column, -1, c);
+            StepArrow(new Rect(r.xMax - 44f, r.yMin, 44f, r.height), column, 1, c);
+        }
+
+        private void StepArrow(Rect r, int column, int step, Color c)
+        {
+            DrawIcon(step < 0 ? Icon.Left : Icon.Right, r.center, 8f, NeonPalette.WithAlpha(c, _focus == column ? 1f : 0.5f), 0.4f);
+            _hits.Insert(0, (r, () => { _focus = column; Change(column, step); }));
+        }
+
+        /// <summary>The drone count: six drones, lit up to the number picked; click or drag along them. Returns the track rect.</summary>
         private Rect DrawDroneSlider(Rect r)
         {
             bool focused = _focus == 9;
             Color c = _droneCount > 0 ? NeonPalette.Drone : NeonPalette.Text;
             _canvas.Rect(r.min, r.max, focused ? 1.8f : 1f, NeonPalette.WithAlpha(c, focused ? 0.9f : 0.35f), focused ? 0.8f : 0.2f);
-            _canvas.Text(_droneCount == 0 ? "DRONES:  NONE" : $"DRONES:  {_droneCount}", new Vector2(r.xMin + 14f, r.yMin + 8f), 10f, c, TextAlign.Left, focused ? 0.8f : 0.3f);
-            Rect track = new Rect(r.xMin + 170f, r.center.y - 2f, r.width - 200f, 4f);
-            _canvas.FillRect(track.min, track.max, NeonPalette.WithAlpha(c, 0.15f));
+            Rect track = new Rect(r.xMin + 34f, r.center.y - 2f, r.width - 68f, 4f);
             for (int i = 0; i <= MaxDrones; i++)
             {
-                float x = Mathf.Lerp(track.xMin, track.xMax, i / (float)MaxDrones);
-                _canvas.Line(new Vector2(x, track.yMin - 4f), new Vector2(x, track.yMax + 4f), 1f, NeonPalette.WithAlpha(c, i <= _droneCount ? 0.7f : 0.25f), 0.1f);
+                var at = new Vector2(Mathf.Lerp(track.xMin, track.xMax, i / (float)MaxDrones), r.center.y);
+                bool lit = i == 0 ? _droneCount == 0 : i <= _droneCount;
+                DrawIcon(i == 0 ? Icon.Nothing : Icon.Drone, at, 10f, NeonPalette.WithAlpha(lit ? c : NeonPalette.TextDim, lit ? 1f : 0.45f), lit ? 0.6f : 0f);
             }
-            Vector2 knob = new Vector2(Mathf.Lerp(track.xMin, track.xMax, _droneCount / (float)MaxDrones), track.center.y);
-            _canvas.FillCircle(knob, 7f, NeonPalette.Background);
-            _canvas.Circle(knob, 7f, focused ? 2f : 1.4f, focused ? NeonPalette.Bright : c, focused ? 1.2f : 0.6f, 20);
-            _hits.Insert(0, (new Rect(r.xMin, r.yMin, 160f, r.height), () => { _focus = 9; Change(9, _droneCount >= MaxDrones ? -MaxDrones : 1); }));
+            Tip(r, _droneCount == 0 ? "NO HOSTILE DRONES" : _droneCount == 1 ? "1 HOSTILE DRONE" : $"{_droneCount} HOSTILE DRONES", focused);
             return track;
         }
 
@@ -270,14 +267,14 @@ namespace Coachbots.Viewer
 
         private static Rect Grow(Rect r) => new Rect(r.xMin - 10f, r.yMin - 14f, r.width + 20f, r.height + 28f);
 
-        /// <summary>A radar range slider: label and value above, a track with a knob and a tick at the default. Returns the track rect.</summary>
-        private Rect DrawSlider(int column, Rect r, string label, float value, float min, float max, float def)
+        /// <summary>A radar range slider: its icon, a track with a knob and a tick at the default, and the value. Returns the track rect.</summary>
+        private Rect DrawSlider(int column, Rect r, Icon icon, string tip, float value, float min, float max, float def)
         {
             bool focused = _focus == column;
             Color c = NeonPalette.Teams[0];
-            float units = value * new ArenaConfig().RadarRange;
-            _canvas.Text($"{label}:  {value * 100f:0}%  ({units:0} U)", new Vector2(r.center.x, r.yMax - 12f), 10f, focused ? NeonPalette.Bright : c, TextAlign.Center, focused ? 0.8f : 0.3f);
-            Rect track = new Rect(r.xMin + 30f, r.yMin + 10f, r.width - 60f, 6f);
+            float cy = r.center.y;
+            DrawIcon(icon, new Vector2(r.xMin + 18f, cy), 13f, focused ? NeonPalette.Bright : c, focused ? 0.9f : 0.4f);
+            Rect track = new Rect(r.xMin + 74f, cy - 3f, r.width - 170f, 6f);
             _canvas.FillRect(track.min, track.max, NeonPalette.WithAlpha(c, 0.15f));
             _canvas.Rect(track.min, track.max, focused ? 1.6f : 1f, NeonPalette.WithAlpha(c, focused ? 0.9f : 0.45f), focused ? 0.7f : 0.2f);
             float fd = Mathf.InverseLerp(min, max, def), fv = Mathf.InverseLerp(min, max, value);
@@ -286,113 +283,74 @@ namespace Coachbots.Viewer
             Vector2 knob = new Vector2(Mathf.Lerp(track.xMin, track.xMax, fv), track.center.y);
             _canvas.FillCircle(knob, 8f, NeonPalette.WithAlpha(NeonPalette.Background, 1f));
             _canvas.Circle(knob, 8f, focused ? 2f : 1.4f, focused ? NeonPalette.Bright : c, focused ? 1.2f : 0.6f, 20);
-            _canvas.Text("<", new Vector2(r.xMin + 10f, track.yMin - 4f), 12f, NeonPalette.WithAlpha(c, focused ? 1f : 0.5f), TextAlign.Center, 0.3f);
-            _canvas.Text(">", new Vector2(r.xMax - 10f, track.yMin - 4f), 12f, NeonPalette.WithAlpha(c, focused ? 1f : 0.5f), TextAlign.Center, 0.3f);
-            _hits.Insert(0, (new Rect(r.xMin, track.yMin - 14f, 22f, 30f), () => { _focus = column; Change(column, -1); }));
-            _hits.Insert(0, (new Rect(r.xMax - 22f, track.yMin - 14f, 22f, 30f), () => { _focus = column; Change(column, 1); }));
+            StepArrow(new Rect(track.xMin - 32f, cy - 18f, 20f, 36f), column, -1, c);
+            StepArrow(new Rect(track.xMax + 12f, cy - 18f, 20f, 36f), column, 1, c);
+            _canvas.Text($"{value * 100f:0}%", new Vector2(r.xMax, cy - StrokeFont.Size(12f) * 0.5f), 12f, focused ? NeonPalette.Bright : c, TextAlign.Right, focused ? 0.8f : 0.3f);
+            Tip(r, tip, focused);
             return track;
         }
 
-        private void DrawColumnFrame(int column, Rect r, Color accent, string header, string choice, bool isRandom, float rowOffset = 120f, float headerDrop = 32f)
+        /// <summary>A panel you pick something in: the name at <paramref name="rowOffset"/> with arrows either side ("" when random: the big ? says it).</summary>
+        private void DrawColumnFrame(int column, Rect r, Color accent, string choice, string tip, float rowOffset)
         {
             bool focused = _focus == column;
             _hits.Add((r, () => _focus = column));
             _canvas.FillRect(r.min, r.max, NeonPalette.WithAlpha(NeonPalette.PanelFill, focused ? 0.45f : 0.3f));
             _canvas.Rect(r.min, r.max, focused ? 2.2f : 1.2f, NeonPalette.WithAlpha(accent, focused ? 0.95f : 0.4f), focused ? 1f : 0.3f);
-            _canvas.Text(header, new Vector2(r.center.x, r.yMax - headerDrop), 12f, accent, TextAlign.Center, 0.6f);
-
-            // Choice row with arrows.
+            Tip(r, tip, focused);
             float rowY = r.yMin + rowOffset;
-            Color nameCol = isRandom ? NeonPalette.Bright : accent;
-            _canvas.Text(choice, new Vector2(r.center.x, rowY), 18f, nameCol, TextAlign.Center, focused ? 1f : 0.6f);
-            Rect left = new Rect(r.xMin + 14f, rowY - 14f, 44f, 46f), right = new Rect(r.xMax - 58f, rowY - 14f, 44f, 46f);
-            Color arrow = NeonPalette.WithAlpha(accent, focused ? 1f : 0.5f);
-            _canvas.Text("<", new Vector2(left.center.x, rowY), 20f, arrow, TextAlign.Center, focused ? 1f : 0.4f);
-            _canvas.Text(">", new Vector2(right.center.x, rowY), 20f, arrow, TextAlign.Center, focused ? 1f : 0.4f);
-            _hits.Insert(0, (left, () => { _focus = column; Change(column, -1); }));
-            _hits.Insert(0, (right, () => { _focus = column; Change(column, 1); }));
+            _canvas.Text(Fit(choice, 18f, r.width - 130f), new Vector2(r.center.x, rowY), 18f, accent, TextAlign.Center, focused ? 1f : 0.6f);
+            StepArrow(new Rect(r.xMin + 10f, rowY - 14f, 50f, 46f), column, -1, accent);
+            StepArrow(new Rect(r.xMax - 60f, rowY - 14f, 50f, 46f), column, 1, accent);
         }
 
         private void DrawRobotColumn(int side, Rect r)
         {
             Color team = NeonPalette.Teams[side];
             int sel = _botSel[side];
-            bool random = sel == 0;
-            string choice = random ? "RANDOM" : Library.Bots[sel - 1].Name.ToUpperInvariant();
+            bool random = sel == 0, half = r.height < 400f;
             int column = side == 0 ? 0 : side == 1 ? 2 : side == 2 ? 10 : 11;
-            string header = RobotColorName(side) + " ROBOT" + (_mode == ModeTeams ? (side % 2 == 0 ? "  ·  CYAN TEAM" : "  ·  MAGENTA TEAM") : "");
-            if (r.height < 400f)
-            {
-                // Half-height panel (3-4 robots): header, preview, then the name row with arrows; no blurb.
-                DrawColumnFrame(column, r, team, header, choice, random, 34f, 26f);
-                Vector2 pc = new Vector2(r.center.x, r.yMin + 150f);
-                if (random)
-                    _canvas.Text("?", pc + new Vector2(0f, -30f), 60f, NeonPalette.WithAlpha(team, 0.6f + 0.4f * Mathf.Sin(Time.unscaledTime * 3f)), TextAlign.Center, 1.2f, 0.09f);
-                else
-                {
-                    Robot pr = PreviewRobot(side, Library.Bots[sel - 1]);
-                    DrawRobot(pr, pc, pr.Heading + Mathf.Sin(Time.unscaledTime * 0.8f + side) * 6f, 1.7f, team, true);
-                }
-                DrawAbilityPick(side, r, true);
-                return;
-            }
-            DrawColumnFrame(column, r, team, header, choice, random);
-            DrawAbilityPick(side, r, false);
+            string who = side == HumanRobot ? "YOUR ROBOT" : "A COMPUTER COACH'S ROBOT";
+            string tip = random ? who + ": A RANDOM ONE" : $"{who}: {Library.Bots[sel - 1].Name.ToUpperInvariant()}\n{Library.Bots[sel - 1].Blurb}";
+            DrawColumnFrame(column, r, team, random ? "" : Library.Bots[sel - 1].Name.ToUpperInvariant(), tip, half ? 64f : 96f);
+            // Whose it is, in the corner; in 2v2 in its team's colour.
+            DrawIcon(side == HumanRobot ? Icon.Person : Icon.Robot, new Vector2(r.xMin + 30f, r.yMax - 30f), 12f, _mode == ModeTeams ? NeonPalette.Teams[side % 2] : team, 0.6f);
+            if (side == HumanRobot) DrawAbilityPick(r, half);
 
-            Vector2 c = new Vector2(r.center.x, r.yMin + 330f);
-            if (random)
-            {
-                DrawQuestionMark(c, team);
-                _canvas.Text("PICKED AT MATCH START", new Vector2(r.center.x, r.yMin + 70f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
-            }
-            else
-            {
-                // Both previews face the middle of the screen, like they're squaring off.
-                Robot preview = PreviewRobot(side, Library.Bots[sel - 1]);
-                DrawRobot(preview, c, preview.Heading + Mathf.Sin(Time.unscaledTime * 0.8f + side) * 6f, 3.2f, team, true);
-                DrawWrapped(Library.Bots[sel - 1].Blurb, new Vector2(r.center.x, r.yMin + 92f), r.width - 50f, 9f, NeonPalette.Text);
-            }
+            Vector2 c = new Vector2(r.center.x, r.yMin + (half ? 175f : 325f));
+            if (random) { DrawQuestionMark(c, team, half ? 0.7f : 1f); return; }
+            // The previews face the middle of the screen, like they're squaring off.
+            Robot preview = PreviewRobot(side, Library.Bots[sel - 1]);
+            DrawRobot(preview, c, preview.Heading + Mathf.Sin(Time.unscaledTime * 0.8f + side) * 6f, half ? 1.7f : 3.2f, team, true);
         }
 
         /// <summary>
-        /// The ability row along the bottom of your robot's panel (designer 2026-12-16: picked per human robot before the
-        /// match; computer robots get theirs from the CPU coach, so their panels show only that).
+        /// The abilities along the bottom of your robot's panel, the picked one lit (designer 2026-12-16: picked per human
+        /// robot before the match; computer robots get theirs from the CPU coach).
         /// </summary>
-        private void DrawAbilityPick(int side, Rect panel, bool half)
+        private void DrawAbilityPick(Rect panel, bool half)
         {
-            if (side != HumanRobot)
-            {
-                _canvas.Text("COMPUTER COACH  ·  PICKS ITS OWN ABILITY", new Vector2(panel.center.x, panel.yMin + (half ? 6f : 16f)), 7f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
-                return;
-            }
             const int column = 12;
-            bool focused = _focus == column;
-            AbilityType a = _abilitySel[HumanRobot];
-            Color c = a == AbilityType.None ? NeonPalette.Text : AbilityColor(a);
-            Rect r = half ? new Rect(panel.xMin + 60f, panel.yMin + 2f, panel.width - 120f, 17f) : new Rect(panel.xMin + 40f, panel.yMin + 10f, panel.width - 80f, 30f);
-            _hits.Insert(0, (r, () => { _focus = column; Change(column, 1); }));
-            _canvas.FillRect(r.min, r.max, NeonPalette.WithAlpha(c, focused ? 0.10f : 0.03f));
-            _canvas.Rect(r.min, r.max, focused ? 1.8f : 1f, NeonPalette.WithAlpha(c, focused ? 0.9f : 0.4f), focused ? 0.8f : 0.2f);
-            string label = $"YOUR ABILITY:  {(a == AbilityType.None ? "NONE" : AbilityLongName(a))}";
-            if (half)
+            float tile = 62f, gap = 8f, high = half ? 36f : 46f;
+            float x = panel.center.x - (tile * AbilityChoices.Length + gap * (AbilityChoices.Length - 1)) * 0.5f, y = panel.yMin + (half ? 12f : 22f);
+            foreach (AbilityType a in AbilityChoices)
             {
-                _canvas.Text($"< {label} >", new Vector2(r.center.x, r.yMin + 5f), 8f, c, TextAlign.Center, focused ? 0.8f : 0.3f);
-                return;
+                AbilityType pick = a;
+                bool on = _abilitySel[HumanRobot] == a;
+                var r = new Rect(x, y, tile, high);
+                Color c = a == AbilityType.None ? NeonPalette.Text : AbilityColor(a);
+                PutButton(_hits, r, AbilityIcon(a), null, null, on ? c : NeonPalette.WithAlpha(NeonPalette.TextDim, 1f), true, () => { _focus = column; _abilitySel[HumanRobot] = pick; }, on, 13f, true);
+                if (on && _focus == column) _canvas.Rect(r.min - Vector2.one * 4f, r.max + Vector2.one * 4f, 1.4f, NeonPalette.WithAlpha(NeonPalette.Bright, 0.9f), 0.6f);
+                Tip(r, a == AbilityType.None ? "NO ABILITY THIS MATCH" : $"{AbilityLongName(a)}  ·  ONCE A MATCH\n{AbilityBlurb(a)}", on && _focus == column);
+                x += tile + gap;
             }
-            _canvas.Text(label, new Vector2(r.center.x, r.yMin + 15f), 9f, c, TextAlign.Center, focused ? 0.8f : 0.3f);
-            _canvas.Text(a == AbilityType.None ? AbilityBlurb(a) : AbilityBlurb(a) + "  ·  ONE USE", new Vector2(r.center.x, r.yMin + 4f), 6f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
-            _canvas.Text("<", new Vector2(r.xMin + 12f, r.yMin + 9f), 12f, NeonPalette.WithAlpha(c, focused ? 1f : 0.5f), TextAlign.Center, 0.3f);
-            _canvas.Text(">", new Vector2(r.xMax - 12f, r.yMin + 9f), 12f, NeonPalette.WithAlpha(c, focused ? 1f : 0.5f), TextAlign.Center, 0.3f);
-            _hits.Insert(0, (new Rect(r.xMin, r.yMin, 26f, r.height), () => { _focus = column; Change(column, -1); }));
-            _hits.Insert(0, (new Rect(r.xMax - 26f, r.yMin, 26f, r.height), () => { _focus = column; Change(column, 1); }));
         }
 
         private void DrawArenaColumn(Rect r)
         {
             bool random = _arenaSel == 0;
             ArenaLayout layout = random ? null : _arenas[_arenaSel - 1];
-            string choice = random ? "RANDOM" : layout.Name.ToUpperInvariant();
-            DrawColumnFrame(1, r, NeonPalette.Cover, "ARENA", choice, random);
+            DrawColumnFrame(1, r, NeonPalette.Cover, random ? "" : layout.Name.ToUpperInvariant(), random ? $"A RANDOM ONE OF THE {_arenas.Count} ARENAS" : $"{layout.Name}\n{layout.Blurb}", 96f);
 
             // Mini map, 1600 x 900 scaled to 480 x 270.
             const float s = 0.3f;
@@ -406,7 +364,6 @@ namespace Coachbots.Viewer
             if (random)
             {
                 DrawQuestionMark(o + size * 0.5f, NeonPalette.Cover);
-                _canvas.Text($"PICKED AT MATCH START FROM {_arenas.Count} ARENAS", new Vector2(r.center.x, r.yMin + 70f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
                 return;
             }
 
@@ -419,9 +376,8 @@ namespace Coachbots.Viewer
             DrawSpawn(o + new Vector2(layout.Spawn0X, layout.Spawn0Y) * s, layout.Spawn0Heading, NeonPalette.Teams[0]);
             DrawSpawn(o + new Vector2(layout.Spawn1X, layout.Spawn1Y) * s, layout.Spawn1Heading, NeonPalette.Teams[1]);
 
-            DrawWrapped(layout.Blurb, new Vector2(r.center.x, r.yMin + 92f), r.width - 60f, 9f, NeonPalette.Text);
             if (layout.Draft)
-                _canvas.Text("DRAFT  ·  AWAITING YOUR SIGN-OFF", new Vector2(r.center.x, r.yMin + 172f), 8f, NeonPalette.Amber, TextAlign.Center, 0.4f);
+                _canvas.Text("DRAFT", new Vector2(r.center.x, r.yMin + 172f), 8f, NeonPalette.Amber, TextAlign.Center, 0.4f);
         }
 
         private void DrawSpawn(Vector2 p, float heading, Color team)
@@ -430,34 +386,11 @@ namespace Coachbots.Viewer
             _canvas.Line(p, p + NeonCanvas.Dir(heading) * 14f, 1.6f, team, 1f);
         }
 
-        private void DrawQuestionMark(Vector2 c, Color color)
+        private void DrawQuestionMark(Vector2 c, Color color, float scale = 1f)
         {
             float pulse = 0.6f + 0.4f * Mathf.Sin(Time.unscaledTime * 3f);
-            _canvas.Circle(c, 70f, 1.4f, NeonPalette.WithAlpha(color, 0.3f + 0.2f * pulse), 0.6f, 48);
-            _canvas.Text("?", c + new Vector2(0f, -45f), 90f, NeonPalette.WithAlpha(color, pulse), TextAlign.Center, 1.4f, 0.09f);
-        }
-
-        /// <summary>Centered word-wrapped text, top line at <paramref name="topBaseline"/>.</summary>
-        private void DrawWrapped(string text, Vector2 topBaseline, float maxWidth, float height, Color color)
-        {
-            string[] words = text.ToUpperInvariant().Split(' ');
-            string line = "";
-            float y = topBaseline.y;
-            var lines = new List<string>();
-            foreach (string word in words)
-            {
-                string attempt = line.Length == 0 ? word : line + " " + word;
-                if (StrokeFont.Measure(attempt, height) > maxWidth && line.Length > 0) { lines.Add(line); line = word; }
-                else line = attempt;
-            }
-            if (line.Length > 0) lines.Add(line);
-            // Grow downward from just under the name row; at most three lines fit above the panel's bottom edge.
-            if (lines.Count > 3) { lines.RemoveRange(3, lines.Count - 3); lines[2] = lines[2].TrimEnd('.') + "..."; }
-            foreach (string l in lines)
-            {
-                _canvas.Text(l, new Vector2(topBaseline.x, y), height, color, TextAlign.Center, 0.25f);
-                y -= height * 1.7f;
-            }
+            _canvas.Circle(c, 70f * scale, 1.4f, NeonPalette.WithAlpha(color, 0.3f + 0.2f * pulse), 0.6f, 48);
+            _canvas.Text("?", c + new Vector2(0f, -45f * scale), 90f * scale, NeonPalette.WithAlpha(color, pulse), TextAlign.Center, 1.4f, 0.09f);
         }
     }
 }

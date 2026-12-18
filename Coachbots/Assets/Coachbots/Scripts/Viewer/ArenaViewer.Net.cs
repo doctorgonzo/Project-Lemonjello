@@ -57,6 +57,8 @@ namespace Coachbots.Viewer
             StopOnline();
             CloseSignIn();
             _screen = NetScreen.Title;
+            if (_screen == NetScreen.None && _inSetup) SaveSetup();
+            _menuOpen = _optionsOpen = _libraryOpen = _tutResumeOpen = false;
             _inSetup = false;
             _paused = false;
             _titleFocus = 0;
@@ -128,6 +130,9 @@ namespace Coachbots.Viewer
             {
                 if (k.downArrowKey.wasPressedThisFrame || k.tabKey.wasPressedThisFrame) _titleFocus = (_titleFocus + 1) % TitleEntries;
                 if (k.upArrowKey.wasPressedThisFrame) _titleFocus = (_titleFocus + TitleEntries - 1) % TitleEntries;
+                // The last entries sit side by side.
+                if (k.rightArrowKey.wasPressedThisFrame && _titleFocus >= 4) _titleFocus = Mathf.Min(_titleFocus + 1, TitleEntries - 1);
+                if (k.leftArrowKey.wasPressedThisFrame && _titleFocus > 4) _titleFocus--;
                 if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)
                 {
                     if (_titleFocus == 0) PlayLocal(); else if (_titleFocus == 1) PlayOnline(); else if (_titleFocus == 2) PlaySalvo(); else if (_titleFocus == 3) PlayPunch(); else if (_titleFocus == 4) StartTutorial(); else if (_titleFocus == 5) OpenOptions(); else QuitGame();
@@ -141,6 +146,7 @@ namespace Coachbots.Viewer
                 if (k.pKey.wasPressedThisFrame) { PlayPunch(); return; }
                 if (k.hKey.wasPressedThisFrame) { StartTutorial(); return; }
             }
+            FocusUnderPointer(ref _titleFocus, TitleEntries);
             ClickNetHits();
         }
 
@@ -210,31 +216,39 @@ namespace Coachbots.Viewer
             if (_match != null)
             {
                 _canvas.Fade = 0.32f;
+                _canvas.ShortPieces = true;
                 DrawMatchScene();
                 _canvas.Fade = 1f;
+                _canvas.ShortPieces = false;
             }
             _netHits.Clear();
             Vector2 c = new Vector2(w * 0.5f, h * 0.5f);
-            float bottom = TitleHasQuit ? -490f : -420f;
-            _canvas.FillRect(c + new Vector2(-300f, bottom), c + new Vector2(300f, 190f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.75f));
-            _canvas.Rect(c + new Vector2(-300f, bottom), c + new Vector2(300f, 190f), 2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.9f), 1f);
-            _canvas.Text("COACHBOTS", c + new Vector2(0f, 110f), 52f, NeonPalette.Bright, TextAlign.Center, 1.6f, 0.15f);
-            _canvas.Text("COACH THE AI THAT CODES YOUR ROBOT", c + new Vector2(0f, 76f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
-            NetButton(new Rect(c.x - 160f, c.y - 10f, 320f, 58f), "PLAY LOCAL", NeonPalette.Teams[0], true, PlayLocal, _titleFocus == 0);
-            NetButton(new Rect(c.x - 160f, c.y - 80f, 320f, 58f), "PLAY ONLINE", NeonPalette.Teams[1], true, PlayOnline, _titleFocus == 1);
-            NetButton(new Rect(c.x - 160f, c.y - 150f, 320f, 58f), "PLAY SALVO", NeonPalette.Amber, true, PlaySalvo, _titleFocus == 2);
-            NetButton(new Rect(c.x - 160f, c.y - 220f, 320f, 58f), "PLAY PUNCH!", NeonPalette.Red, true, PlayPunch, _titleFocus == 3);
-            NetButton(new Rect(c.x - 160f, c.y - 290f, 320f, 58f), "HOW TO PLAY", NeonPalette.Text, true, StartTutorial, _titleFocus == 4);
-            NetButton(new Rect(c.x - 160f, c.y - 360f, 320f, 58f), "OPTIONS", NeonPalette.Energy, true, OpenOptions, _titleFocus == 5);
-            if (TitleHasQuit) NetButton(new Rect(c.x - 160f, c.y - 430f, 320f, 58f), "QUIT", NeonPalette.TextDim, true, QuitGame, _titleFocus == 6);
-            _canvas.Text("UP/DOWN CHOOSE  ·  ENTER  ·  L LOCAL  ·  O ONLINE  ·  S SALVO  ·  P PUNCH!  ·  H HOW TO PLAY" + (TitleHasQuit ? "  ·  ESC + ENTER QUIT" : ""), c + new Vector2(0f, bottom + 20f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            if (_tutOfferOpen || _tutResumeOpen) { DrawTutorialOffer(c); return; }
+            // Four games as words, the rest as icons under them; each tip has the key as well.
+            const float step = 66f, first = 20f, half = 220f;
+            float row = first - step * 4f + 2f;
+            var min = c + new Vector2(-half, row - 26f);
+            var max = c + new Vector2(half, 180f);
+            _canvas.Hush(min, max, 0f);
+            _canvas.FillRect(min, max, NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.75f));
+            _canvas.Rect(min, max, 2f, NeonPalette.WithAlpha(NeonPalette.Border, 0.9f), 1f);
+            _canvas.Text("COACHBOTS", c + new Vector2(0f, 108f), 44f, NeonPalette.Bright, TextAlign.Center, 1.6f, 0.15f);
+            Rect Wide(int i) => new Rect(c.x - 160f, c.y + first - step * i, 320f, 54f);
+            NetButton(Wide(0), "LOCAL", NeonPalette.Teams[0], true, PlayLocal, _titleFocus == 0, 14f, Icon.Robot, "ROBOT FIGHTS ON THIS PC  ·  L");
+            NetButton(Wide(1), "ONLINE", NeonPalette.Teams[1], true, PlayOnline, _titleFocus == 1, 14f, Icon.Globe, "ROBOT FIGHTS WITH OTHER PEOPLE  ·  O");
+            NetButton(Wide(2), "SALVO", NeonPalette.Amber, true, PlaySalvo, _titleFocus == 2, 14f, Icon.Cannon, "ARTILLERY, WITH A GUNNER WHO TAKES ORDERS  ·  S");
+            NetButton(Wide(3), "PUNCH!", NeonPalette.Red, true, PlayPunch, _titleFocus == 3, 14f, Icon.Glove, "TALK A BOXER THROUGH A FIGHT  ·  P");
+            int small = TitleEntries - 4;
+            float sw = (320f - (small - 1) * 10f) / small;
+            Rect Small(int i) => new Rect(c.x - 160f + i * (sw + 10f), c.y + row, sw, 54f);
+            NetButton(Small(0), null, NeonPalette.Text, true, StartTutorial, _titleFocus == 4, 13f, Icon.Question, "HOW TO PLAY  ·  H");
+            NetButton(Small(1), null, NeonPalette.Energy, true, OpenOptions, _titleFocus == 5, 13f, Icon.Options, "OPTIONS");
+            if (TitleHasQuit) NetButton(Small(2), null, NeonPalette.TextDim, true, QuitGame, _titleFocus == 6, 13f, Icon.Power, "QUIT");
 
-            string live = _titleLiveLabel.Length > 0 ? "LIVE  ·  " + _titleLiveLabel : "DEMO  ·  SAMPLE BOTS";
-            _canvas.Text(live, new Vector2(w - 16f, 18f), 9f, _titleLiveLabel.Length > 0 ? NeonPalette.Energy : NeonPalette.TextDim, TextAlign.Right, 0.3f);
+            if (_titleLiveLabel.Length > 0) Tip(IconText(Icon.Eye, _titleLiveLabel, new Vector2(w - 16f, 22f), 9f, NeonPalette.Energy, TextAlign.Right, 0.3f), "A MATCH BEING PLAYED ONLINE RIGHT NOW");
             _canvas.Text(BuildInfo.Label, new Vector2(16f, 18f), 8f, NeonPalette.WithAlpha(NeonPalette.TextDim, 0.6f), TextAlign.Left, 0f);
             DrawUpdateOffer(c);
             DrawNetNote(w);
-            if (_tutOfferOpen) DrawTutorialOffer(c);
         }
 
         // ============================================================ connection
@@ -463,12 +477,11 @@ namespace Coachbots.Viewer
             if (!_reconnecting || (_screen != NetScreen.Lobby && _screen != NetScreen.Room)) return;
             float w = _cfg.ArenaWidth, h = _cfg.ArenaHeight;
             Vector2 c = new Vector2(w * 0.5f, h - 62f);
-            _canvas.FillRect(c + new Vector2(-330f, -34f), c + new Vector2(330f, 34f), NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.92f));
-            _canvas.Rect(c + new Vector2(-330f, -34f), c + new Vector2(330f, 34f), 2f, NeonPalette.WithAlpha(NeonPalette.Amber, 0.9f), 0.8f);
-            _canvas.Text(_everWelcomed ? "RECONNECTING..." : "CONNECTING...", c + new Vector2(0f, 2f), 18f, NeonPalette.Amber, TextAlign.Center, 0.9f);
+            _canvas.Rect(c + new Vector2(-200f, -26f), c + new Vector2(200f, 26f), 2f, NeonPalette.WithAlpha(NeonPalette.Amber, 0.9f), 0.8f);
+            _canvas.Backdrop(c + new Vector2(-199f, -25f), c + new Vector2(199f, 25f), NeonPalette.WithAlpha(NeonPalette.Background, 1f));
+            _canvas.Text(_everWelcomed ? "RECONNECTING" : "CONNECTING", c + new Vector2(-20f, -8f), 16f, NeonPalette.Amber, TextAlign.Center, 0.9f);
             int elapsed = Mathf.FloorToInt(Time.unscaledTime - _reconnectSince);
-            string detail = (_reconnectAttempt > 0 ? $"ATTEMPT {_reconnectAttempt}  ·  " : "") + $"{elapsed} S OF {ReconnectGiveUpSeconds:0}  ·  ESC {(_screen == NetScreen.Room ? "LEAVE" : "TITLE MENU")}";
-            _canvas.Text(detail, c + new Vector2(0f, -24f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+            _canvas.Text($"{Mathf.Max(0f, ReconnectGiveUpSeconds - elapsed):0}", c + new Vector2(180f, -6f), 12f, NeonPalette.Text, TextAlign.Right, 0.3f);
         }
 
         private void OnRoomList(List<RoomInfo> rooms)
@@ -492,10 +505,10 @@ namespace Coachbots.Viewer
             Sfx(SfxId.Error);
         }
 
-        private void DrawNetNote(float w)
+        private void DrawNetNote(float w, float y = 60f)
         {
             if (_netNote.Length == 0 || Time.unscaledTime > _netNoteUntil) return;
-            _canvas.Text(_netNote, new Vector2(w * 0.5f, 60f), 10f, NeonPalette.Amber, TextAlign.Center, 0.4f);
+            _canvas.Text(_netNote, new Vector2(w * 0.5f, y), 10f, NeonPalette.Amber, TextAlign.Center, 0.4f);
         }
 
         /// <summary>Connection status line in the match HUD while watching a room's match.</summary>
@@ -503,7 +516,7 @@ namespace Coachbots.Viewer
         {
             if (!Online) return;
             string s = $"ROOM {_mirror.Start.RoomId}  ·  ON THE SERVER{OnlineSeriesTag}";
-            if (_net == null || _net.Closed) s = (_net?.Failure ?? "disconnected").ToUpperInvariant() + "  ·  ESC BACK";
+            if (_net == null || _net.Closed) s = (_net?.Failure ?? "disconnected").ToUpperInvariant() + "  ·  ESC MENU";
             // Bottom right, over the controls line (the top strip's left end is the first robot's name).
             _canvas.Text(s, new Vector2(w - 12f, 28f), 8f, _net == null || _net.Closed ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Right, 0.1f);
         }
@@ -512,7 +525,7 @@ namespace Coachbots.Viewer
 
         private void UpdateNetScreen()
         {
-            if (_optionsOpen) { UpdateOptions(); return; }
+            if (_optionsOpen && !_menuOpen) { UpdateOptions(); return; }
             if (_serverEditOpen) { UpdateServerEdit(); return; }
             switch (_screen)
             {
@@ -525,7 +538,7 @@ namespace Coachbots.Viewer
 
         private void DrawNetScreen()
         {
-            if (_optionsOpen) { DrawGrid(); DrawOptions(); return; }
+            if (_optionsOpen && !_menuOpen) { DrawGrid(); DrawOptions(); return; }
             if (_serverEditOpen) { DrawGrid(); DrawServerEdit(); return; }
             switch (_screen)
             {
@@ -533,7 +546,7 @@ namespace Coachbots.Viewer
                 case NetScreen.SignIn: DrawGrid(); DrawSignIn(); break;
                 case NetScreen.Lobby: DrawGrid(); DrawLobby(); break;
                 case NetScreen.Room:
-                    if (Online && !_roomScreenOverMatch) { DrawMatchScene(); DrawHud(); DrawOrders(); DrawBar(); }
+                    if (Online && !_roomScreenOverMatch) { DrawLiveMatch(); DrawNetNote(_cfg.ArenaWidth, 108f); }
                     else if (_diffOpen) DrawDiff();
                     else { DrawGrid(); DrawRoom(); }
                     break;
@@ -549,14 +562,8 @@ namespace Coachbots.Viewer
             _canvas.Rect(Vector2.zero, new Vector2(w, h), 2.5f, NeonPalette.Border, 1f);
         }
 
-        private void NetButton(Rect r, string label, Color c, bool enabled, Action action, bool focused = false, float textSize = 13f)
-        {
-            if (!enabled) c = NeonPalette.Dead;
-            _canvas.FillRect(r.min, r.max, NeonPalette.WithAlpha(c, focused ? 0.14f : 0.05f));
-            _canvas.Rect(r.min, r.max, focused ? 2.4f : 1.5f, NeonPalette.WithAlpha(c, focused ? 1f : 0.75f), focused ? 1.1f : 0.5f);
-            _canvas.Text(label, new Vector2(r.center.x, r.center.y - textSize * 0.45f), textSize, c, TextAlign.Center, focused ? 0.9f : 0.5f);
-            if (enabled) _netHits.Add((r, action));
-        }
+        private void NetButton(Rect r, string label, Color c, bool enabled, Action action, bool focused = false, float textSize = 13f, Icon icon = Icon.None, string tip = null) =>
+            PutButton(_netHits, r, icon, label, tip, c, enabled, action, focused, textSize);
 
         private void ClickNetHits()
         {

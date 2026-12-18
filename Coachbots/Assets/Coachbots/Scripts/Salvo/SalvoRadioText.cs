@@ -33,7 +33,7 @@ namespace Coachbots.Salvo
                   .Append(F(s.Order.Angle)).Append(", power ").Append(F(s.Order.Power)).Append("%, ").Append(s.Order.Item).Append(" -> ");
                 switch (s.Outcome)
                 {
-                    case SalvoShotOutcome.Smothered: sb.Append("burst in the dirt over us (we were buried)"); break;
+                    case SalvoShotOutcome.Smothered: sb.Append("burst in the dirt over us (we were buried; it blew some of the dirt off)"); break;
                     case SalvoShotOutcome.TimedOut: sb.Append("lost track of it"); break;
                     case SalvoShotOutcome.OffMap: sb.Append("flew off the ").Append(s.Landing.X <= 0f ? "left" : "right").Append(" edge of the map"); break;
                     default:

@@ -21,7 +21,12 @@ namespace Coachbots.Viewer
 
         /// <summary>The clickable rects of whatever screen is up (each screen keeps its own list).</summary>
         private List<(Rect rect, Action action)> ActiveHits() =>
-            _optionsOpen || _serverEditOpen || _screen != NetScreen.None ? _netHits : _coachOpen ? _coachHits : _inSetup ? _hits : _barHits;
+            _menuOpen || _optionsOpen || _serverEditOpen ? _netHits
+            : _tutOn ? (TutorialFullScreen ? _netHits : _barHits)
+            : _coachOpen || (_diffOpen && _screen == NetScreen.Room) ? _coachHits
+            : _screen == NetScreen.Room && Online && !_roomScreenOverMatch ? _barHits
+            : _screen != NetScreen.None ? _netHits
+            : _inSetup ? (_libraryOpen ? _netHits : _hits) : _barHits;
 
         /// <summary>Every frame, before the screens handle input: blips for hovering, clicking and the menu keys.</summary>
         private void UpdateUiSounds()
@@ -52,7 +57,7 @@ namespace Coachbots.Viewer
             if (k == null) return;
             if (k.escapeKey.wasPressedThisFrame && !inMatch) Sfx(SfxId.Back);
             // Arrow-key menus: the title, OPTIONS and the match setup.
-            bool keyMenu = _optionsOpen ? !_musicTestOpen : (_screen == NetScreen.Title && !_serverEditOpen) || (_screen == NetScreen.None && _inSetup && !_coachOpen);
+            bool keyMenu = _optionsOpen ? !_musicTestOpen : _menuOpen || (_screen == NetScreen.Title && !_serverEditOpen) || (_screen == NetScreen.None && _inSetup && !_coachOpen);
             if (!keyMenu) return;
             if (k.upArrowKey.wasPressedThisFrame || k.downArrowKey.wasPressedThisFrame || k.tabKey.wasPressedThisFrame
                 || k.leftArrowKey.wasPressedThisFrame || k.rightArrowKey.wasPressedThisFrame) Sfx(SfxId.Focus);

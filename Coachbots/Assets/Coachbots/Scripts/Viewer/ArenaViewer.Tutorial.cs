@@ -21,6 +21,8 @@ namespace Coachbots.Viewer
 
         private const string TutOfferedPref = "coachbots.tutorial.offered";
         private const string TutDonePref = "coachbots.tutorial.done";
+        /// <summary>The lesson you were on when you left (0: none, start from the top), and the note you had picked.</summary>
+        private const string TutLessonPref = "coachbots.tutorial.lesson", TutNotePref = "coachbots.tutorial.note";
 
         private bool _tutOn;
         private TutPhase _tutPhase;
@@ -31,6 +33,9 @@ namespace Coachbots.Viewer
         private Rect _tutCardRect;
         /// <summary>The first-launch offer is up on the title menu.</summary>
         private bool _tutOfferOpen;
+        /// <summary>HOW TO PLAY was left halfway: carry on from there, or start over?</summary>
+        private bool _tutResumeOpen;
+        private int _seedBeforeTutorial;
         /// <summary>Where each bar button was last drawn (for pointing at it).</summary>
         private readonly Dictionary<OrderButton, Rect> _tutButtonRects = new Dictionary<OrderButton, Rect>();
         private Rect _tutAbilityRect;
@@ -47,6 +52,16 @@ namespace Coachbots.Viewer
         {
             _tutOfferOpen = false;
             MarkTutorialOffered();
+            if (SavedLesson > 0) { _tutResumeOpen = true; return; }
+            BeginTutorial(0);
+        }
+
+        private static int SavedLesson => Mathf.Clamp(PlayerPrefs.GetInt(TutLessonPref, 0), 0, TutorialScript.LessonCount - 1);
+
+        private void BeginTutorial(int lesson)
+        {
+            _tutResumeOpen = false;
+            _seedBeforeTutorial = seed;
             StopOnline();
             CloseSignIn();
             _screen = NetScreen.None;
@@ -54,8 +69,8 @@ namespace Coachbots.Viewer
             _coachOpen = false;
             _paused = false;
             _tutOn = true;
-            _tutVariant = TutorialScript.Moving;
-            StartLesson(0);
+            _tutVariant = lesson > 0 && PlayerPrefs.GetInt(TutNotePref, TutorialScript.Moving) == TutorialScript.Cover ? TutorialScript.Cover : TutorialScript.Moving;
+            StartLesson(lesson);
         }
 
         private void LeaveTutorial()
@@ -63,12 +78,16 @@ namespace Coachbots.Viewer
             _tutOn = false;
             _tutRun = null;
             _ghosts[0] = null; _ghosts[1] = null;
+            seed = _seedBeforeTutorial; // the lessons have their own
             EnterTitle();
         }
 
         private void StartLesson(int index)
         {
             _tutIndex = index;
+            PlayerPrefs.SetInt(TutLessonPref, index);
+            PlayerPrefs.SetInt(TutNotePref, _tutVariant);
+            PlayerPrefs.Save();
             TutorLesson lesson = TutorialScript.Lesson(index, _tutVariant);
             int variant = Array.IndexOf(lesson.Variants, TutorialScript.Rookie) >= 0 ? TutorialScript.Rookie : _tutVariant;
             _tutRun = new TutorialRun(lesson, variant);
@@ -101,6 +120,7 @@ namespace Coachbots.Viewer
                 _tutPhase = TutPhase.Graduate;
                 _match = null;
                 PlayerPrefs.SetInt(TutDonePref, 1);
+                PlayerPrefs.SetInt(TutLessonPref, 0);
                 PlayerPrefs.Save();
                 return;
             }
@@ -117,7 +137,7 @@ namespace Coachbots.Viewer
             Vector2 at = click ? (Vector2)_cam.ScreenToWorldPoint(m.position.ReadValue()) : Vector2.zero;
             bool go = k != null && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame || k.spaceKey.wasPressedThisFrame);
             bool cardClick = click && _tutCardRect.Contains(at);
-            if (k != null && k.escapeKey.wasPressedThisFrame) { LeaveTutorial(); return; }
+            if (k != null && k.escapeKey.wasPressedThisFrame) { OpenMenu(); return; }
 
             switch (_tutPhase)
             {
@@ -128,13 +148,15 @@ namespace Coachbots.Viewer
                     return;
                 case TutPhase.Coached:
                     if (go || cardClick) StartLesson(TutorialScript.RematchLesson);
+                    else ClickNetHits();
                     return;
                 case TutPhase.Graduate:
                     if (go || cardClick) LeaveTutorial();
+                    else ClickNetHits();
                     return;
                 case TutPhase.Outro:
                     if (go || cardClick) NextLessonStep();
-                    else StepTutorialMatch();
+                    else { ClickBar(); StepTutorialMatch(); }
                     return;
             }
 
@@ -240,10 +262,8 @@ namespace Coachbots.Viewer
                         _canvas.Text(line, new Vector2(r.center.x, y), 10f, NeonPalette.Text, TextAlign.Center, 0.3f);
                         y -= 17f;
                     }
-                    _canvas.Text($"PRESS {v} OR CLICK", new Vector2(r.center.x, r.yMin + 12f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
                     _netHits.Add((r, () => PickNote(pick)));
                 }
-                _canvas.Text("EITHER NOTE FIXES THE HABIT. THEY FIX IT IN DIFFERENT WAYS.", new Vector2(w * 0.5f, card.yMin - 225f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
             }
             else if (_tutPhase == TutPhase.Coached)
             {
@@ -256,7 +276,7 @@ namespace Coachbots.Viewer
             {
                 _tutCardRect = DrawCard(new Vector2(w * 0.5f, h - 200f), 900f, "THAT'S IT", "HOW TO PLAY", TutorialScript.Graduation, "ENTER  ·  BACK TO THE TITLE MENU");
             }
-            _canvas.Text("ESC LEAVE THE TUTORIAL", new Vector2(w * 0.5f, 20f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            BackButton(_netHits, "MENU  ·  ESC", OpenMenu, Icon.Menu);
         }
 
         /// <summary>Over the match: the pointer, the card or caption, and the result card.</summary>
@@ -310,7 +330,7 @@ namespace Coachbots.Viewer
         private void DrawTutorialHint(float w)
         {
             string ghost = _ghosts[0] != null ? "G GHOST  ·  " : "";
-            _canvas.Text($"HOW TO PLAY  ·  LESSON {_tutIndex + 1} OF {TutorialScript.LessonCount}: {_tutRun.Lesson.Name.Substring(_tutRun.Lesson.Name.IndexOf('·') + 1).Trim()}  ·  {ghost}ESC LEAVE THE TUTORIAL",
+            _canvas.Text($"HOW TO PLAY  ·  LESSON {_tutIndex + 1} OF {TutorialScript.LessonCount}: {_tutRun.Lesson.Name.Substring(_tutRun.Lesson.Name.IndexOf('·') + 1).Trim()}  ·  {ghost}ESC MENU",
                 new Vector2(w * 0.5f, _cfg.ArenaHeight + Margin + 30f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
         }
 
@@ -440,15 +460,23 @@ namespace Coachbots.Viewer
         private void DrawTutorialOffer(Vector2 c)
         {
             _netHits.Clear();
-            var r = new Rect(c.x - 340f, c.y - 150f, 680f, 300f);
-            _canvas.Backdrop(r.min, r.max, NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.96f));
+            var r = new Rect(c.x - 320f, c.y - 90f, 640f, 180f);
+            _canvas.Hush(r.min, r.max, 0f);
+            _canvas.FillRect(r.min, r.max, NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.9f));
             _canvas.Rect(r.min, r.max, 2f, NeonPalette.Amber, 1f);
-            _canvas.Text("FIRST TIME HERE?", new Vector2(c.x, r.yMax - 46f), 22f, NeonPalette.Bright, TextAlign.Center, 1f);
-            _canvas.Text("THE CREW CHIEF CAN SHOW YOU THE ROPES IN SIX SHORT MATCHES.", new Vector2(c.x, r.yMax - 82f), 10f, NeonPalette.Text, TextAlign.Center, 0.3f);
-            _canvas.Text("ABOUT 12 MINUTES. IT'S ALWAYS ON THE MENU UNDER HOW TO PLAY.", new Vector2(c.x, r.yMax - 102f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
-            NetButton(new Rect(c.x - 290f, r.yMin + 40f, 270f, 58f), "HOW TO PLAY", NeonPalette.Amber, true, StartTutorial, true);
-            NetButton(new Rect(c.x + 20f, r.yMin + 40f, 270f, 58f), "NOT NOW", NeonPalette.TextDim, true, DismissTutorialOffer);
-            _canvas.Text("ENTER START  ·  ESC NOT NOW", new Vector2(c.x, r.yMin + 16f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            Rect yes = new Rect(c.x - 290f, r.yMin + 28f, 285f, 58f), no = new Rect(c.x + 5f, r.yMin + 28f, 285f, 58f);
+            if (_tutResumeOpen)
+            {
+                int lesson = SavedLesson;
+                _canvas.Text("CARRY ON?", new Vector2(c.x, r.yMax - 58f), 22f, NeonPalette.Bright, TextAlign.Center, 1f);
+                NetButton(yes, $"LESSON {lesson + 1}/{TutorialScript.LessonCount}", NeonPalette.Amber, true, () => BeginTutorial(lesson), true, 13f, Icon.Play, "WHERE YOU STOPPED LAST TIME  ·  ENTER");
+                NetButton(no, "START OVER", NeonPalette.Text, true, () => BeginTutorial(0), false, 13f, Icon.Retry, "S");
+                NetButton(new Rect(r.xMin + 12f, r.yMax - 48f, 48f, 36f), null, NeonPalette.TextDim, true, () => _tutResumeOpen = false, false, 13f, Icon.Back, "BACK  ·  ESC");
+                return;
+            }
+            _canvas.Text("FIRST TIME HERE?", new Vector2(c.x, r.yMax - 58f), 22f, NeonPalette.Bright, TextAlign.Center, 1f);
+            NetButton(yes, "HOW TO PLAY", NeonPalette.Amber, true, StartTutorial, true, 13f, Icon.Question, "SIX SHORT MATCHES, ABOUT 12 MINUTES  ·  ENTER");
+            NetButton(no, "NOT NOW", NeonPalette.TextDim, true, DismissTutorialOffer, false, 13f, Icon.Cross, "IT STAYS ON THE TITLE MENU, UNDER THE QUESTION MARK  ·  ESC");
         }
 
         private void DismissTutorialOffer()
@@ -460,6 +488,14 @@ namespace Coachbots.Viewer
         /// <summary>The offer's keys. True while it is up (the title menu then takes no other input).</summary>
         private bool UpdateTutorialOffer(Keyboard k)
         {
+            if (_tutResumeOpen)
+            {
+                if (k != null && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)) BeginTutorial(SavedLesson);
+                else if (k != null && k.sKey.wasPressedThisFrame) BeginTutorial(0);
+                else if (k != null && k.escapeKey.wasPressedThisFrame) _tutResumeOpen = false;
+                else ClickNetHits();
+                return true;
+            }
             if (!_tutOfferOpen) return false;
             if (k != null && (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)) { StartTutorial(); return true; }
             if (k != null && k.escapeKey.wasPressedThisFrame) { DismissTutorialOffer(); return true; }

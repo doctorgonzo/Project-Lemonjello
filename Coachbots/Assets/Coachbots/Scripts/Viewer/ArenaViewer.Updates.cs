@@ -38,19 +38,18 @@ namespace Coachbots.Viewer
             switch (_updater.State)
             {
                 case GameUpdater.Phase.Available:
-                    NetButton(button, "NEW VERSION  ·  UPDATE (U)", NeonPalette.Energy, true, _updater.Begin, true);
-                    _canvas.Text("THE GAME DOWNLOADS IT AND RESTARTS BY ITSELF", line, 9f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+                    NetButton(button, "UPDATE", NeonPalette.Energy, true, _updater.Begin, true, 13f, Icon.Download, "THERE'S A NEW VERSION. THE GAME DOWNLOADS IT AND RESTARTS BY ITSELF  ·  U");
                     break;
                 case GameUpdater.Phase.Downloading:
                     _canvas.Rect(button.min, button.max, 1.5f, NeonPalette.WithAlpha(NeonPalette.Energy, 0.75f), 0.5f);
                     _canvas.FillRect(button.min, new Vector2(button.xMin + button.width * Mathf.Clamp01(_updater.Progress), button.yMax), NeonPalette.WithAlpha(NeonPalette.Energy, 0.25f));
-                    _canvas.Text($"DOWNLOADING UPDATE  ·  {Mathf.FloorToInt(_updater.Progress * 100f)}%", new Vector2(button.center.x, button.center.y - 6f), 13f, NeonPalette.Energy, TextAlign.Center, 0.5f);
+                    IconText(Icon.Download, $"{Mathf.FloorToInt(_updater.Progress * 100f)}%", button.center, 13f, NeonPalette.Energy);
                     break;
                 case GameUpdater.Phase.Installing:
-                    _canvas.Text("INSTALLING  ·  THE GAME WILL RESTART", new Vector2(button.center.x, button.center.y - 6f), 13f, NeonPalette.Energy, TextAlign.Center, 0.5f);
+                    _canvas.Text("RESTARTING", new Vector2(button.center.x, button.center.y - 6f), 13f, NeonPalette.Energy, TextAlign.Center, 0.5f);
                     break;
                 case GameUpdater.Phase.Failed:
-                    NetButton(button, "TRY THE UPDATE AGAIN (U)", NeonPalette.Amber, true, _updater.Begin, false);
+                    NetButton(button, "TRY AGAIN", NeonPalette.Amber, true, _updater.Begin, false, 13f, Icon.Download, "THE UPDATE  ·  U");
                     _canvas.Text(_updater.Problem, line, 9f, NeonPalette.Amber, TextAlign.Center, 0.3f);
                     break;
             }

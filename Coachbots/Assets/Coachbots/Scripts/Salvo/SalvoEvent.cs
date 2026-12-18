@@ -12,7 +12,7 @@ namespace Coachbots.Salvo
         OrderRejected,
         /// <summary>A shell left the barrel. Value = angle, Value2 = power, Shell = its id, Position = barrel tip.</summary>
         Launched,
-        /// <summary>A buried cannon's shot burst in the dirt over it: no damage, no crater. Item = the shot.</summary>
+        /// <summary>A buried cannon's shot burst in the dirt over it: no damage, but it blows some of the dirt off. Item = the shot, Value = how deep.</summary>
         Smothered,
         /// <summary>A cluster split. Shell = the cluster's id, Value = bomblets made, Position = where.</summary>
         Split,

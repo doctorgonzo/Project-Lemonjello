@@ -10,7 +10,7 @@ namespace Coachbots.Viewer
         public float Height;
         public Color Color;
 
-        public PopupLine(string text, float height, Color color) { Text = text; Height = height; Color = color; }
+        public PopupLine(string text, float height, Color color) { Text = text; Height = StrokeFont.Size(height); Color = color; }
     }
 
     /// <summary>

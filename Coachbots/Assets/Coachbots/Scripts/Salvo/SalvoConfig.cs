@@ -87,6 +87,12 @@ namespace Coachbots.Salvo
         public float RepairAmount = 25f;
         /// <summary>Digout clears dirt down to the cannon's base within this distance of its centre.</summary>
         public float DigoutRadius = 30f;
+        /// <summary>Dirt a buried cannon's own basic shell blows off the top of it, within the digout's radius; a bigger shell
+        /// blows off more, in step with its blast. A dirt ball takes off none.</summary>
+        public float SmotherDig = 20f;
+
+        public float SmotherDepth(SalvoItem item) =>
+            item == SalvoItem.DirtBall ? 0f : SmotherDig * System.MathF.Max(1f, BlastRadius(item) / BasicRadius);
 
         public float TickSeconds => 1f / TickRate;
 

@@ -127,7 +127,7 @@ namespace Coachbots.Viewer
         private static string GunStatus(Robot r)
         {
             string Gun(string name, float cooldown) => cooldown > 0f ? $"{name} RELOAD {cooldown:0.0}S" : $"{name} READY";
-            if (r.Loadout.HasSecondMainGun) return Gun("MAIN", r.MainGunCooldown) + " · " + Gun("MAIN2", r.SecondMainGunCooldown);
+            if (r.Loadout.HasSecondMainGun) return Gun("M1", r.MainGunCooldown) + " · " + Gun("M2", r.SecondMainGunCooldown);
             if (!r.Loadout.HasMainGun) return "MG ONLY · " + (r.MachineGunCooldown > 0f ? "FIRING" : "READY");
             return Gun("MAIN", r.MainGunCooldown);
         }

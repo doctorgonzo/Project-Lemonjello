@@ -42,6 +42,10 @@ namespace Coachbots.Viewer
         /// <summary>No text is drawn smaller than this (world units); 0 = as asked.</summary>
         public float MinTextHeight;
         public Vector2 PixelOrigin;
+        /// <summary>Draws lowercase as lowercase (code); everything else in the game is capitals.</summary>
+        public bool KeepCase;
+        /// <summary>For layout checks: when set, every line of text drawn and where (what a backdrop covers is taken out).</summary>
+        public List<(string text, Rect rect, float alpha)> TextLog;
 
         public NeonCanvas()
         {
@@ -125,11 +129,20 @@ namespace Coachbots.Viewer
             _tris.Add(i); _tris.Add(i + 1); _tris.Add(i + 2);
         }
 
+        /// <summary>Long lines are drawn in short pieces, so <see cref="Hush"/> can take out just a part of one.</summary>
+        public bool ShortPieces;
+
         private void RawSegment(Vector2 a, Vector2 b, float width, Color color)
         {
             Vector2 d = b - a;
             float len = d.magnitude;
             if (len < 1e-5f) return;
+            if (ShortPieces && len > 30f)
+            {
+                int pieces = Mathf.CeilToInt(len / 24f);
+                for (int p = 0; p < pieces; p++) RawSegment(a + d * ((float)p / pieces), a + d * ((float)(p + 1) / pieces), width, color);
+                return;
+            }
             Vector2 dir = d / len;
             Vector2 n = new Vector2(-dir.y, dir.x) * (width * 0.5f);
             // Extend slightly along the line so joints overlap without gaps.
@@ -243,12 +256,17 @@ namespace Coachbots.Viewer
         public void Text(string text, Vector2 pos, float height, Color color, TextAlign align = TextAlign.Left, float glow = 0.6f, float weight = 0.13f)
         {
             if (string.IsNullOrEmpty(text) || height <= 0f) return;
-            if (height < MinTextHeight) height = MinTextHeight;
+            height = Mathf.Max(height, Mathf.Max(MinTextHeight, SdfFont.MinHeight));
             float scale = height / SdfFont.CapHeight;
-            float width = SdfFont.Measure(text, height);
+            float width = SdfFont.Measure(text, height, KeepCase);
             float x = align == TextAlign.Left ? pos.x : align == TextAlign.Center ? pos.x - width * 0.5f : pos.x - width;
             if (Fade < 1f) color.a *= Fade;
             if (color.a <= 0.001f) return;
+            if (TextLog != null)
+            {
+                Vector2 at = Apply(new Vector2(x, pos.y));
+                TextLog.Add((text, new Rect(at.x, at.y, width * _scale, height * _scale), color.a));
+            }
 
             // Snap the start of unrotated, unscaled text to a whole pixel so glyph edges line up with the screen.
             Vector2 shift = Vector2.zero;
@@ -264,7 +282,7 @@ namespace Coachbots.Viewer
             float pad = SdfFont.Padding;
             foreach (char ch in text)
             {
-                if (!SdfFont.TryGet(ch, out SdfFont.GlyphInfo g)) continue;
+                if (!SdfFont.TryGet(ch, out SdfFont.GlyphInfo g, KeepCase)) continue;
                 if (g.Width > 0f && ch != ' ')
                 {
                     float x0 = x + (g.BearingX - pad) * scale, x1 = x0 + (g.Width + 2f * pad) * scale;
@@ -294,12 +312,41 @@ namespace Coachbots.Viewer
         public void Backdrop(Vector2 min, Vector2 max, Color color)
         {
             if (Fade < 1f) color.a *= Fade;
+            if (TextLog != null)
+            {
+                Vector2 lo = Apply(min), hi = Apply(max);
+                TextLog.RemoveAll(t => t.rect.Overlaps(new Rect(lo, hi - lo)));
+            }
             int i = _textVerts.Count;
             _textVerts.Add(Apply(min)); _textVerts.Add(Apply(new Vector2(max.x, min.y)));
             _textVerts.Add(Apply(max)); _textVerts.Add(Apply(new Vector2(min.x, max.y)));
             for (int k = 0; k < 4; k++) { _textUvs.Add(new Vector4(0f, 0f, 0f, 1f)); _textColors.Add(color); }
             _textTris.Add(i); _textTris.Add(i + 1); _textTris.Add(i + 2);
             _textTris.Add(i); _textTris.Add(i + 2); _textTris.Add(i + 3);
+        }
+
+        /// <summary>
+        /// Dims everything already drawn inside a rectangle (0 = gone), so a panel of buttons can sit on top of it. Backdrop
+        /// can't do that job: it would hide the buttons' own lines as well.
+        /// </summary>
+        public void Hush(Vector2 min, Vector2 max, float keep)
+        {
+            for (int i = 0; i < _verts.Count; i++)
+            {
+                Vector3 v = _verts[i];
+                if (v.x < min.x || v.x > max.x || v.y < min.y || v.y > max.y) continue;
+                Color c = _colors[i];
+                c.a *= keep;
+                _colors[i] = c;
+            }
+            for (int i = 0; i + 3 < _textVerts.Count; i += 4)
+            {
+                // A letter goes as a whole, also when only a part of it is inside.
+                Vector3 lo = _textVerts[i], hi = _textVerts[i + 2];
+                if (Mathf.Max(lo.x, hi.x) < min.x || Mathf.Min(lo.x, hi.x) > max.x || Mathf.Max(lo.y, hi.y) < min.y || Mathf.Min(lo.y, hi.y) > max.y) continue;
+                for (int k = i; k < i + 4; k++) { Color c = _textColors[k]; c.a *= keep; _textColors[k] = c; }
+            }
+            TextLog?.RemoveAll(t => t.rect.Overlaps(new Rect(min, max - min)));
         }
 
         public static Vector2 Dir(float deg)

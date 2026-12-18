@@ -70,6 +70,7 @@ namespace Coachbots.Viewer
         private LocalAiClient _remote;
         private string _remoteBase, _remoteToken;
         private CancellationTokenSource _remoteStop;
+        private readonly Dictionary<string, CancellationTokenSource> _remoteAsks = new Dictionary<string, CancellationTokenSource>();
         private readonly ConcurrentQueue<(string id, string json, bool final)> _remoteIn = new ConcurrentQueue<(string, string, bool)>();
 
         /// <summary>
@@ -219,7 +220,9 @@ namespace Coachbots.Viewer
                 // The server answers on a background thread; Poll() hands the replies over on the main thread.
                 string id = req.id, json = JsonUtility.ToJson(req), token = _remoteToken;
                 LocalAiClient client = _remote;
-                CancellationToken stop = _remoteStop.Token;
+                var ask = CancellationTokenSource.CreateLinkedTokenSource(_remoteStop.Token);
+                _remoteAsks[id] = ask;
+                CancellationToken stop = ask.Token;
                 Task.Run(async () =>
                 {
                     string result = await client.Send(token, json, p => _remoteIn.Enqueue((id, p, false)), stop).ConfigureAwait(false);
@@ -240,9 +243,14 @@ namespace Coachbots.Viewer
             return req.id;
         }
 
+        /// <summary>Stops a request: nothing more is heard about it, and whoever is working on it is told to stop.</summary>
         public void Cancel(string id)
         {
-            if (Running && id != null) Send(new CoachHostRequest { op = "cancel", target = id }, null);
+            if (id == null) return;
+            _onResult.Remove(id);
+            _onProgress.Remove(id);
+            if (_remoteAsks.TryGetValue(id, out CancellationTokenSource ask)) ask.Cancel(); // the client tells the server
+            else if (Running) Send(new CoachHostRequest { op = "cancel", target = id }, null);
         }
 
         /// <summary>Delivers replies that arrived since the last call. Call once per frame.</summary>
@@ -261,6 +269,7 @@ namespace Coachbots.Viewer
                 }
                 r.id = m.id;
                 r.type = m.final ? "result" : "progress";
+                if (m.final && _remoteAsks.TryGetValue(r.id, out CancellationTokenSource ask)) { _remoteAsks.Remove(r.id); ask.Dispose(); }
                 if (!m.final) { if (_onProgress.TryGetValue(r.id, out var p)) p(r); continue; }
                 _onProgress.Remove(r.id);
                 if (_onResult.TryGetValue(r.id, out var done)) { _onResult.Remove(r.id); done(r); }

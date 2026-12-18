@@ -21,13 +21,19 @@ namespace Coachbots.Viewer
             public int LeftNo, RightNo;     // 1-based, 0 = no line on that side
             public string Left, Right;
             public int Folded;              // for Fold rows: how many unchanged lines are hidden
+            public bool More;               // the rest of a long line, carried over from the row above
         }
 
         private const int DiffContext = 3;
-        private const float DiffRowHeight = 15f;
-        private const float DiffTextHeight = 7.5f;
+        private static float DiffTextHeight => StrokeFont.Size(9f);
+        private static float DiffRowHeight => DiffTextHeight * 1.75f;
+        private float DiffColumnWidth => (_cfg.ArenaWidth - 100f) * 0.5f;
+        private const float DiffGutter = 46f;
 
         private bool _diffOpen;
+        /// <summary>The comparison, one row per line of code; <see cref="_diffRows"/> is the same with long lines broken to fit.</summary>
+        private readonly List<DiffRow> _diffLines = new List<DiffRow>();
+        private float _diffWrappedAt;
         private readonly List<DiffRow> _diffRows = new List<DiffRow>();
         private int _diffScroll;
         private string _diffTitle = "";
@@ -63,7 +69,7 @@ namespace Coachbots.Viewer
         private void BuildDiff(string oldText, string newText)
         {
             _diffStatus = null;
-            _diffRows.Clear();
+            _diffLines.Clear();
             string[] a = LineDiff.Lines(oldText), b = LineDiff.Lines(newText);
             var raw = new List<DiffRow>();
             Align(a, b, raw);
@@ -105,13 +111,57 @@ namespace Coachbots.Viewer
             }
             for (int i = 0; i < paired.Count;)
             {
-                if (keep[i]) { _diffRows.Add(paired[i]); i++; continue; }
+                if (keep[i]) { _diffLines.Add(paired[i]); i++; continue; }
                 int start = i;
                 while (i < paired.Count && !keep[i]) i++;
-                _diffRows.Add(new DiffRow { Kind = DiffKind.Fold, Folded = i - start });
+                _diffLines.Add(new DiffRow { Kind = DiffKind.Fold, Folded = i - start });
             }
+            WrapDiff();
             if (_diffRows.Count == 0) _diffStatus = "NO CODE CHANGES.";
             JumpToChange(1, fromTop: true);
+        }
+
+        /// <summary>Breaks lines too long for their column over several rows, so nothing is cut off.</summary>
+        private void WrapDiff()
+        {
+            _diffWrappedAt = DiffTextHeight;
+            _diffRows.Clear();
+            foreach (DiffRow line in _diffLines)
+            {
+                if (line.Kind == DiffKind.Fold) { _diffRows.Add(line); continue; }
+                List<string> l = WrapCode(line.Left), r = WrapCode(line.Right);
+                for (int i = 0; i < Math.Max(1, Math.Max(l.Count, r.Count)); i++)
+                {
+                    DiffRow row = line;
+                    row.Left = i < l.Count ? l[i] : null;
+                    row.Right = i < r.Count ? r[i] : null;
+                    if (i > 0) { row.More = true; row.LeftNo = row.RightNo = 0; }
+                    _diffRows.Add(row);
+                }
+            }
+        }
+
+        private List<string> WrapCode(string text)
+        {
+            var parts = new List<string>();
+            if (text == null) return parts;
+            string s = text.Replace("\t", "    ").TrimEnd();
+            string indent = s.Substring(0, s.Length - s.TrimStart().Length) + "    ";
+            float room = DiffColumnWidth - DiffGutter - 10f;
+            while (SdfFont.Measure(s, DiffTextHeight, true) > room)
+            {
+                int fit = s.Length - 1;
+                while (fit > 1 && SdfFont.Measure(s.Substring(0, fit), DiffTextHeight, true) > room) fit--;
+                // Break at a space when there's one in the second half of the row.
+                int cut = s.LastIndexOf(' ', fit);
+                if (cut <= Math.Max(fit / 2, indent.Length)) cut = fit;
+                parts.Add(s.Substring(0, cut).TrimEnd());
+                string rest = s.Substring(cut).TrimStart();
+                // An indent so deep that nothing would fit after it is dropped.
+                s = indent.Length < fit / 2 ? indent + rest : rest;
+            }
+            parts.Add(s);
+            return parts;
         }
 
         /// <summary>Turns the line diff into display rows (removed and added runs still separate).</summary>
@@ -135,6 +185,7 @@ namespace Coachbots.Viewer
 
         private void UpdateDiff()
         {
+            if (_diffWrappedAt != DiffTextHeight && _diffLines.Count > 0) WrapDiff(); // the window changed size
             Keyboard k = Keyboard.current;
             int page = DiffVisibleRows - 3;
             if (k != null)
@@ -191,19 +242,18 @@ namespace Coachbots.Viewer
             Color team = NeonPalette.Teams[_diffSide];
             _canvas.Rect(Vector2.zero, new Vector2(w, h), 2.5f, NeonPalette.Border, 1f);
 
-            _canvas.Text("CODE CHANGES", new Vector2(40f, h - 46f), 22f, NeonPalette.Bright, TextAlign.Left, 1f);
-            _canvas.Text(_diffTitle, new Vector2(330f, h - 44f), 13f, team, TextAlign.Left, 0.7f);
+            _canvas.Text(_diffTitle, new Vector2(96f, h - 45f), 13f, team, TextAlign.Left, 0.7f);
             if (_diffStatus == null)
             {
-                _canvas.Text($"+{_diffAdded}", new Vector2(w - 160f, h - 44f), 13f, NeonPalette.Energy, TextAlign.Right, 0.7f);
-                _canvas.Text($"-{_diffRemoved}", new Vector2(w - 100f, h - 44f), 13f, NeonPalette.Red, TextAlign.Right, 0.7f);
-                _canvas.Text("LINES", new Vector2(w - 40f, h - 43f), 9f, NeonPalette.TextDim, TextAlign.Right, 0.2f);
+                _canvas.Text($"+{_diffAdded}", new Vector2(w - 260f, h - 45f), 13f, NeonPalette.Energy, TextAlign.Right, 0.7f);
+                _canvas.Text($"-{_diffRemoved}", new Vector2(w - 190f, h - 45f), 13f, NeonPalette.Red, TextAlign.Right, 0.7f);
+                Tip(new Rect(w - 330f, h - 60f, 150f, 42f), "LINES ADDED AND TAKEN OUT");
+                PutButton(_coachHits, new Rect(w - 158f, h - 60f, 56f, 42f), Icon.Left, null, "THE CHANGE BEFORE  ·  P", team, true, () => JumpToChange(-1));
+                PutButton(_coachHits, new Rect(w - 96f, h - 60f, 56f, 42f), Icon.Right, null, "THE NEXT CHANGE  ·  N", team, true, () => JumpToChange(1));
             }
 
-            float colW = (w - 100f) * 0.5f;
-            Rect left = new Rect(40f, 60f, colW, h - 140f), right = new Rect(60f + colW, 60f, colW, h - 140f);
-            _canvas.Text("BEFORE", new Vector2(left.xMin + 6f, left.yMax + 10f), 9f, NeonPalette.TextDim, TextAlign.Left, 0.2f);
-            _canvas.Text("AFTER", new Vector2(right.xMin + 6f, right.yMax + 10f), 9f, NeonPalette.TextDim, TextAlign.Left, 0.2f);
+            float colW = DiffColumnWidth;
+            Rect left = new Rect(40f, 60f, colW, h - 134f), right = new Rect(60f + colW, 60f, colW, h - 134f);
             foreach (Rect r in new[] { left, right })
             {
                 _canvas.FillRect(r.min, r.max, NeonPalette.WithAlpha(NeonPalette.Background, 0.75f));
@@ -217,21 +267,21 @@ namespace Coachbots.Viewer
             else
             {
                 int rows = DiffVisibleRows;
-                float y = left.yMax - 18f;
+                float y = left.yMax - DiffRowHeight;
                 for (int i = _diffScroll; i < _diffRows.Count && i < _diffScroll + rows; i++, y -= DiffRowHeight)
                 {
                     DiffRow row = _diffRows[i];
                     if (row.Kind == DiffKind.Fold)
                     {
-                        string fold = $"··· {row.Folded} UNCHANGED LINE{(row.Folded == 1 ? "" : "S")} ···";
+                        string fold = $"···  {row.Folded}  ···";
                         _canvas.Text(fold, new Vector2(left.center.x, y), DiffTextHeight, NeonPalette.WithAlpha(NeonPalette.TextDim, 0.6f), TextAlign.Center, 0.1f);
                         _canvas.Text(fold, new Vector2(right.center.x, y), DiffTextHeight, NeonPalette.WithAlpha(NeonPalette.TextDim, 0.6f), TextAlign.Center, 0.1f);
                         continue;
                     }
                     Color lc = row.Kind == DiffKind.Same ? NeonPalette.TextDim : NeonPalette.Red;
                     Color rc = row.Kind == DiffKind.Same ? NeonPalette.TextDim : NeonPalette.Energy;
-                    DrawCodeLine(left, y, row.LeftNo, row.Left, lc, row.Kind != DiffKind.Same && row.LeftNo > 0);
-                    DrawCodeLine(right, y, row.RightNo, row.Right, rc, row.Kind != DiffKind.Same && row.RightNo > 0);
+                    DrawCodeLine(left, y, row.LeftNo, row.Left, lc, row.Kind != DiffKind.Same);
+                    DrawCodeLine(right, y, row.RightNo, row.Right, rc, row.Kind != DiffKind.Same);
                 }
 
                 // Scroll bar.
@@ -244,28 +294,18 @@ namespace Coachbots.Viewer
                 }
             }
 
-            Rect close = new Rect(w * 0.5f - 130f, 14f, 260f, 34f);
-            _canvas.FillRect(close.min, close.max, NeonPalette.WithAlpha(NeonPalette.Bright, 0.05f));
-            _canvas.Rect(close.min, close.max, 1.4f, NeonPalette.WithAlpha(NeonPalette.TextDim, 0.8f), 0.4f);
-            _canvas.Text("BACK  ·  ESC", new Vector2(close.center.x, close.center.y - 5f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.4f);
-            _coachHits.Add((close, CloseDiff));
-            _canvas.Text("UP/DOWN OR WHEEL SCROLL  ·  PGUP/PGDN PAGE  ·  N/P NEXT/PREVIOUS CHANGE", new Vector2(w - 40f, 26f), 8f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+            BackButton(_coachHits, "BACK  ·  ESC", CloseDiff);
         }
 
         private void DrawCodeLine(Rect col, float y, int lineNo, string text, Color color, bool highlight)
         {
-            if (lineNo <= 0) return;
+            if (text == null) return;
             if (highlight)
                 _canvas.FillRect(new Vector2(col.xMin + 2f, y - 4f), new Vector2(col.xMax - 2f, y + DiffRowHeight - 5f), NeonPalette.WithAlpha(color, 0.08f));
-            _canvas.Text(lineNo.ToString(), new Vector2(col.xMin + 34f, y), DiffTextHeight * 0.9f, NeonPalette.WithAlpha(NeonPalette.TextDim, 0.5f), TextAlign.Right, 0.05f);
-            string s = (text ?? "").TrimEnd();
-            float maxW = col.width - 56f;
-            if (StrokeFont.Measure(s, DiffTextHeight) > maxW)
-            {
-                int keep = Mathf.Max(1, Mathf.FloorToInt(s.Length * maxW / StrokeFont.Measure(s, DiffTextHeight)) - 2);
-                s = s.Substring(0, Mathf.Min(s.Length, keep)) + "..";
-            }
-            _canvas.Text(s, new Vector2(col.xMin + 44f, y), DiffTextHeight, color, TextAlign.Left, highlight ? 0.35f : 0.08f);
+            if (lineNo > 0) _canvas.Text(lineNo.ToString(), new Vector2(col.xMin + DiffGutter - 10f, y), DiffTextHeight * 0.9f, NeonPalette.WithAlpha(NeonPalette.TextDim, 0.5f), TextAlign.Right, 0.05f);
+            _canvas.KeepCase = true;
+            _canvas.Text(text, new Vector2(col.xMin + DiffGutter, y), DiffTextHeight, color, TextAlign.Left, highlight ? 0.35f : 0.08f);
+            _canvas.KeepCase = false;
         }
     }
 }
