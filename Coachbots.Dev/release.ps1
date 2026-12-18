@@ -72,12 +72,22 @@ try {
     $editor = @(& unity status --project-path $project 2>$null | Where-Object { $_ -match [regex]::Escape($project) })
     $where = if ($editor.Count -gt 0) { 'in the open Unity editor' } else { 'with Unity started in the background (the editor is closed)' }
     Step 2 "Building the friend build $where. A few minutes"
-    if ($DryRun) { Write-Host '  DRY RUN: not building.' -ForegroundColor Yellow }
-    elseif ($editor.Count -gt 0) {
-        $code = "return Coachbots.BuildTools.FriendBuild.ReleaseBuild(`"$ServerUrl`");"
-        $answer = (& unity command --result-only --project-path $project --timeout 1800 script.eval --code $code --timeout 1800 2>&1 | Out-String).Trim().Trim('"')
-        if ($answer -notmatch '^ok \d+$') { Stop-Release "the build did not finish. Unity said: $answer" }
-        Write-Host "  Unity: $answer"
+    if ($editor.Count -gt 0) {
+        # The code goes in a file: Windows PowerShell drops the double quotes from a program's arguments.
+        # A dry run makes the same call with an address that is refused before anything is built.
+        $address = if ($DryRun) { 'dry run' } else { $ServerUrl }
+        $file = Join-Path $env:TEMP "coachbots-release-$PID.cs"
+        [IO.File]::WriteAllText($file, "return Coachbots.BuildTools.FriendBuild.ReleaseBuild(`"$address`");")
+        $answer = (& unity command --result-only --project-path $project --timeout 1800 script.eval --file $file --timeout 1800 2>&1 | Out-String).Trim().Trim('"')
+        Remove-Item $file -ErrorAction SilentlyContinue
+        if ($DryRun) {
+            if ($answer -notmatch '^failed: not a server address') { Stop-Release "Unity did not take the build call. It said: $answer" }
+            Write-Host '  DRY RUN: Unity takes the build call. Not building.' -ForegroundColor Yellow
+        }
+        elseif ($answer -notmatch '^ok \d+$') { Stop-Release "the build did not finish. Unity said: $answer" }
+        else { Write-Host "  Unity: $answer" }
+    } elseif ($DryRun) {
+        Write-Host '  DRY RUN: not building.' -ForegroundColor Yellow
     } else {
         $version = ((Get-Content (Join-Path $project 'ProjectSettings\ProjectVersion.txt') | Where-Object { $_ -match '^m_EditorVersion:' }) -replace '^m_EditorVersion:\s*', '').Trim()
         $unity = "C:\Program Files\Unity\Hub\Editor\$version\Editor\Unity.exe"
