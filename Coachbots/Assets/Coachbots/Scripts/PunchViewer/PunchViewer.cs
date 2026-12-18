@@ -162,6 +162,7 @@ namespace Coachbots.PunchViewer
         private void Update()
         {
             UpdateOnline();
+            HandlePointer();
             bool menu = _screen != Screen.Fight;
             if (_screen == Screen.Menu) { if (Keyboard.current != null) MenuKeys(Keyboard.current); }
             else if (_screen == Screen.Lobby) { if (Keyboard.current != null) LobbyKeys(Keyboard.current); }
@@ -177,6 +178,7 @@ namespace Coachbots.PunchViewer
             UpdateSound();
 
             _canvas.Begin();
+            ClearHits();
             float ph = Mathf.Max(1, _cam.pixelHeight);
             _canvas.PixelSize = 1080f / ph;
             _canvas.PixelOrigin = new Vector2(-_cam.pixelWidth * 0.5f * _canvas.PixelSize, -540f);
@@ -273,7 +275,7 @@ namespace Coachbots.PunchViewer
                     _online.SetReady(true);
                     Note("READY: THE BELL RINGS WHEN BOTH CORNERS ARE");
                 }
-                if (k.cKey.wasPressedThisFrame) { _scene.Mode = (CameraMode)(((int)_scene.Mode + 1) % 3); Note("CAMERA: " + _scene.Mode.ToString().ToUpperInvariant()); }
+                if (k.cKey.wasPressedThisFrame) { CycleCamera(); }
                 if (k.rKey.wasPressedThisFrame && _match.IsOver) _showReport = !_showReport;
                 if (k.escapeKey.wasPressedThisFrame) { if (_inCorner) EndCorner(); _sayQueue.Clear(); _screen = Screen.Lobby; }
                 return;
@@ -287,7 +289,7 @@ namespace Coachbots.PunchViewer
                 else if (_match.IsOver && _career) StartCareerFight(); // next fight, or try again
             }
             if (k.fKey.wasPressedThisFrame) { _speed = _speed >= 4f ? 1f : _speed * 2f; Note($"SPEED x{_speed:0}"); }
-            if (k.cKey.wasPressedThisFrame) { _scene.Mode = (CameraMode)(((int)_scene.Mode + 1) % 3); Note("CAMERA: " + _scene.Mode.ToString().ToUpperInvariant()); }
+            if (k.cKey.wasPressedThisFrame) { CycleCamera(); }
             if (k.rKey.wasPressedThisFrame && _match.IsOver) _showReport = !_showReport;
             if (k.nKey.wasPressedThisFrame && !_career) { NewFight(); Note("REMATCH"); }
             if (k.escapeKey.wasPressedThisFrame) ToMenu();

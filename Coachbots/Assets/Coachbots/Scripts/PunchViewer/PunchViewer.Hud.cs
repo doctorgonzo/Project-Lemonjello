@@ -21,7 +21,7 @@ namespace Coachbots.PunchViewer
 
         private void DrawHud()
         {
-            if (_introLeft > 0f) { DrawIntro(); return; }
+            if (_introLeft > 0f) { DrawIntro(); Button(Box(0f, -440f, 160f, 36f), "SKIP", NeonPalette.Bright, () => _introLeft = 0.01f); return; }
             DrawTop();
             DrawCommentary();
             DrawOrdersCard();
@@ -31,6 +31,8 @@ namespace Coachbots.PunchViewer
             else if (InBreak) DrawCorner();
             DrawRivalBark();
             DrawHelp();
+            if (!_match.IsOver) { DrawTalkButton(); DrawBellButton(); }
+            if (!_match.IsOver || Online) DrawToolbar();
         }
 
         // ============================================================ top: fighters and clock
@@ -197,15 +199,11 @@ namespace Coachbots.PunchViewer
 
         private void DrawHelp()
         {
-            _canvas.Text(_voiceUnavailable ? "VOICE IS OFF IN WINDOWS SETTINGS  ·  THE CORNER CAN'T BE HEARD" : (InBreak ? "HOLD V AND TALK TO YOUR FIGHTER" : "HOLD V AND SHOUT TO YOUR FIGHTER") + (_aiReady || Online ? "" : "  ·  OFFLINE: SIMPLE ORDERS ONLY"),
-                new Vector2(0f, -478f), 10f, _voiceUnavailable ? NeonPalette.Red : NeonPalette.Text, TextAlign.Center, 0.2f);
-            if (Online)
-            {
-                _canvas.Text((_watching ? "WATCHING" : "ONLINE") + "  ·  C CAMERA  ·  ESC ROOM" + (InBreak && !_watching ? "  ·  ENTER READY" : ""), new Vector2(0f, -503f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
-                return;
-            }
-            string phase = InBreak ? (PreFight ? "  ·  ENTER RING THE BELL" : "  ·  ENTER NEXT ROUND") : "";
-            _canvas.Text($"SPACE PAUSE  ·  F SPEED x{_speed:0}  ·  C CAMERA  ·  {(_career ? "" : "N REMATCH  ·  ")}ESC MENU{phase}", new Vector2(0f, -503f), 8f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            if (_match.IsOver) return;
+            string text = _voiceUnavailable ? "VOICE IS OFF IN WINDOWS SETTINGS  ·  THE CORNER CAN'T BE HEARD"
+                : Online && _watching ? "WATCHING  ·  YOU HEAR BOTH CORNERS"
+                : (InBreak ? "HOLD THE TALK BUTTON (OR V) AND TALK TO YOUR FIGHTER" : "HOLD THE SHOUT BUTTON (OR V) AND SHOUT TO YOUR FIGHTER") + (_aiReady || Online ? "" : "  ·  OFFLINE: SIMPLE ORDERS ONLY");
+            _canvas.Text(text, new Vector2(0f, -478f), 10f, _voiceUnavailable ? NeonPalette.Red : NeonPalette.Text, TextAlign.Center, 0.2f);
         }
 
         // ============================================================ screens
@@ -264,8 +262,8 @@ namespace Coachbots.PunchViewer
             }
             FighterLine[] all = PunchReport.Lines(_match.Events);
             Columns(all, n > 0 ? 100f : 180f);
-            _canvas.Text(CareerLine(), new Vector2(0f, -170f), 11f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
-            _canvas.Text("R  COACHING REPORT", new Vector2(0f, -190f), 9f, NeonPalette.Amber, TextAlign.Center, 0.2f);
+            _canvas.Text(CareerLine(), new Vector2(0f, -150f), 11f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
+            DrawResultButtons(-240f);
         }
 
         private bool _showReport;
@@ -295,7 +293,7 @@ namespace Coachbots.PunchViewer
                 y -= rowH;
             }
             if (_reportRows.Count > shown) _canvas.Text($"(AND {_reportRows.Count - shown} EARLIER)", new Vector2(0f, y + 8f), 9f, NeonPalette.TextDim, TextAlign.Center, 0f);
-            _canvas.Text("R  BACK TO THE RESULT   ·   " + CareerLine(), new Vector2(0f, min.y + 22f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            DrawResultButtons(min.y - 34f);
         }
 
         private void Panel(Vector2 min, Vector2 max)

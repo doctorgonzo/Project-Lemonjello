@@ -156,9 +156,13 @@ namespace Coachbots.PunchViewer
             ApplyLateAi();
             Keyboard k = Keyboard.current;
             if (k == null) return;
-            if (!_voiceHeld && !_voiceFinishing && k.vKey.wasPressedThisFrame && CanTalk) StartVoice();
-            else if (_voiceHeld && !k.vKey.isPressed)
+            // The V key, or the talk button held down with the mouse.
+            bool press = k.vKey.wasPressedThisFrame || _talkPress;
+            bool mouseHeld = _talkByMouse && Mouse.current != null && Mouse.current.leftButton.isPressed;
+            if (!_voiceHeld && !_voiceFinishing && press && CanTalk && !(Online && _watching)) { _talkByMouse = _talkPress; StartVoice(); }
+            else if (_voiceHeld && !k.vKey.isPressed && !mouseHeld)
             {
+                _talkByMouse = false;
                 _voiceHeld = false;
                 _voiceFinishing = true;
                 _voiceFinishBy = Time.unscaledTime + 2.5f;
@@ -170,6 +174,7 @@ namespace Coachbots.PunchViewer
 #endif
             }
             if (_voiceFinishing && Time.unscaledTime > _voiceFinishBy) FinishVoice();
+            _talkPress = false;
         }
 
         private void StartVoice()

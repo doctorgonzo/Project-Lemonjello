@@ -111,7 +111,7 @@ namespace Coachbots.PunchViewer
             int beaten = CareerBeaten;
             // The ladder, left: who's beaten, who's next, who's locked.
             Vector2 lmin = new Vector2(-760f, -300f), lmax = new Vector2(-40f, 250f);
-            Panel(lmin, lmax);
+            MenuPanel(lmin, lmax, MenuItem.Career, StartCareerFight);
             bool careerOn = _menuItem == MenuItem.Career;
             _canvas.Text(beaten >= ladder.Count ? "CAREER  ·  CHAMPION" : "CAREER", new Vector2(lmin.x + 28f, lmax.y - 40f), 20f, careerOn ? NeonPalette.Amber : NeonPalette.Bright, TextAlign.Left, careerOn ? 0.8f : 0.3f);
             float y = lmax.y - 90f;
@@ -131,27 +131,43 @@ namespace Coachbots.PunchViewer
 
             // Exhibition and back, right.
             Vector2 rmin = new Vector2(40f, -10f), rmax = new Vector2(760f, 250f);
-            Panel(rmin, rmax);
+            MenuPanel(rmin, rmax, MenuItem.Exhibition, null);
             bool exOn = _menuItem == MenuItem.Exhibition;
             PunchStyle pick = ExhibitionChoices()[_exhibitionPick];
             _canvas.Text("EXHIBITION", new Vector2(rmin.x + 28f, rmax.y - 40f), 20f, exOn ? NeonPalette.Amber : NeonPalette.Bright, TextAlign.Left, exOn ? 0.8f : 0.3f);
-            _canvas.Text("<  " + pick.Name + "  >", new Vector2((rmin.x + rmax.x) * 0.5f, rmax.y - 110f), 22f, NeonPalette.Teams[1], TextAlign.Center, 0.6f);
-            _canvas.Text(pick.Scouting.ToUpperInvariant(), new Vector2((rmin.x + rmax.x) * 0.5f, rmax.y - 145f), 10f, NeonPalette.TextDim, TextAlign.Center, 0f);
-            _canvas.Text(_title ? "TITLE FIGHT · 5 ROUNDS  (T)" : "3 ROUNDS  (T FOR A TITLE FIGHT)", new Vector2((rmin.x + rmax.x) * 0.5f, rmax.y - 200f), 11f, NeonPalette.Text, TextAlign.Center, 0.2f);
+            float rcx = (rmin.x + rmax.x) * 0.5f;
+            int choices = ExhibitionChoices().Count;
+            _canvas.Text(pick.Name, new Vector2(rcx, rmax.y - 110f), 22f, NeonPalette.Teams[1], TextAlign.Center, 0.6f);
+            Button(Box(rmin.x + 60f, rmax.y - 102f, 56f, 44f), "<", NeonPalette.Teams[1], () => { _menuItem = MenuItem.Exhibition; _exhibitionPick = (_exhibitionPick + choices - 1) % choices; }, true, 20f);
+            Button(Box(rmax.x - 60f, rmax.y - 102f, 56f, 44f), ">", NeonPalette.Teams[1], () => { _menuItem = MenuItem.Exhibition; _exhibitionPick = (_exhibitionPick + 1) % choices; }, true, 20f);
+            _canvas.Text(pick.Scouting.ToUpperInvariant(), new Vector2(rcx, rmax.y - 145f), 10f, NeonPalette.TextDim, TextAlign.Center, 0f);
+            Button(Box(rcx - 110f, rmax.y - 205f, 230f, 40f), _title ? "TITLE FIGHT · 5 ROUNDS" : "3 ROUNDS", NeonPalette.Bright, () => { _menuItem = MenuItem.Exhibition; _title = !_title; }, true, 11f, _title);
+            Button(Box(rcx + 150f, rmax.y - 205f, 160f, 40f), "FIGHT", NeonPalette.Amber, () => StartFight(ExhibitionChoices()[_exhibitionPick], _title, false), true, 16f);
             Vector2 omin = new Vector2(40f, -140f), omax = new Vector2(760f, -40f);
-            Panel(omin, omax);
+            MenuPanel(omin, omax, MenuItem.Online, OpenOnline);
             bool onOn = _menuItem == MenuItem.Online;
             _canvas.Text("ONLINE", new Vector2(omin.x + 28f, omax.y - 40f), 20f, onOn ? NeonPalette.Amber : NeonPalette.Bright, TextAlign.Left, onOn ? 0.8f : 0.3f);
             _canvas.Text("COACH AGAINST ANOTHER CORNER, OR WATCH A FIGHT", new Vector2(omin.x + 28f, omax.y - 74f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
             Vector2 bmin = new Vector2(40f, -330f), bmax = new Vector2(760f, -170f);
-            Panel(bmin, bmax);
+            MenuPanel(bmin, bmax, MenuItem.Back, () => PunchLaunch.BackToArena());
             bool backOn = _menuItem == MenuItem.Back;
             _canvas.Text("BACK TO THE ARENA", new Vector2(bmin.x + 28f, bmax.y - 40f), 20f, backOn ? NeonPalette.Amber : NeonPalette.Bright, TextAlign.Left, backOn ? 0.8f : 0.3f);
-            _canvas.Text("HOW TO PLAY: HOLD V AND SHOUT ORDERS IN THE ROUND.", new Vector2(bmin.x + 28f, bmax.y - 76f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
-            _canvas.Text("BETWEEN ROUNDS, HOLD V AND TALK IT THROUGH WITH YOUR FIGHTER.", new Vector2(bmin.x + 28f, bmax.y - 100f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
+            _canvas.Text("HOW TO PLAY: HOLD THE SHOUT BUTTON (OR V) IN THE ROUND.", new Vector2(bmin.x + 28f, bmax.y - 76f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
+            _canvas.Text("BETWEEN ROUNDS, HOLD IT AND TALK IT THROUGH WITH YOUR FIGHTER.", new Vector2(bmin.x + 28f, bmax.y - 100f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
             _canvas.Text("LISTEN TO THE OTHER CORNER: THEY SHOUT THEIR PLAN.", new Vector2(bmin.x + 28f, bmax.y - 124f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
 
-            _canvas.Text("UP / DOWN CHOOSE  ·  LEFT / RIGHT OPPONENT  ·  ENTER FIGHT  ·  ESC BACK", new Vector2(0f, -470f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            if (Time.unscaledTime < _noteUntil) _canvas.Text(_note, new Vector2(0f, -420f), 13f, NeonPalette.Amber, TextAlign.Center, 0.5f);
+            _canvas.Text("CLICK TO CHOOSE  ·  KEYS WORK TOO: ARROWS, ENTER, ESC", new Vector2(0f, -470f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+        }
+
+        /// <summary>A menu panel: hovering picks it, clicking it does its thing (null: its own buttons do).</summary>
+        private void MenuPanel(Vector2 min, Vector2 max, MenuItem item, System.Action action)
+        {
+            Rect r = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+            if (Hover(r)) _menuItem = item;
+            Panel(min, max);
+            if (_menuItem == item) _canvas.Rect(min, max, 2.5f, NeonPalette.WithAlpha(NeonPalette.Amber, 0.8f), 0.8f);
+            if (action != null) HitArea(r, action);
         }
 
         // ------------------------------------------------------------ the other corner
@@ -234,12 +250,12 @@ namespace Coachbots.PunchViewer
 
         private string CareerLine()
         {
-            if (Online) return "ESC  BACK TO THE ROOM";
-            if (!_career) return "N  REMATCH   ·   ESC  MENU";
+            if (Online) return "";
+            if (!_career) return "";
             List<PunchStyle> ladder = PunchOpponents.Ladder();
             if (_match.Result.Winner == 0)
-                return CareerBeaten >= ladder.Count ? "CHAMPION OF THE WORLD!   ·   ESC  MENU" : $"NEXT: {ladder[CareerBeaten].Name}   ·   ENTER  NEXT FIGHT   ·   ESC  MENU";
-            return $"SCOUT: {_opponent.Scouting.ToUpperInvariant()}   ·   ENTER  TRY AGAIN   ·   ESC  MENU";
+                return CareerBeaten >= ladder.Count ? "CHAMPION OF THE WORLD!" : $"NEXT: {ladder[CareerBeaten].Name}";
+            return $"SCOUT: {_opponent.Scouting.ToUpperInvariant()}";
         }
     }
 }

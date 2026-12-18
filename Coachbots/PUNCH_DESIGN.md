@@ -122,6 +122,9 @@ A ladder where each opponent needs *different advice*:
 
 Phases 1-5 make a first playable version.
 
+### Clicking (2026-12-17)
+Everything in Punch! works with the mouse (designer: no keyboard needed). Menu panels and the exhibition pick, the lobby rows and corners, the room's READY / START / title buttons, a hold-to-talk button (same as V), the bell / READY button on the stool, the pause / speed / camera / rematch / menu bar, and the result and report buttons. The keys still work as shortcuts.
+
 ### Phase 1 status (2026-12-17): done, pending the designer's look
 Code: `Scripts/Punch` (own asmdef, engine-free, deterministic). Checks: SimRunner `punch` section, 35 checks, about 3 s. All numbers live in `PunchConfig` and are first-pass tuning:
 - **Even fights** (both on default orders): about half the punches land, about 2 knockdowns a fight, first knockdown around round 2-3, and roughly 15% stoppages / 85% decisions. Identical orders split the wins evenly (200 fights).
@@ -191,6 +194,71 @@ Code: `Scripts/Punch/PunchReport.cs` (engine-free: per-round and whole-fight lin
 - **Screens:** an intro (names slide in, rounds, "ROUND 1 · FIGHT!"; Enter skips), a ROUND N banner, a "DOWN!" call with the count, a between-rounds card (the round's score and who won it, both fighters' numbers, the biggest shot, injuries, a 12 s countdown; Enter starts early), and a result screen (headline, scorecards by round, fight totals).
 - **Camera fix:** with your fighter's back to the ropes, the camera swings round over the ring instead of sitting in the seats (checked: it never leaves the ring), and spectators right on the lens aren't drawn.
 - **RNG fix:** Punch!'s seeds are now mixed before use. Before, seed k+1 was seed k's fight one random draw later, so nearby seeds gave near-identical fights. The arena and SALVO RNGs have the same flaw; left alone because fixing them changes every existing replay and the live server's fights (designer's call).
+
+## Phase 9 plan: defence craft (designer asked 2026-12-17; not started)
+Perfect blocks, weaving, counter-striking and stunned states. All four sit on code that's already there, so this deepens the fight rather than bolting on a new one. The coach still only talks: every new mechanic is something you can *order*, and something you can *see* go right or wrong.
+
+### What's there today
+- **Defence is per punch.** When a punch is thrown, the defender may react (`PunchBrain.React`: chance from guard, aggression, eyes and style, then a reaction time that stamina and a damaged eye slow down). If in time it picks **block, slip, duck or step back** (`ChooseDefense`). Otherwise only a passive guard can stop it (`PassiveBlockChance`).
+- **Counters exist but are thin.** A slip or duck opens a 24-tick window (`CounterReadyUntil`); the next punch thrown in it is a fast rear hand. Separately, landing on a fighter mid-wind-up or in recovery is a "counter" worth x1.5 that also wipes out his punch. "Counter the right" (`Focus.CounterRight`) is the one order for it.
+- **No stun.** Damage just drains health until a knockdown (or a body-shot knockdown on empty gas and bad ribs). There's no in-between "hurt" moment for the coach to react to.
+
+### 1. Perfect blocks (the parry)
+- **What:** a block that lands at the last moment on the right height. No chip damage, no stamina cost, and the attacker's glove gets knocked off line: his recovery runs longer (+8 ticks by default) and the defender gets a counter window, same as a slip.
+- **How it's decided:** in `Resolve`, a block that was in place within the last few ticks before impact (`PerfectBlockTicks`, default 3) *and* at the right height is perfect. It falls out of reaction time naturally: a fresh, sharp-eyed fighter parries more; a tired one with a closing eye almost never does. A new style stat **Timing** nudges the window per fighter.
+- **Orders:** "parry", "catch and shoot", "pick it off": a new focus that raises the block weight and holds the guard a beat later (more perfect blocks, but more punches get through when it's mistimed).
+- **Seen and heard:** a bright flash on the glove, a sharper *tock* than the block sound, a crowd "ooh" from that fighter's fans, a commentary line, and a PARRIED line in the round panel and the report.
+
+### 2. Weaving (head movement as a stance)
+- **What:** today slips and ducks only happen as reactions. Weaving makes head movement a *standing* thing the fighter does between punches: the head keeps moving, so even punches he didn't react to can miss.
+- **How:** a new orders axis **Head: Still / Move / Weave** (Move is today's behaviour).
+  - **Weave:** passive avoidance of head shots, much better against hooks (rolls under) than straights; slips and ducks get likelier and faster; the punch rate drops a little (busy moving); costs stamina per second; *weaker against uppercuts and body shots* (the head's low and forward).
+  - **Still:** a planted, high-guard shell. Better passive block, no slips, no stamina cost; easier to hit clean when the guard's wrong.
+- **Orders:** "move your head", "bob and weave", "get under it", "stay low" → Weave; "stand your ground", "plant your feet", "shell up" → Still.
+- **Physical limit:** weaving needs gas. Below a stamina floor he can't keep it up and says so ("legs are gone, can't keep moving").
+- **Seen:** the torso sways and dips on a rhythm (a pose layer on the rig), hooks visibly roll over the top.
+
+### 3. Counter-striking (make counters a craft, not a coin flip)
+- **The counter fits what he made miss:** slip a jab → straight right over the top; roll under a hook → hook or uppercut on the way up; parry → a straight down the middle; step back from a lunge → a pull counter as he comes in.
+- **Counters land cleaner:** a counter thrown in the window is harder to react to (the attacker is still in recovery), and the existing x1.5 applies when it catches him recovering.
+- **Orders:** the existing "counter the right" stays, and gains siblings: "counter his jab", "counter the hook", "make him miss and make him pay" (any). Each sets *which* of the opponent's punches the fighter waits on, so the corner's job is to spot the habit ("he drops the left after the jab!") and name it.
+- **The opponent adapts:** fighters with Adapts on throw less of what's being countered (they already adapt to guards), so a counter plan wears off and the coach has to change it.
+- **Seen and heard:** a COUNTER! callout, a crowd pop, and the coaching report gets a "counters landed / counters eaten by type" breakdown.
+
+### 4. Stunned states (the wobble)
+- **What:** between "fine" and "down". A big enough shot leaves a fighter **stunned** for 1 to 3 seconds: legs going, reactions slow, guard sagging. It's the moment that decides fights, so it's where the coach's voice matters most.
+- **Triggers:** a single shot over a damage threshold, a clean counter, or a burst of damage in a short time (say 3+ head shots in 2 s). Chin and current health decide the threshold, so a fighter already hurt wobbles more easily.
+- **While stunned:**
+  - reactions much slower, almost no slips or parries, the guard drops a level;
+  - footwork slows and drifts (can stumble toward the ropes);
+  - the next clean head shot has a big knockdown chance even with health left;
+  - it wears off with time; a clinch ends it faster; and every stun in a round makes the next come easier.
+- **What the coach can do (this is the point):** shout what he should do *right now*: "tie him up!" (clinch), "cover up!" (Still + guard high), "get out of there!" (step back, circle off), or "fire back!" (a desperate swing, sometimes lands). A stunned fighter takes orders slower and can mishear them.
+- **The other corner:** "he's hurt, finish him!" switches its fighter to go for the knockout (more power punches, less defence), which can also be countered.
+- **Seen and heard:** a wobble on the rig (knees bend, upper body sways), a flicker on the wireframe, a STUNNED tag on the HUD, the crowd on its feet. His voice goes slurred: the 8-bit voice slower and more garbled until he clears his head.
+
+### How it lands (build steps, each checked in SimRunner before the next)
+1. **Sim:**
+   - add `Stunned` to `FighterState` (or a stun timer beside the state), the perfect-block test, the Head axis, and counter type choice;
+   - new events: `Parried`, `Stunned`, `StunCleared`;
+   - new fields in `PunchFighter` and `PunchMatch.WriteState/ReadState` (online snapshots need them).
+2. **Settings:** every number goes into the Punch! settings asset in new groups (*Parry*, *Weaving*, *Counters*, *Stun*), alphabetized and tool-tipped like the rest. They also reach `punch.json` on the server.
+3. **Orders and voice:**
+   - the new orders in `PunchOrders`, the keyword phrases, the AI's orders list and its role prompt (when to use them, still ignoring rough language);
+   - the fighter's replies (including "legs are gone" and the dazed lines);
+   - the opponents' corners and their barks ("he's hurt!").
+4. **Opponents:** give the six fighters defence identities (one master parrier, one bob-and-weave pressure fighter, a counter-puncher who punishes one punch, a big puncher who stuns but is stunnable), so scouting and the coach's plan matter more.
+5. **View and sound:** weave sway and stun wobble poses, the parry flash, the HUD tag, the new sounds, crowd and commentary reactions, and the report lines.
+6. **Online:** bump the protocol (the state snapshot grows), then re-run punch-net.
+7. **Balance:** sweep every order against every opponent like the earlier phases, with a target for each mechanic. Rough starting targets: a parry on about 1 in 10 blocks, a stun or two per fight, about 1 in 4 counters landing.
+
+### Calls for the designer (options, not decisions)
+- **Parry reward:** (a) the counter window only, (b) the window plus the longer recovery for the attacker *(proposed)*, (c) an automatic free counter every time.
+- **Weave as its own order axis or as a focus:** a new axis lets you weave *and* counter the jab at once *(proposed)*; a focus is simpler but they'd exclude each other.
+- **How long a stun lasts and how often:** short and frequent (1 s, a few per fight: lots of little moments) or rarer and longer (2-3 s, one or two per fight: big dramatic swings). I'd start with the rarer, longer stun.
+- **Stunned fighters mishearing:** fun and on-theme, but it can feel unfair. Keep it, keep it mild, or leave it out?
+- **Slurred voice when stunned:** how far to push it. A light wobble, or properly garbled?
+- **Player-visible numbers:** show parries, weaves and counters as a live tally on the HUD, or only in the round panel and the report?
 
 ## Risks
 - **Shouted speech** trips up recognition. The keyword fallback and the on-screen "HEARD" line keep it honest.

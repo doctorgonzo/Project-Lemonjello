@@ -26,7 +26,7 @@ namespace Coachbots.PunchViewer
             _soundVolume = PlayerPrefs.GetFloat("audio.sound", 0.8f);
             _sfxOut = gameObject.AddComponent<AudioSource>();
             _sfxOut.playOnAwake = false;
-            foreach (SfxId id in new[] { SfxId.Bell, SfxId.PunchHead, SfxId.PunchBody, SfxId.PunchBlock })
+            foreach (SfxId id in new[] { SfxId.Bell, SfxId.PunchHead, SfxId.PunchBody, SfxId.PunchBlock, SfxId.Confirm, SfxId.Focus })
             {
                 float[] data = SfxBank.Render(id, SfxRate);
                 AudioClip c = AudioClip.Create("punch-" + id, data.Length, 1, SfxRate, false);

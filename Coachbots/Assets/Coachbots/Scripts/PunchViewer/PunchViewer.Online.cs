@@ -208,10 +208,15 @@ namespace Coachbots.PunchViewer
             float halfW = HalfW;
             _canvas.FillRect(new Vector2(-halfW, -540f), new Vector2(halfW, 540f), NeonPalette.WithAlpha(NeonPalette.Background.linear, 0.7f));
             _canvas.Text("PUNCH!  ONLINE", new Vector2(0f, 380f), 56f, NeonPalette.Amber, TextAlign.Center, 1.2f);
-            string fail = _online?.Failure;
             if (_online == null) return;
-            if (fail != null && _online.Welcomed) { _canvas.Text(("LOST THE SERVER: " + fail).ToUpperInvariant(), new Vector2(0f, 0f), 14f, NeonPalette.Red, TextAlign.Center, 0.3f); DrawLobbyHint("ESC  BACK"); return; }
-            if (!_online.Welcomed) { _canvas.Text(fail != null ? ("CAN'T REACH THE SERVER: " + fail).ToUpperInvariant() : "CONNECTING...", new Vector2(0f, 0f), 14f, fail != null ? NeonPalette.Red : NeonPalette.Text, TextAlign.Center, 0.3f); DrawLobbyHint("ESC  BACK"); return; }
+            string fail = _online.Failure;
+            if (fail != null || !_online.Welcomed)
+            {
+                string why = fail == null ? "CONNECTING..." : ((_online.Welcomed ? "LOST THE SERVER: " : "CAN'T REACH THE SERVER: ") + fail).ToUpperInvariant();
+                _canvas.Text(why, new Vector2(0f, 0f), 14f, fail != null ? NeonPalette.Red : NeonPalette.Text, TextAlign.Center, 0.3f);
+                Button(Box(0f, -440f, 200f, 40f), "BACK", NeonPalette.Bright, CloseOnline);
+                return;
+            }
 
             RoomStateInfo room = _online.Room;
             Vector2 min = new Vector2(-620f, -330f), max = new Vector2(620f, 300f);
@@ -219,39 +224,71 @@ namespace Coachbots.PunchViewer
             if (room == null)
             {
                 _canvas.Text("FIGHTS", new Vector2(min.x + 28f, max.y - 40f), 20f, NeonPalette.Bright, TextAlign.Left, 0.4f);
-                if (_online.Rooms.Count == 0) _canvas.Text("NO FIGHTS RIGHT NOW. PRESS N TO MAKE ONE.", new Vector2(0f, 0f), 14f, NeonPalette.Text, TextAlign.Center, 0.2f);
+                if (_online.Rooms.Count == 0) _canvas.Text("NO FIGHTS RIGHT NOW. MAKE ONE BELOW.", new Vector2(0f, 0f), 14f, NeonPalette.Text, TextAlign.Center, 0.2f);
                 float y = max.y - 100f;
                 for (int i = 0; i < _online.Rooms.Count && i < 9; i++)
                 {
                     RoomInfo r = _online.Rooms[i];
+                    Rect row = new Rect(min.x + 20f, y - 18f, max.x - min.x - 40f, 44f);
+                    if (Hover(row)) _lobbyPick = i;
                     bool on = i == _lobbyPick;
+                    if (on) _canvas.FillRect(row.min, row.max, NeonPalette.WithAlpha(NeonPalette.Amber, 0.1f));
                     Color col = on ? NeonPalette.Amber : NeonPalette.Bright;
                     _canvas.Text(r.Name, new Vector2(min.x + 40f, y), 16f, col, TextAlign.Left, on ? 0.6f : 0.2f);
                     _canvas.Text($"{r.Humans}/2 CORNERS  ·  {r.Watchers} WATCHING  ·  {(r.State == 1 ? "FIGHTING" : "WAITING")}", new Vector2(max.x - 40f, y), 11f, NeonPalette.TextDim, TextAlign.Right, 0.1f);
+                    string id = r.Id;
+                    HitArea(row, () => _online.Join(id));
                     y -= 52f;
                 }
-                DrawLobbyHint($"UP / DOWN CHOOSE  ·  ENTER JOIN  ·  N NEW FIGHT ({(_onlineTitle ? "TITLE, 5 ROUNDS" : "3 ROUNDS")}, T TO CHANGE)  ·  ESC BACK");
+                ButtonRow(0f, -400f, 42f, 14f,
+                    ("NEW FIGHT", NeonPalette.Amber, (System.Action)(() => _online.CreateRoom(_onlineTitle)), 200f),
+                    (_onlineTitle ? "TITLE FIGHT · 5 ROUNDS" : "3 ROUNDS", NeonPalette.Bright, (System.Action)(() => _onlineTitle = !_onlineTitle), 240f),
+                    ("BACK", NeonPalette.Bright, (System.Action)CloseOnline, 140f));
+                DrawLobbyHint("CLICK A FIGHT TO JOIN IT  ·  KEYS WORK TOO: ARROWS, ENTER, N, T, ESC");
                 return;
             }
 
             _canvas.Text(room.Config.Title ? "TITLE FIGHT  ·  5 ROUNDS" : "3 ROUNDS", new Vector2(0f, max.y - 40f), 14f, NeonPalette.Amber, TextAlign.Center, 0.3f);
+            int mine = _online.MySeat;
+            bool waiting = !_online.Fighting;
             for (int i = 0; i < 2; i++)
             {
                 SeatInfo s = room.Seats.Length > i ? room.Seats[i] : new SeatInfo();
                 float x = i == 0 ? -300f : 300f;
                 Color team = NeonPalette.Teams[i];
-                _canvas.Text(i == 0 ? "RED CORNER  (1)" : "BLUE CORNER  (2)", new Vector2(x, 160f), 13f, team, TextAlign.Center, 0.3f);
+                Rect corner = Box(x, 100f, 460f, 200f);
+                bool canTake = waiting && !s.Taken;
+                if (canTake && Hover(corner)) _canvas.FillRect(corner.min, corner.max, NeonPalette.WithAlpha(team, 0.1f));
+                _canvas.Rect(corner.min, corner.max, 1.5f, NeonPalette.WithAlpha(team, 0.5f), 0.3f);
+                _canvas.Text(i == 0 ? "RED CORNER" : "BLUE CORNER", new Vector2(x, 160f), 13f, team, TextAlign.Center, 0.3f);
                 _canvas.Text(s.Taken ? s.Name.ToUpperInvariant() : "THE COMPUTER", new Vector2(x, 100f), 26f, s.Taken ? NeonPalette.Bright : NeonPalette.TextDim, TextAlign.Center, 0.6f);
                 if (s.Taken) _canvas.Text(s.Ready ? "READY" : s.Connected ? "NOT READY" : "AWAY", new Vector2(x, 60f), 12f, s.Ready ? NeonPalette.Teams[0] : NeonPalette.TextDim, TextAlign.Center, 0.2f);
                 if (s.Taken && s.UserId == _online.MyUserId) _canvas.Text("YOU", new Vector2(x, 30f), 10f, NeonPalette.Amber, TextAlign.Center, 0.2f);
+                else if (canTake) _canvas.Text("CLICK TO TAKE THIS CORNER", new Vector2(x, 30f), 10f, team, TextAlign.Center, 0.2f);
+                int seat = i;
+                if (canTake) HitArea(corner, () => _online.TakeSeat(seat));
             }
             _canvas.Text($"{room.Watchers} WATCHING", new Vector2(0f, -60f), 11f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
             if (room.LastReason.Length > 0) _canvas.Text("LAST FIGHT: " + room.LastReason, new Vector2(0f, -110f), 13f, NeonPalette.Text, TextAlign.Center, 0.2f);
             if (_online.Fighting) _canvas.Text("THE FIGHT IS ON", new Vector2(0f, -170f), 18f, NeonPalette.Red, TextAlign.Center, 0.6f);
-            string host = _online.IsHost && !_online.Fighting ? "  ·  ENTER START  ·  T TITLE FIGHT" : "";
-            DrawLobbyHint(_online.Fighting ? "ENTER  BACK TO THE FIGHT  ·  ESC LEAVE THE ROOM"
-                : _online.Mirror != null && _online.Mirror.Match == _match && _match.IsOver && !_online.IsHost ? "ENTER  THE LAST FIGHT  ·  1 / 2 TAKE A CORNER  ·  L LEAVE IT  ·  R READY  ·  ESC LEAVE THE ROOM"
-                : $"1 / 2 TAKE A CORNER  ·  L LEAVE IT  ·  R READY{host}  ·  ESC LEAVE THE ROOM");
+
+            var buttons = new System.Collections.Generic.List<(string, Color, System.Action, float)>();
+            bool lastFight = _online.Mirror != null && _online.Mirror.Match == _match;
+            if (lastFight && (_online.Fighting || _match.IsOver))
+                buttons.Add((_online.Fighting ? "BACK TO THE FIGHT" : "THE LAST FIGHT", NeonPalette.Amber, () => _screen = Screen.Fight, 220f));
+            if (waiting && mine >= 0)
+            {
+                buttons.Add((_online.MeReady ? "NOT READY" : "READY", NeonPalette.Teams[0], () => _online.SetReady(!_online.MeReady), 150f));
+                buttons.Add(("LEAVE THE CORNER", NeonPalette.Bright, _online.LeaveSeat, 200f));
+            }
+            if (waiting && _online.IsHost)
+            {
+                buttons.Add((room.Config.Title ? "TITLE FIGHT" : "3 ROUNDS", NeonPalette.Bright, () => _online.SetTitle(!room.Config.Title), 160f));
+                buttons.Add(("START", NeonPalette.Amber, _online.Start, 130f));
+            }
+            buttons.Add(("LEAVE THE ROOM", NeonPalette.Bright, _online.LeaveRoom, 180f));
+            ButtonRow(0f, -260f, 42f, 12f, buttons.ToArray());
+            if (waiting && _online.IsHost) DrawLobbyHint("START WHEN EVERY CORNER IS READY  ·  AN EMPTY CORNER IS THE COMPUTER'S");
         }
 
         private void DrawLobbyHint(string text) =>
