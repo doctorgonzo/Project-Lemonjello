@@ -321,6 +321,57 @@ Perfect blocks, weaving, counter-striking and stunned states. All four sit on co
 - **Shown**: the ref's calls mid-screen (BREAK!, TIME!, WARNING, POINT DEDUCTED, DISQUALIFIED, the doctor), the book under each fighter (warned, points off, one from DQ, cut), commentary, sounds, DQ/NC/TD results, and fair-play rows in the report. Protocol 11 carries the new orders. The live server needs a restart for it.
 - Checked in SimRunner `punch-fouls` (`punch-p10` prints the numbers).
 
+## Phase 11 plan: spectator mode and betting (designer asked 2026-12-17)
+
+Watch fights you aren't coaching and bet on them with play money. During each round a ringside bookie asks a quick "flash bet" question; lock in an answer before time runs out to win a bonus.
+
+### Calls made (designer, 2026-12-17)
+- **Currency**: persistent play-money chips, saved between sessions. Going broke gets a small daily top-up. Never real money: nothing to buy, nothing to cash out.
+- **Flash bets**: asked by an original bookie character at ringside. Questions come from templates built on live stats, so every one can be settled from the sim and costs nothing to run.
+- **Fights**: a rolling card of AI-vs-AI fights, plus live online fights (watchers already exist from phase 8).
+- **Odds**: simulated, not invented. Pre-fight odds come from simulating the matchup many times. Between rounds the prices move, re-simulated from the fight's current state (the snapshot code from phase 8 makes this cheap). Markets: winner, method, round.
+
+### Proposed (designer to confirm or change)
+- **Wallet**: 1,000 chips to start. A daily top-up to 200 if you're below that. Minimum bet 10. Offline it lives in a local save (like the career). Signed in, it lives on the server with your account, so online bets settle there and can't be edited locally. Both show the same number once you sign in.
+- **Pricing**: before the bell, 400 sims of the matchup, run off the main thread. A 5% house margin, so blind betting slowly loses. Markets:
+  - Winner (draw included)
+  - Method: KO/TKO, decision, or DQ / no contest / technical decision
+  - Round group: early, middle, late, or goes the distance
+- **Live prices**: in each break, 200 sims from the current state, and the board updates. Betting opens during the break and closes at the bell; nothing is taken mid-round except flash bets.
+- **Flash bets**:
+  - One a round, asked about 30 s in, with 10 s to lock in. They settle at the bell.
+  - Free to enter. A right answer pays bonus chips scaled by how unlikely it was, priced by 100 quick sims from that moment.
+  - Questions:
+    - Who lands more hooks / body shots / jabs this round?
+    - Will anyone go down this round?
+    - Who lands the next haymaker?
+    - Will the ref warn anyone this round?
+    - Will he land 10 or more this round?
+    - Does the cut get worse?
+  - A question is never asked when its answer is already settled or nearly certain.
+- **The bookie**: an original character with a name, a look in the crowd, an 8-bit voice and a few lines of patter. The name is the designer's call; I'll offer options.
+- **The AI card**: a rolling card of 5 fights from the ladder rivals and generated fighters, with refs of every kind.
+  - Before each fight: the tale of the tape (record, style, scouting, the ref).
+  - During it, you hear both corners' barks (already there).
+  - Speed buttons to skip ahead; bets on a skipped round still settle.
+- **Online**: watchers bet on live fights with server-held chips. The server prices and settles them (it runs the real fight, so nobody can cheat by being a step ahead). The two coaches can't bet on their own fight, and they can't see watchers' bets.
+- **Clickable everything**: bet slip, stake buttons, flash answers (the keys 1, 2 and 3 work too).
+- **Stats**: a betting record (won, lost, biggest hit) and, signed in, a bankroll leaderboard.
+
+### How it lands (each step checked in SimRunner before the next)
+1. **Engine-free betting core**: wallet, markets, odds from sims (off-thread, deterministic per seed), and settlement for every market and flash bet. Betting never touches the fight's own state or RNG.
+2. **Flash bet templates** with live pricing from the snapshot, and the "never ask a settled question" rule.
+3. **Spectator mode in the viewer**: the card, the tale of the tape, the bet board and slip, flash bet prompts, results and the betting record.
+4. **The bookie**: his look, voice and patter.
+5. **Online**: protocol 12 for bets; the server prices, holds chips and settles; the leaderboard.
+6. **Checks**:
+   - Calibration: sim odds match outcomes within tolerance over many fights.
+   - Every market settles correctly, including DQ, no contest and technical decision.
+   - A blind bettor loses about 5%.
+   - Flash questions are never already settled.
+   - The wallet survives a restart.
+   - Betting leaves the fight unchanged (same state hash).
+
 ## Risks
 - **Shouted speech** trips up recognition. The keyword fallback and the on-screen "HEARD" line keep it honest.
 - **Translator latency** (about 1 s). The keyword path applies common orders instantly while the AI refines them.
