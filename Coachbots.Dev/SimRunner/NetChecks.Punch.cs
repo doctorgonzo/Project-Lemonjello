@@ -46,6 +46,15 @@ namespace Coachbots.Dev
                     using var auth2 = new AuthClient(server.HttpBase);
                     PunchWalletRestartCheck(check, server, auth2, chips).GetAwaiter().GetResult();
                 }
+                server?.Dispose();
+                Step("a server whose fight breaks part-way");
+                server = ServerProcess.Start(oauth, data.Path, out why, ServerProcess.SharedFlags + " --punch-fail-at 200");
+                check($"the Punch! test server starts with a fault planted{(server == null ? ": " + why : "")}", server != null);
+                if (server != null)
+                {
+                    using var auth3 = new AuthClient(server.HttpBase);
+                    PunchFaultCheck(check, server, auth3).GetAwaiter().GetResult();
+                }
             }
             catch (Exception e) { check($"Punch! online checks ran without an exception ({e.GetType().Name}: {e.Message})", false); }
             finally { server?.Dispose(); }
@@ -255,6 +264,34 @@ namespace Coachbots.Dev
                         break;
                 }
             }
+        }
+
+        /// <summary>An error in the fight's loop calls the fight off; the room lives, says why, and can start another.</summary>
+        private static async Task PunchFaultCheck(Action<string, bool> check, ServerProcess server, AuthClient auth)
+        {
+            await using var annC = await TestClient.Connect(server.WsUrl, await Dev(auth, "AnnF"));
+            await using var benC = await TestClient.Connect(server.WsUrl, await Dev(auth, "BenF"));
+            annC.Send(Codec.CreateRoom(new RoomConfig { Mode = GameMode.Punch, Robots = 2, Speed = 20f }));
+            RoomStateInfo room = await annC.Room();
+            benC.Send(Codec.Watch(room.Id)); await benC.Room();
+            benC.Send(Codec.TakeSeat(1)); await annC.Room(s => s.Seats[1].Taken);
+            var ann = new PunchView(annC, "Ann");
+            async Task Begin()
+            {
+                annC.Send(Codec.SetReady(true)); benC.Send(Codec.SetReady(true));
+                await ann.Until(v => v.Room != null && v.Room.Seats.All(s => s.Ready), 10);
+                annC.Send(Codec.StartMatch());
+                await ann.Until(v => v.Clock != null && v.Clock.Phase == PunchRoomPhase.PreFight && v.Room.State == 1, 10);
+                annC.Send(Codec.SetReady(true)); benC.Send(Codec.SetReady(true));
+            }
+            await Begin();
+            bool fought = await ann.Until(v => v.Clock != null && v.Clock.Phase == PunchRoomPhase.Fighting, 15);
+            bool off = await ann.Until(v => v.Room.State == 0, 15);
+            string why = ann.Room?.LastReason ?? "";
+            int before = ann.Starts;
+            await Begin();
+            bool again = ann.Starts > before && await ann.Until(v => v.Clock.Phase == PunchRoomPhase.Fighting && v.Clock.Tick > 400, 15);
+            check($"a fight that breaks on the server is called off (\"{why}\"), and the same room fights again", fought && off && why.Contains("called off") && again);
         }
 
         private static async Task PunchNetChecks(Action<string, bool> check, ServerProcess server, AuthClient auth)

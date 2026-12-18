@@ -81,9 +81,10 @@ THE THREE GAMES
            bought or cashed out.
 
            Voice orders use Windows' own speech recognition. If
-           the game says voice is off, turn it on in Windows:
-           Settings > Privacy & security > Speech > Online speech
-           recognition. With that on, Windows sends what you say
+           the game says it's off, click TURN ON VOICE, which
+           opens the setting in Windows (Settings > Privacy &
+           security > Speech > Online speech recognition).
+           With that on, Windows sends what you say
            to Microsoft to turn it into text.
 
            Online, watchers of your fight can hear your voice

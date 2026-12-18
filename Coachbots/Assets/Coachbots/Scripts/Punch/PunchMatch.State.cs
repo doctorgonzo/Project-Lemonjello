@@ -18,9 +18,9 @@ namespace Coachbots.Punch
             foreach (PunchFighter f in _f)
             {
                 w.Write(f.Position.X); w.Write(f.Position.Y);
-                WriteOrders(w, f.Orders);
+                f.Orders.Write(w);
                 w.Write(f.PendingOrders != null);
-                if (f.PendingOrders != null) WriteOrders(w, f.PendingOrders);
+                if (f.PendingOrders != null) f.PendingOrders.Write(w);
                 w.Write(f.PendingAt); w.Write(f.LastOrderTick);
                 w.Write(f.Health); w.Write(f.Stamina);
                 for (int s = 0; s < 2; s++) { w.Write(f.Eye[s]); w.Write(f.Cheek[s]); w.Write(f.Ribs[s]); }
@@ -79,8 +79,8 @@ namespace Coachbots.Punch
             foreach (PunchFighter f in _f)
             {
                 f.Position = new CVec(r.ReadSingle(), r.ReadSingle());
-                f.Orders = ReadOrders(r);
-                f.PendingOrders = r.ReadBoolean() ? ReadOrders(r) : null;
+                f.Orders = PunchOrders.Read(r);
+                f.PendingOrders = r.ReadBoolean() ? PunchOrders.Read(r) : null;
                 f.PendingAt = r.ReadInt32(); f.LastOrderTick = r.ReadInt32();
                 f.Health = r.ReadSingle(); f.Stamina = r.ReadSingle();
                 for (int s = 0; s < 2; s++) { f.Eye[s] = r.ReadSingle(); f.Cheek[s] = r.ReadSingle(); f.Ribs[s] = r.ReadSingle(); }
@@ -121,24 +121,5 @@ namespace Coachbots.Punch
             foreach (PunchFighter f in _f) { f.ComboLeft = Math.Clamp(r.ReadInt32(), 0, PunchOrders.MaxPattern); f.ComboStep = Math.Clamp(r.ReadInt32(), 0, PunchOrders.MaxPattern); }
             Crowd.SkipTo(_events.Count);
         }
-
-        private static void WriteOrders(BinaryWriter w, PunchOrders o)
-        {
-            w.Write((byte)o.Guard); w.Write((byte)o.Aggression); w.Write((byte)o.Target); w.Write((byte)o.Range);
-            w.Write((byte)o.Tempo); w.Write((byte)o.Focus); w.Write(o.GetUpAtCount); w.Write((byte)o.Head);
-            w.Write((byte)o.Dirty); w.Write((byte)o.Foul); w.Write((byte)o.Complain); w.Write(o.Showboat);
-            w.Write((byte)o.Combo); w.Write(o.Pattern);
-        }
-
-        private static PunchOrders ReadOrders(BinaryReader r) => new PunchOrders
-        {
-            Guard = (Guard)Math.Min(r.ReadByte(), (byte)2), Aggression = (Aggression)Math.Min(r.ReadByte(), (byte)4),
-            Target = (Target)Math.Min(r.ReadByte(), (byte)4), Range = (RangePref)Math.Min(r.ReadByte(), (byte)2),
-            Tempo = (Tempo)Math.Min(r.ReadByte(), (byte)2), Focus = (Focus)Math.Min(r.ReadByte(), (byte)Focus.CounterAny), GetUpAtCount = Math.Clamp(r.ReadInt32(), 0, 9),
-            Head = (HeadMove)Math.Min(r.ReadByte(), (byte)HeadMove.Weave),
-            Dirty = (DirtyLevel)Math.Min(r.ReadByte(), (byte)DirtyLevel.Dirty), Foul = (FoulKind)Math.Min(r.ReadByte(), (byte)FoulKind.Any),
-            Complain = (FoulKind)Math.Min(r.ReadByte(), (byte)FoulKind.Any), Showboat = r.ReadBoolean(),
-            Combo = (ComboStyle)Math.Min(r.ReadByte(), (byte)ComboStyle.Combos), Pattern = PunchOrders.CleanPattern(r.ReadInt32()),
-        };
     }
 }

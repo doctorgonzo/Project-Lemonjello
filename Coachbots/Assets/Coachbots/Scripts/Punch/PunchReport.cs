@@ -115,8 +115,46 @@ namespace Coachbots.Punch
             else if (o.Tempo == Tempo.Slow) chips.Add("SLOW");
             string focus = FocusName(o.Focus);
             if (focus != null) chips.Add(focus);
+            if (o.Dirty != DirtyLevel.Clean) chips.Add((o.Dirty == DirtyLevel.Dirty ? "FIGHT DIRTY" : "SNEAKY FOULS") + (o.Foul != FoulKind.Any && o.Foul != FoulKind.None ? ": " + FoulWord(o.Foul) : ""));
+            if (o.Showboat) chips.Add("SHOWBOAT");
             if (o.GetUpAtCount > 0) chips.Add($"UP AT {o.GetUpAtCount}");
             return chips;
+        }
+
+        private static string FoulWord(FoulKind f) => f switch
+        {
+            FoulKind.LowBlow => "LOW BLOWS",
+            FoulKind.Headbutt => "HEADBUTTS",
+            FoulKind.Rabbit => "RABBIT PUNCHES",
+            FoulKind.HoldHit => "HOLD AND HIT",
+            FoulKind.Late => "LATE SHOTS",
+            _ => "HOLDING",
+        };
+
+        /// <summary>
+        /// The card for a fighter as he is now: each chip, and whether his body can do it. He was told to bob and weave
+        /// but his legs are gone, or to keep busy with cracked ribs: the order stands, and the card shows it isn't happening.
+        /// </summary>
+        public static List<(string text, bool able)> CardChips(PunchMatch m, int fighter)
+        {
+            PunchFighter f = m.Fighters[fighter];
+            PunchOrders o = f.Orders;
+            var cant = new HashSet<string>();
+            void Try(PunchOrders part, bool stopped)
+            {
+                if (!stopped) return;
+                List<string> chips = OrderChips(part);
+                if (part.Aggression != Aggression.Steady) cant.Add(chips[1]);
+                for (int i = 2; i < chips.Count; i++) cant.Add(chips[i]);
+            }
+            void Part(PunchOrders part) => Try(part, PunchVoice.Limit(part, f, m.Config) != null);
+            if (o.Head == HeadMove.Weave) Try(new PunchOrders { Head = HeadMove.Weave }, m.HeadOf(f) != HeadMove.Weave);
+            if (o.Aggression != Aggression.Steady) Part(new PunchOrders { Aggression = o.Aggression });
+            if (o.Tempo != Tempo.Normal) Part(new PunchOrders { Tempo = o.Tempo });
+            if (o.Focus != Focus.None) Part(new PunchOrders { Focus = o.Focus });
+            var card = new List<(string, bool)>();
+            foreach (string c in OrderChips(o)) card.Add((c, !cant.Contains(c)));
+            return card;
         }
 
         private static readonly string[] PatternWords = { "JAB", "CROSS", "HOOK", "RIGHT HOOK", "UPPERCUT", "BODY HOOK", "RIGHT TO THE BODY" };

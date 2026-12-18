@@ -85,6 +85,21 @@ namespace Coachbots.PunchViewer
             StartFight(ladder[next], next == ladder.Count - 1, true);
         }
 
+        // ------------------------------------------------------------ starting over
+
+        private float _newCareerUntil;
+
+        /// <summary>The champion starts again from the bottom of the ladder. It clears what was won, so it asks once more.</summary>
+        private string NewCareerLabel => Time.unscaledTime < _newCareerUntil ? "START OVER?" : "NEW CAREER";
+
+        private void NewCareer()
+        {
+            if (Time.unscaledTime >= _newCareerUntil) { _newCareerUntil = Time.unscaledTime + 4f; return; }
+            _newCareerUntil = 0f;
+            CareerBeaten = 0;
+            StartCareerFight();
+        }
+
         private void StartFight(PunchStyle opponent, bool title, bool career)
         {
             _opponent = opponent;
@@ -119,6 +134,8 @@ namespace Coachbots.PunchViewer
             bool careerOn = _menuItem == MenuItem.Career;
             _canvas.Text(beaten >= ladder.Count ? "CAREER  ·  CHAMPION" : "CAREER", new Vector2(lmin.x + 28f, lmax.y - 40f), 20f, careerOn ? NeonPalette.Amber : NeonPalette.Bright, TextAlign.Left, careerOn ? 0.8f : 0.3f);
             float y = lmax.y - 90f;
+            int about = Mathf.Min(beaten, ladder.Count - 1); // whose scouting shows: the next man's, or the one under the pointer
+            for (int i = 0; i <= beaten && i < ladder.Count; i++) if (_pointerOk && Hover(new Rect(lmin.x, lmax.y - 124f - i * 72f, lmax.x - lmin.x, 72f))) about = i;
             for (int i = 0; i < ladder.Count; i++)
             {
                 PunchStyle s = ladder[i];
@@ -129,9 +146,11 @@ namespace Coachbots.PunchViewer
                 _canvas.Text(locked ? "???" : s.Name + (s.Nickname.Length > 0 ? $"  \"{s.Nickname}\"" : "") + (i == ladder.Count - 1 ? "  ·  TITLE" : ""),
                     new Vector2(lmin.x + 64f, y), 14f, c, TextAlign.Left, next ? 0.4f : 0.1f);
                 if (mark.Length > 0) _canvas.Text(mark, new Vector2(lmax.x - 28f, y), 10f, done ? NeonPalette.Teams[0] : NeonPalette.Amber, TextAlign.Right, 0.2f);
-                if (!locked) _canvas.Text(s.Scouting.ToUpperInvariant(), new Vector2(lmin.x + 64f, y - 20f), 9f, NeonPalette.TextDim, TextAlign.Left, 0f);
+                if (i == about) Wrapped(s.Scouting.ToUpperInvariant(), new Vector2(lmin.x + 64f, y - 20f), 11f, lmax.x - lmin.x - 92f, 16f, NeonPalette.TextDim, TextAlign.Left);
                 y -= 72f;
             }
+
+            if (beaten >= ladder.Count) Button(new Rect(lmax.x - 208f, lmax.y - 56f, 180f, 34f), NewCareerLabel, NeonPalette.Amber, NewCareer, true, 12f);
 
             // Exhibition and back, right.
             Vector2 rmin = new Vector2(40f, -10f), rmax = new Vector2(760f, 250f);
@@ -144,7 +163,7 @@ namespace Coachbots.PunchViewer
             _canvas.Text(pick.Name, new Vector2(rcx, rmax.y - 110f), 22f, NeonPalette.Teams[1], TextAlign.Center, 0.6f);
             Button(Box(rmin.x + 60f, rmax.y - 102f, 56f, 44f), "<", NeonPalette.Teams[1], () => { _menuItem = MenuItem.Exhibition; _exhibitionPick = (_exhibitionPick + choices - 1) % choices; }, true, 20f);
             Button(Box(rmax.x - 60f, rmax.y - 102f, 56f, 44f), ">", NeonPalette.Teams[1], () => { _menuItem = MenuItem.Exhibition; _exhibitionPick = (_exhibitionPick + 1) % choices; }, true, 20f);
-            _canvas.Text(pick.Scouting.ToUpperInvariant(), new Vector2(rcx, rmax.y - 145f), 10f, NeonPalette.TextDim, TextAlign.Center, 0f);
+            Wrapped(pick.Scouting.ToUpperInvariant(), new Vector2(rcx, rmax.y - 143f), 11f, 640f, 16f, NeonPalette.TextDim, TextAlign.Center);
             Button(Box(rcx - 110f, rmax.y - 205f, 230f, 40f), _title ? "TITLE FIGHT · 5 ROUNDS" : "3 ROUNDS", NeonPalette.Bright, () => { _menuItem = MenuItem.Exhibition; _title = !_title; }, true, 11f, _title);
             Button(Box(rcx + 150f, rmax.y - 205f, 160f, 40f), "FIGHT", NeonPalette.Amber, () => StartFight(ExhibitionChoices()[_exhibitionPick], _title, false), true, 16f);
             Vector2 omin = new Vector2(40f, -140f), omax = new Vector2(760f, -40f);
@@ -156,7 +175,7 @@ namespace Coachbots.PunchViewer
             MenuPanel(smin, smax, MenuItem.Spectate, OpenSpectator);
             bool spOn = _menuItem == MenuItem.Spectate;
             _canvas.Text("SPECTATE  ·  THE BOOK", new Vector2(smin.x + 28f, smax.y - 40f), 20f, spOn ? NeonPalette.Amber : NeonPalette.Bright, TextAlign.Left, spOn ? 0.8f : 0.3f);
-            _canvas.Text($"WATCH A CARD OF COMPUTER CORNERS AND BET PLAY CHIPS  ·  YOU HAVE {LoadWallet().Chips:N0}", new Vector2(smin.x + 28f, smax.y - 74f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
+            _canvas.Text($"WATCH, AND BET PLAY CHIPS  ·  YOU HAVE {LoadWallet().Chips:N0}", new Vector2(smin.x + 28f, smax.y - 74f), 10f, NeonPalette.Text, TextAlign.Left, 0.1f);
             Vector2 bmin = new Vector2(40f, -440f), bmax = new Vector2(760f, -280f);
             MenuPanel(bmin, bmax, MenuItem.Back, () => PunchLaunch.BackToArena());
             bool backOn = _menuItem == MenuItem.Back;
@@ -174,7 +193,7 @@ namespace Coachbots.PunchViewer
         private void MenuPanel(Vector2 min, Vector2 max, MenuItem item, System.Action action)
         {
             Rect r = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
-            if (Hover(r)) _menuItem = item;
+            if (_pointerMoved && Hover(r)) _menuItem = item;
             Panel(min, max);
             if (_menuItem == item) _canvas.Rect(min, max, 2.5f, NeonPalette.WithAlpha(NeonPalette.Amber, 0.8f), 0.8f);
             if (action != null) HitArea(r, action);
@@ -232,8 +251,8 @@ namespace Coachbots.PunchViewer
             if (left <= 0f) return;
             float a = Mathf.Clamp01(left / 0.5f);
             Vector2 at = new Vector2(HalfW - 330f, 250f);
-            _canvas.Text("THEIR CORNER", at + new Vector2(0f, 24f), 9f, NeonPalette.WithAlpha(NeonPalette.TextDim, a), TextAlign.Center, 0f);
-            _canvas.Text("\"" + _rivalBark + "\"", at, 15f, NeonPalette.WithAlpha(NeonPalette.Teams[1], a), TextAlign.Center, 0.6f * a);
+            _canvas.Text(Coaching ? "THEIR CORNER" : _me == 0 ? "BLUE CORNER" : "RED CORNER", at + new Vector2(0f, 24f), 9f, NeonPalette.WithAlpha(NeonPalette.TextDim, a), TextAlign.Center, 0f);
+            _canvas.Text("\"" + _rivalBark + "\"", at, 15f, NeonPalette.WithAlpha(NeonPalette.Teams[1 - _me], a), TextAlign.Center, 0.6f * a);
         }
 
         /// <summary>The scouting card in the pre-fight corner.</summary>
@@ -241,18 +260,18 @@ namespace Coachbots.PunchViewer
         {
             Panel(min, max);
             float x = min.x + 24f, y = max.y - 34f;
-            _canvas.Text("SCOUTING", new Vector2(x, y), 13f, NeonPalette.Teams[1], TextAlign.Left, 0.4f);
+            _canvas.Text("SCOUTING", new Vector2(x, y), 13f, NeonPalette.Teams[1 - _me], TextAlign.Left, 0.4f);
             _canvas.Text(_opponent.Name, new Vector2(x, y - 36f), 18f, NeonPalette.Bright, TextAlign.Left, 0.4f);
             y -= 70f;
-            foreach (string w in Wrap(_opponent.Scouting.ToUpperInvariant(), 11f, max.x - min.x - 48f)) { _canvas.Text(w, new Vector2(x, y), 11f, NeonPalette.Text, TextAlign.Left, 0.1f); y -= 18f; }
+            foreach (string w in Wrap(_opponent.Scouting.ToUpperInvariant(), 11f, max.x - min.x - 48f)) { _canvas.Text(w, new Vector2(x, y), 11f, NeonPalette.Text, TextAlign.Left, 0.1f); y -= Row(18f); }
             if (_match.Ref != null)
             {
                 // Phase 10: who's reffing, and what that means.
                 y -= 10f;
-                _canvas.Text($"REFEREE: {_match.Ref.Name}", new Vector2(x, y), 11f, NeonPalette.Amber, TextAlign.Left, 0.2f); y -= 18f;
-                foreach (string w in Wrap(PunchReferee.Describe(_match.Ref.Kind), 10f, max.x - min.x - 48f)) { _canvas.Text(w, new Vector2(x, y), 10f, NeonPalette.TextDim, TextAlign.Left, 0f); y -= 16f; }
+                _canvas.Text($"REFEREE: {_match.Ref.Name}", new Vector2(x, y), 11f, NeonPalette.Amber, TextAlign.Left, 0.2f); y -= Row(18f);
+                foreach (string w in Wrap(PunchReferee.Describe(_match.Ref.Kind), 10f, max.x - min.x - 48f)) { _canvas.Text(w, new Vector2(x, y), 10f, NeonPalette.TextDim, TextAlign.Left, 0f); y -= Row(16f); }
             }
-            _canvas.Text(_title ? "TITLE FIGHT  ·  5 ROUNDS" : $"{_match.RoundsTotal} ROUNDS", new Vector2(x, min.y + 20f), 10f, NeonPalette.Amber, TextAlign.Left, 0.2f);
+            _canvas.Text(_title ? "TITLE FIGHT  ·  5 ROUNDS" : $"{_match.RoundsTotal} ROUNDS", new Vector2(max.x - 24f, max.y - 34f), 11f, NeonPalette.Amber, TextAlign.Right, 0.2f);
         }
 
         // ------------------------------------------------------------ career result

@@ -18,6 +18,8 @@ namespace Coachbots.PunchViewer
         private readonly List<(Rect rect, Action action)> _hits = new List<(Rect, Action)>();
         private Vector2 _pointer;
         private bool _pointerOk;
+        /// <summary>The mouse moved this frame. Menus follow the pointer only then, so one lying still doesn't fight the arrow keys.</summary>
+        private bool _pointerMoved;
         private Rect _talkRect;
         /// <summary>The talk button was pressed this frame / is the one holding the line open.</summary>
         private bool _talkPress, _talkByMouse;
@@ -27,8 +29,11 @@ namespace Coachbots.PunchViewer
         {
             Mouse m = Mouse.current;
             _pointerOk = m != null && _cam != null;
+            _pointerMoved = false;
             if (!_pointerOk) return;
+            Vector2 was = _pointer;
             _pointer = _cam.ScreenToWorldPoint(m.position.ReadValue());
+            _pointerMoved = (_pointer - was).sqrMagnitude > 0.5f || m.leftButton.wasPressedThisFrame;
             if (!m.leftButton.wasPressedThisFrame) return;
             if (_talkRect.width > 0f && _talkRect.Contains(_pointer)) { _talkPress = true; return; }
             // The topmost: drawn last, registered last.
@@ -85,8 +90,9 @@ namespace Coachbots.PunchViewer
         /// <summary>The hold-to-talk button, bottom left: press and hold, speak, let go (the same as holding V).</summary>
         private void DrawTalkButton()
         {
-            if (!CanTalk || _voiceUnavailable || (Online && _watching) || _spectating) return;
+            if (!CanTalk || (Online && _watching) || _spectating) return;
             Rect r = new Rect(-HalfW + 40f, -530f, 260f, 74f);
+            if (_voiceUnavailable && !LocalEar.Use) { Button(r, _voiceOffInWindows ? "TURN ON VOICE" : "TRY VOICE AGAIN", NeonPalette.Red, FixVoice, true, 15f); return; }
             _talkRect = r;
             bool live = _voiceHeld;
             bool hover = Hover(r);
@@ -154,7 +160,8 @@ namespace Coachbots.PunchViewer
                 {
                     bool won = _match.Result.Winner == 0;
                     bool champion = won && CareerBeaten >= Punch.PunchOpponents.Ladder().Count;
-                    if (!champion) row.Add((won ? "NEXT FIGHT" : "TRY AGAIN", NeonPalette.Amber, StartCareerFight, 170f));
+                    if (champion) row.Add((NewCareerLabel, NeonPalette.Amber, NewCareer, 200f));
+                    else row.Add((won ? "NEXT FIGHT" : "TRY AGAIN", NeonPalette.Amber, StartCareerFight, 170f));
                 }
                 else if (_spectating) row.Add((_cardIndex + 1 < _card.Count ? $"NEXT FIGHT ({_cardIndex + 2} OF {_card.Count})" : "A NEW CARD", NeonPalette.Amber, NextOnCard, 260f));
                 else row.Add(("REMATCH", NeonPalette.Amber, Rematch, 150f));

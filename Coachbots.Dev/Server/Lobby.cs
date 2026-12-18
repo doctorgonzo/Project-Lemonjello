@@ -56,6 +56,8 @@ namespace Coachbots.Server
         /// <summary>Punch! play-money wallets per account (phase 11); in memory unless Program gives it the data folder.</summary>
         public PunchWallets Wallets { get; set; } = new PunchWallets(null, null);
         public float PunchBreakSeconds { get; set; }
+        /// <summary>Checks only (--dev-auth): a Punch! fight throws at this tick, to see the room survive it. 0: never.</summary>
+        public int PunchFailAt { get; set; }
         public float SalvoClockSeconds { get; set; } = 15f;
         public float SalvoGraceSeconds { get; set; } = 4f;
         public float SalvoShopSeconds { get; set; } = 30f;

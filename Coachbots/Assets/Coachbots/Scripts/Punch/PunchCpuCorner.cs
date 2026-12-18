@@ -20,6 +20,12 @@ namespace Coachbots.Punch
         private int _complainedAt = -1;
         /// <summary>The other corner's plan as it stood in the round just fought (the mirror copies it).</summary>
         private PunchOrders _theirsLastRound;
+        /// <summary>The plan he's meant to be on: the round's, with what the corner has changed since. What was shouted about a
+        /// stun isn't part of it.</summary>
+        private PunchOrders _standing;
+        /// <summary>A stun's orders ("tie him up", "finish him") are in force; and when the heads cleared (-1: they haven't).</summary>
+        private bool _panicked;
+        private int _clearSince = -1;
 
         public PunchCpuCorner(int fighter, PunchStyle style, int seed)
         {
@@ -47,6 +53,7 @@ namespace Coachbots.Punch
                 plan.Guard = Guard.High; plan.Focus = Focus.ClinchWhenHurt;
                 if (plan.Aggression > Aggression.Steady) plan.Aggression = Aggression.Steady;
             }
+            _standing = plan.Clone(); _panicked = false; _clearSince = -1;
             _clinchCalled = _goCalled = _elbowsCalled = _handsCalled = _finishCalled = _saveCalled = false;
             _nextBarkTick = m.Tick + 6 * m.Config.TickRate;
             bark = Bark(plan);
@@ -66,12 +73,14 @@ namespace Coachbots.Punch
             // A stun can't wait for the next bark: the moment decides the fight (phase 9). Even the mirror shouts these.
             PunchOrders now = (me.PendingOrders ?? me.Orders).Clone();
             now.Complain = FoulKind.None; // words for the ref are said once
+            _standing ??= now.Clone(); // (nobody asked for a round plan first)
             if (me.Stunned && !_saveCalled)
             {
                 now.Focus = Focus.ClinchWhenHurt; now.Guard = Guard.High;
                 if (now.Aggression > Aggression.Patient) now.Aggression = Aggression.Survive;
                 PunchOrders saved = Shout(m, now, L("Tie him up! Hold on!", "T AY1 _ HH IH M _ AH1 P _ _ HH OW1 L D _ AA1 N"), out bark);
                 _saveCalled = saved != null; // the cooldown may hold it: try again next tick
+                _panicked |= _saveCalled;
                 return saved;
             }
             if (them.Stunned && !_finishCalled && !me.Stunned)
@@ -79,7 +88,23 @@ namespace Coachbots.Punch
                 now.Focus = Focus.GoForKO; if (now.Aggression < Aggression.Pressure) now.Aggression = Aggression.Pressure;
                 PunchOrders finish = Shout(m, now, L("He's hurt! Finish him!", "HH IY Z _ HH ER1 T _ _ F IH1 N IH SH _ HH IH M"), out bark);
                 _finishCalled = finish != null;
+                _panicked |= _finishCalled;
                 return finish;
+            }
+            // Both heads clear for a moment: back to the plan. (Those orders used to stand for the rest of the round, so a
+            // body puncher stunned once head-hunted or clung on till the bell.) The mirror goes back to his copy too.
+            _clearSince = me.Stunned || them.Stunned ? -1 : _clearSince < 0 ? m.Tick : _clearSince;
+            if (_panicked && _clearSince >= 0 && m.Tick - _clearSince >= (int)(c.CornerSettleSeconds * c.TickRate))
+            {
+                PunchOrders back = _standing.Clone();
+                back.Complain = FoulKind.None;
+                if (m.GiveOrders(_fighter, back, out _))
+                {
+                    _panicked = false;
+                    _nextBarkTick = m.Tick + 6 * c.TickRate;
+                    bark = L("Back to work!", "B AE1 K _ T UW _ W ER1 K");
+                    return back;
+                }
             }
             // A foul on its fighter: the corner's at the ref right away (phase 10), seen or not.
             FoulKind foul = FoulKind.None;
@@ -96,7 +121,7 @@ namespace Coachbots.Punch
                     if (m.GiveOrders(_fighter, now, out _)) { bark = AtTheRef(foul); return now; }
                 }
             }
-            if (m.Tick < _nextBarkTick || _style.Mirror) return null;
+            if (m.Tick < _nextBarkTick || _style.Mirror || _panicked) return null;
             // Phase 12: a showman's corner lets him play to the crowd when he's well ahead, and reins him in when he isn't.
             if (_style.Showboat)
             {
@@ -106,6 +131,7 @@ namespace Coachbots.Punch
                     now.Showboat = want;
                     if (m.GiveOrders(_fighter, now, out _))
                     {
+                        _standing = now.Clone();
                         _nextBarkTick = m.Tick + 8 * c.TickRate;
                         bark = want ? L("He's got nothing! Give 'em a show!", "HH IY Z _ G AA1 T _ N AH1 TH IH NG _ _ G IH1 V _ EH M _ AH _ SH OW1")
                                     : L("Enough! Hands up and fight!", "IH N AH1 F _ _ HH AE1 N D Z _ AH1 P _ AE N D _ F AY1 T");
@@ -136,6 +162,7 @@ namespace Coachbots.Punch
             }
             else return null;
             if (!m.GiveOrders(_fighter, now, out _)) return null;
+            _standing = now.Clone();
             _nextBarkTick = m.Tick + 15 * c.TickRate;
             bark = Bark(now);
             return now;
@@ -160,6 +187,12 @@ namespace Coachbots.Punch
             return now;
         }
 
+        /// <summary>What an ordinary corner might ask for on top of the plan. (Combinations aren't here: whose corner calls them is the designer's to say.)</summary>
+        private static readonly Focus[] Focuses =
+        {
+            Focus.CounterRight, Focus.WorkJab, Focus.GoForKO, Focus.ClinchWhenHurt, Focus.CircleRight, Focus.StayOffRopes, Focus.Parry, Focus.CounterJab, Focus.CounterHook,
+        };
+
         private PunchOrders RandomPlan()
         {
             var o = new PunchOrders
@@ -170,7 +203,9 @@ namespace Coachbots.Punch
                 Range = (RangePref)_rng.Next(3),
                 Tempo = (Tempo)_rng.Next(3),
             };
-            if (_rng.Next(3) == 0) o.Focus = (Focus)(1 + _rng.Next(4));
+            if (_rng.Next(3) == 0) o.Focus = Focuses[_rng.Next(Focuses.Length)];
+            int head = _rng.Next(6);
+            if (head == 0) o.Head = HeadMove.Weave; else if (head == 1) o.Head = HeadMove.Still;
             return o;
         }
 
@@ -193,6 +228,11 @@ namespace Coachbots.Punch
                 case Focus.CounterHook: return L("Under the hook and back!", "AH1 N D ER _ DH AH _ HH UH1 K _ AH N D _ B AE1 K");
                 case Focus.CounterAny: return L("Make him miss! Make him pay!", "M EY1 K _ HH IH M _ M IH1 S _ _ M EY1 K _ HH IH M _ P EY1");
             }
+            // The mirror can be handed these by your own corner: they're told like the rest.
+            if (p.Combo == ComboStyle.Combos) return L("Punches in bunches!", "P AH1 N CH IH Z _ IH N _ B AH1 N CH IH Z");
+            if (p.Combo == ComboStyle.Singles) return L("One at a time! Make it count!", "W AH1 N _ AE T _ AH _ T AY1 M _ _ M EY1 K _ IH T _ K AW1 N T");
+            if (p.Dirty != DirtyLevel.Clean) return L("Rough him up!", "R AH1 F _ HH IH M _ AH1 P");
+            if (p.Showboat) return L("Give 'em a show!", "G IH1 V _ EH M _ AH _ SH OW1");
             if (p.Head == HeadMove.Weave) return L("Move your head!", "M UW1 V _ Y AO R _ HH EH1 D");
             if (p.Head == HeadMove.Still) return L("Plant your feet!", "P L AE1 N T _ Y AO R _ F IY1 T");
             if (p.Guard == Guard.Low && p.Target != Target.Body && p.Aggression < Aggression.Pressure) return L("Elbows in! Protect the body!", "EH1 L B OW Z _ IH1 N _ _ P R AH T EH1 K T _ DH AH _ B AA1 D IY");

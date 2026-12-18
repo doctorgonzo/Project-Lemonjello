@@ -20,6 +20,7 @@ namespace Coachbots.Dev
             CameraMaths(check);
             Fights(check);
             Contact(check);
+            Moves(check);
         }
 
         /// <summary>
@@ -30,9 +31,12 @@ namespace Coachbots.Dev
         {
             int landed = 0, close = 0, blocked = 0, blockedClose = 0, boneBad = 0, frames = 0;
             double sum = 0, worst = 0;
-            foreach (int seed in new[] { 5, 23, 61 })
+            PunchStyle lefty = PunchOpponents.ById("duarte");
+            foreach (int seed in new[] { 5, 23, 61, 77 })
             {
-                var m = new PunchMatch(new PunchConfig(), seed, new PunchOrders { Aggression = Aggression.Pressure }, new PunchOrders { Target = Target.Body });
+                // The last one against a southpaw: his punches come from the other glove.
+                var m = new PunchMatch(new PunchConfig(), seed, new PunchOrders { Aggression = Aggression.Pressure }, new PunchOrders { Target = Target.Body }, false, "A", "B", null, seed == 77 ? lefty : null);
+                Joint GloveOf(int who, Side hand) => (hand == Side.Left) != m.Fighters[who].Style.Southpaw ? Joint.GloveL : Joint.GloveR;
                 var rigs = new[] { new WireRig(0), new WireRig(1) };
                 rigs[0].Other = rigs[1]; rigs[1].Other = rigs[0];
                 int seen = 0;
@@ -53,7 +57,7 @@ namespace Coachbots.Dev
                         {
                             var def = m.Config.Punch(e.Punch);
                             WireRig a = rigs[e.Fighter], d = rigs[1 - e.Fighter];
-                            V3 glove = a.World[(int)(def.Hand == Side.Left ? Joint.GloveL : Joint.GloveR)];
+                            V3 glove = a.World[(int)GloveOf(e.Fighter, def.Hand)];
                             V3 spot = d.World[(int)(def.Zone == Zone.Head ? Joint.Head : Joint.Chest)];
                             float gap = V3.Distance(glove, spot);
                             landed++; sum += gap; worst = Math.Max(worst, gap);
@@ -64,7 +68,7 @@ namespace Coachbots.Dev
                         {
                             var def = m.Config.Punch(e.Punch);
                             WireRig a = rigs[1 - e.Fighter], d = rigs[e.Fighter];
-                            V3 glove = a.World[(int)(def.Hand == Side.Left ? Joint.GloveL : Joint.GloveR)];
+                            V3 glove = a.World[(int)GloveOf(1 - e.Fighter, def.Hand)];
                             float gap = MathF.Min(V3.Distance(glove, d.World[(int)Joint.GloveL]), V3.Distance(glove, d.World[(int)Joint.GloveR]));
                             blocked++; if (gap < 22f) blockedClose++;
                         }
@@ -76,6 +80,60 @@ namespace Coachbots.Dev
             check($"punch view: a punch that lands has its glove on the spot ({100.0 * close / Math.Max(1, landed):0}% within a glove's width, mean {sum / Math.Max(1, landed):0.0} cm)", landed > 100 && close >= landed * 0.95);
             check($"punch view: a blocked punch arrives on the gloves ({100.0 * blockedClose / Math.Max(1, blocked):0}%)", blocked > 30 && blockedClose >= blocked * 0.9);
             check($"punch view: reaching for the target never stretches an arm ({boneBad} of {frames} frames)", boneBad == 0);
+        }
+
+        /// <summary>2026-12-18: feet that step, getting up by way of a knee, a fold for body shots, and how each one stands when it's over.</summary>
+        private static void Moves(Action<string, bool> check)
+        {
+            int planted = 0, slid = 0, stretched = 0, sunk = 0, frames = 0, ups = 0, kneels = 0, folds = 0, ended = 0, endRight = 0, steps = 0;
+            for (int seed = 1; seed <= 24; seed++)
+            {
+                var m = new PunchMatch(new PunchConfig(), seed, new PunchOrders { Aggression = Aggression.Pressure, Target = Target.Body }, new PunchOrders { Aggression = Aggression.AllOut }, false, "A", "B",
+                    null, seed % 2 == 0 ? PunchOpponents.ById("duarte") : null);
+                var rigs = new[] { new WireRig(0), new WireRig(1) };
+                rigs[0].Other = rigs[1]; rigs[1].Other = rigs[0];
+                var feet = new V3[4]; var was = new bool[4]; var wasDown = new bool[2]; var rising = new int[2];
+                int over = 0;
+                while (over < 90)
+                {
+                    if (m.IsOver) over++;
+                    else if (m.Phase == PunchPhase.BetweenRounds) { m.StartNextRound(); continue; }
+                    else m.Step();
+                    foreach (WireRig r in rigs) r.Update(m, m.Config.Dt);
+                    foreach (WireRig r in rigs) r.Connect();
+                    frames++;
+                    for (int i = 0; i < 2; i++)
+                    {
+                        WireRig r = rigs[i];
+                        for (int k = 0; k < 2; k++)
+                        {
+                            int id = i * 2 + k;
+                            bool on = r.Planted(k);
+                            if (on && was[id]) { planted++; if (V3.Distance(feet[id], r.Foot(k)) > 0.01f) slid++; }
+                            if (was[id] && !on) steps++;
+                            was[id] = on; feet[id] = r.Foot(k);
+                            Joint hip = k == 0 ? Joint.HipL : Joint.HipR;
+                            if (MathF.Abs(V3.Distance(r.World[(int)hip], r.World[(int)hip + 1]) - WireSkeleton.Thigh) > 0.4f || MathF.Abs(V3.Distance(r.World[(int)hip + 1], r.World[(int)hip + 2]) - WireSkeleton.Shin) > 0.4f) stretched++;
+                        }
+                        for (int j = 0; j < r.World.Length; j++) if (r.World[j].Y < -3f || !r.World[j].IsFinite) { sunk++; break; }
+                        PunchFighter f = m.Fighters[i];
+                        if (wasDown[i] && !f.Down && !m.IsOver) { ups++; rising[i] = 30; }
+                        if (rising[i] > 0 && --rising[i] == 0 && r.Pose.Kneel > 0.5f) kneels++;
+                        if (f.Down && !wasDown[i] && m.Events[m.Events.Count - 1].Type == PunchEventType.Knockdown && m.Events[m.Events.Count - 1].Value > 0.5f) folds++;
+                        wasDown[i] = f.Down;
+                    }
+                }
+                int w = m.Result.Winner;
+                if (w < 0) continue;
+                ended++;
+                V3[] a = rigs[w].World;
+                if (a[(int)Joint.GloveL].Y > a[(int)Joint.Head].Y && a[(int)Joint.GloveR].Y > a[(int)Joint.Head].Y && rigs[1 - w].World[(int)Joint.Head].Y < a[(int)Joint.Head].Y) endRight++;
+            }
+            Console.WriteLine($"  moves: {steps} steps, {planted} planted foot-frames ({slid} slid), {ups} get-ups ({kneels} through a knee), {folds} body knockdowns, {sunk} of {frames} frames under the canvas");
+            check($"punch view: planted feet stay put ({slid} slid of {planted}) and the fighters step ({steps})", slid == 0 && steps > 500);
+            check($"punch view: legs never stretch or go through the canvas ({stretched} stretched, {sunk} sunk)", stretched == 0 && sunk == 0);
+            check($"punch view: getting up goes by way of a knee ({kneels} of {ups})", ups > 5 && kneels >= ups * 0.9f);
+            check($"punch view: at the end the winner's gloves are up and the loser's head is below his ({endRight} of {ended})", ended > 10 && endRight == ended);
         }
 
         private static void Poses(Action<string, bool> check)
@@ -101,6 +159,9 @@ namespace Coachbots.Dev
             check($"punch view: arms and legs keep their length in every pose ({WirePoses.All.Length} poses{(stretched.Count > 0 ? "; off: " + string.Join(", ", stretched) : "")})", stretched.Count == 0);
 
             V3 G(WirePose p, Joint which) { var jj = new V3[(int)Joint.Count]; WireSkeleton.Solve(p, jj); return jj[(int)which]; }
+            V3 fold = G(WirePoses.Crumple, Joint.KneeL), foldR = G(WirePoses.Crumple, Joint.KneeR), foldHand = G(WirePoses.Crumple, Joint.GloveL), kneel = G(WirePoses.Kneel, Joint.KneeR);
+            check($"punch view: folded over he's on both knees and his gloves ({fold.Y:0}, {foldR.Y:0}, {foldHand.Y:0} cm up), and getting up he's on one ({kneel.Y:0})",
+                MathF.Abs(fold.Y) < 9f && MathF.Abs(foldR.Y) < 9f && foldHand.Y > 0f && foldHand.Y < 22f && MathF.Abs(kneel.Y) < 9f);
             V3 guardL = G(WirePoses.GuardNormal, Joint.GloveL), guardR = G(WirePoses.GuardNormal, Joint.GloveR);
             bool jab = G(WirePoses.JabOut, Joint.GloveL).Z > guardL.Z + 25f;
             bool cross = G(WirePoses.CrossOut, Joint.GloveR).Z > guardR.Z + 25f;

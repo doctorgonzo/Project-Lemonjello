@@ -103,6 +103,7 @@ namespace Coachbots.Server
             lobby.Wallets = new PunchWallets(data, logs.CreateLogger("Wallets"), clock);
             lobby.PunchPreFightSeconds = Secs("punch-prefight", 25f);
             lobby.PunchBreakSeconds = Secs("punch-break", new Coachbots.Punch.PunchConfig().BreakSeconds);
+            if (dev && int.TryParse(builder.Configuration["punch-fail-at"], out int failAt)) lobby.PunchFailAt = failAt;
             if (dev && int.TryParse(builder.Configuration["gunner-orders-per-hour"], out int gph) && gph > 0) lobby.GunnerOrders = new OrderLimiter(gph);
             if (fakeOrders) logs.CreateLogger("Orders").LogWarning("Live orders use the fake keyword translator (tests only).");
             if (fakeCoach) logs.CreateLogger("Coach").LogWarning("Code rewrites use the fake coach (tests only).");

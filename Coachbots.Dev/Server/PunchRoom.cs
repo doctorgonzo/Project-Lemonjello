@@ -305,7 +305,7 @@ namespace Coachbots.Server
             SyncOrders(PunchOrdersKind.Stool);
             SendClock();
             OpenBook(); // phase 11: prices for the watchers, off this thread
-            _ = Task.Run(() => RunFight(id));
+            _ = Task.Run(() => Guarded(id));
         }
 
         /// <summary>The bell rings after <paramref name="seconds"/> (game time), later while a fighter is still answering, but never past twice that.</summary>
@@ -317,6 +317,35 @@ namespace Coachbots.Server
         }
 
         private bool Stale(int id) => id != _fightId || _closed;
+
+        /// <summary>
+        /// The fight's loop, watched: an error in it used to end the loop with the room still "fighting", so nobody could
+        /// leave a corner, start again or get their chips back. Now the fight is called off and the room carries on.
+        /// </summary>
+        private async Task Guarded(int id)
+        {
+            try { await RunFight(id).ConfigureAwait(false); }
+            catch (Exception e)
+            {
+                _log.LogError(e, "Room {Id}: the Punch! fight failed", Id);
+                lock (_lock) if (!Stale(id)) CallOff();
+            }
+        }
+
+        /// <summary>Under the lock: no result, bets back, corners open.</summary>
+        private void CallOff()
+        {
+            _state = 0;
+            _phase = PunchRoomPhase.Over;
+            _fightId++; // answers and prices still on their way belong to a fight that's gone
+            _lastWinner = -1; _lastWinnerName = "";
+            _lastReason = "called off: something went wrong on the server";
+            foreach (Corner k in _corners) if (k != null) { k.Request = 0; k.Thinking = false; }
+            foreach (Seat s in _seats) s.Ready = false;
+            try { VoidOpenBets(); }
+            catch (Exception e) { _log.LogError(e, "Room {Id}: couldn't give the bets back", Id); }
+            Changed();
+        }
 
         private async Task RunFight(int id)
         {
@@ -397,6 +426,7 @@ namespace Coachbots.Server
 
         private void StepOnce()
         {
+            if (_lobby.PunchFailAt > 0 && _match.Tick >= _lobby.PunchFailAt) { _lobby.PunchFailAt = 0; throw new InvalidOperationException("--punch-fail-at"); }
             for (int i = 0; i < 2; i++)
             {
                 Corner k = _corners[i];
@@ -488,7 +518,9 @@ namespace Coachbots.Server
                 PunchOrders read = PunchVoice.Keywords(words, now, out PunchReply reply, out bool understood);
                 k.Understood = understood; k.KeywordReply = reply; k.Complained = read.Complain != FoulKind.None;
                 var heard = new PunchCornerInfo { Fighter = seat, Words = words, Between = stool };
-                if (understood && _match.GiveOrders(seat, read, out _) && !stool) heard.Reply = (byte)(PunchVoice.Limit(read, me, _match.Config) ?? reply);
+                PunchReply honest = understood ? PunchVoice.Limit(read, me, _match.Config) ?? reply : reply; // what his body won't let him do comes first, on the stool too
+                k.KeywordReply = honest;
+                if (understood && _match.GiveOrders(seat, read, out _) && !stool) heard.Reply = (byte)honest;
                 ToAll(PunchCodec.Corner(heard));
                 SyncOrders(PunchOrdersKind.Stool);
 
@@ -504,7 +536,7 @@ namespace Coachbots.Server
                 if (refused != null)
                 {
                     k.Thinking = false; k.Request = 0;
-                    if (stool) FighterSays(seat, understood ? reply : PunchReply.SayAgain);
+                    if (stool) FighterSays(seat, understood ? honest : PunchReply.SayAgain);
                     else if (!understood) FighterSays(seat, PunchReply.SayAgain);
                     return refused;
                 }
@@ -574,9 +606,11 @@ namespace Coachbots.Server
                 return;
             }
             PunchOrders ai = PunchVoice.FromWire(k.Basis ?? _match.Fighters[seat].Orders, r.Guard, r.Aggression, r.Target, r.Range, r.Tempo, r.Focus, r.GetUpAt, r.Head, r.Dirty, r.Foul, r.Complain, r.Showboat, r.Combo, r.Pattern);
+            // The bell may have rung while it thought. Right behind an order just given it still goes in; otherwise it's too
+            // late, and it mustn't use up the coach's next shout.
+            if (_phase == PunchRoomPhase.Fighting) { _match.RefineOrders(seat, ai); return; }
             _match.GiveOrders(seat, ai, out _);
-            // The bell may have rung while it thought: then the plan went in as an ordinary shout, and shows when it lands.
-            if (_phase != PunchRoomPhase.Fighting) SyncOrders(PunchOrdersKind.Stool);
+            SyncOrders(PunchOrdersKind.Stool);
             string say = string.IsNullOrWhiteSpace(r.Say) ? PunchVoice.ReplyText(PunchReply.GotIt) : r.Say.Trim();
             if (say.Length > 120) say = say.Substring(0, 120);
             k.Talk.Add(new CornerTurn { Coach = false, Text = say });
@@ -591,9 +625,7 @@ namespace Coachbots.Server
             ToAll(PunchCodec.Corner(new PunchCornerInfo { Fighter = seat, Reply = (byte)reply, Between = stool }));
         }
 
-        private static bool Same(PunchOrders a, PunchOrders b) =>
-            a.Guard == b.Guard && a.Aggression == b.Aggression && a.Target == b.Target && a.Range == b.Range && a.Tempo == b.Tempo && a.Head == b.Head
-            && a.Focus == b.Focus && a.GetUpAtCount == b.GetUpAtCount && a.Dirty == b.Dirty && a.Foul == b.Foul && a.Complain == b.Complain && a.Showboat == b.Showboat && a.Combo == b.Combo && a.Pattern == b.Pattern;
+        private static bool Same(PunchOrders a, PunchOrders b) => a.Complain == b.Complain && a.SamePlan(b);
 
         // ------------------------------------------------------------------ the other games' features
 

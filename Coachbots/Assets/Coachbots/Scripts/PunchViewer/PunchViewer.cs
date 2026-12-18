@@ -11,10 +11,10 @@ using UnityEngine.Rendering.Universal;
 namespace Coachbots.PunchViewer
 {
     /// <summary>
-    /// Punch!'s scene, phase 2 (designer, 2026-12-17): a live fight seen from behind the player's fighter, with
-    /// pseudo-3D wireframe boxers (hidden lines removed on the opponent; the player's own fighter a see-through ghost),
-    /// the ring and a crowd. Orders come from number keys for now (game plans), so fights can be judged by eye before
-    /// the HUD (phase 3), typed orders (phase 4) and voice (phase 5).
+    /// Punch!'s scene: the fight seen from behind the player's fighter, with pseudo-3D wireframe boxers (hidden lines
+    /// removed on the opponent; the player's own fighter a see-through ghost), the ring and the crowd. This file is the
+    /// setup, the frame loop and the keys; the other parts hold the HUD, the corner, the voice, the menu and so on.
+    /// Orders are spoken (PunchViewer.Voice); the game plans on Alt + a number are a developer's shortcut in the editor.
     ///
     /// Drawing: one canvas on an alpha-blended material (so a face filled with the background really hides what's
     /// behind it), bloom on the camera for the neon glow, and the text through an overlay camera so it stays crisp.
@@ -40,7 +40,7 @@ namespace Coachbots.PunchViewer
         private readonly WireScene _scene = new WireScene();
         private readonly DrawList _list = new DrawList();
         private readonly System.Random _rng = new System.Random();
-        private int _seed = 1, _plan, _eventsSeen;
+        private int _seed = 1, _eventsSeen;
         /// <summary>Our fighter: 0 in single-player; online, our corner (red when watching).</summary>
         private int _me;
         private bool _title, _paused, _endHandled;
@@ -49,7 +49,7 @@ namespace Coachbots.PunchViewer
         private string _note = "";
         private float _noteUntil;
 
-        /// <summary>Game plans for the number keys (stand-ins for spoken orders until phases 4-5).</summary>
+        /// <summary>Game plans for Alt + a number key (the editor only).</summary>
         private static readonly (string name, PunchOrders orders)[] Plans =
         {
             ("STEADY", new PunchOrders()),
@@ -151,14 +151,31 @@ namespace Coachbots.PunchViewer
             _match = new PunchMatch(new PunchConfig(), _seed, new PunchOrders(), new PunchOrders(), _title, "YOU", _opponent.Name, null, _opponent, PunchReferee.KindFor(_seed));
             _cpu = new PunchCpuCorner(1, _opponent, _seed);
             _match.GiveOrders(1, _cpu.PlanFor(_match, 1, out _firstBark), out _);
-            _plan = 0; _heard = null; _rivalBark = ""; _endHandled = false; _preFightLeft = 0f; _breakSkipped = false;
+            ResetFightState(null, LastName(_opponent.Name));
+        }
+
+        /// <summary>
+        /// Everything a fight leaves behind, cleared in one place for every way one starts: against the computer, online and
+        /// the spectators' card. The match and its seed are set first. What isn't here leaks into the next fight (a pause
+        /// used to, and froze it).
+        /// </summary>
+        private void ResetFightState(string redSign, string blueSign)
+        {
+            _paused = false; _speed = 1f; _accumulator = 0f;
+            _introLeft = IntroSeconds; _preFightLeft = 0f; _breakLeft = _match.Config.BreakSeconds; _breakSkipped = false; _roundBanner = 0f;
+            _endHandled = false; _resultAt = 0f; _showReport = false; _reportRows = null;
+            _eventsSeen = 0; _excitement = 0.2f; _cardFlash = 0f;
             _rigs = new[] { new WireRig(0), new WireRig(1) };
-            _scene.People = new WireCrowd(_seed, null, LastName(_opponent.Name));
-            ResetCrowdSound(); _scene.CrowdShot = 0f;
-            _commentary = new PunchCommentary(_seed);
-            _commentaryUntil = 0f; _showReport = false; _reportRows = null;
+            _scene.People = new WireCrowd(_seed, redSign, blueSign);
+            ResetCrowdSound();
+            _scene.CrowdShot = 0f; _cutWaiting = false; _nextCutAt = 0f;
+            _cutSurges = _match.Crowd.Surges; _cutTurns = _match.Crowd.Turns; _cutFull = true;
+            _commentary = new PunchCommentary(_seed); _commentaryUntil = 0f;
+            _refCall = null; _refCallUntil = 0f;
+            // The corner and its talk; an answer still on its way belongs to the last fight.
             _inCorner = false; _scene.Corner = false; _cornerNote = null; _talk.Clear(); _shown.Clear(); _sayQueue.Clear();
-            _accumulator = 0f; _eventsSeen = 0; _excitement = 0.2f; _breakLeft = _match.Config.BreakSeconds; _introLeft = IntroSeconds; _cardFlash = 0f; _roundBanner = 0f;
+            _heard = null; _bubbleUntil = 0f; _rivalBark = ""; _rivalBarkUntil = 0f; _redBark = ""; _redBarkUntil = 0f;
+            _aiRequest = null; _breakRequest = null; _aiThinking = false; _lateAi = null; _aiBasis = null; _breakBasis = null;
         }
 
         // ============================================================ loop
@@ -179,7 +196,12 @@ namespace Coachbots.PunchViewer
             else if (_screen != Screen.Lobby || _online?.Mirror?.Match != _match) Advance(dt);
             UpdateCorner();
             UpdateSpectator();
-            if (_match.IsOver && !_endHandled) { _endHandled = true; FightEnded(); }
+            if (_match.IsOver && !_endHandled)
+            {
+                _endHandled = true;
+                _resultAt = Time.unscaledTime + (_match.Result != null && _match.Result.Ending == FightEnding.Decision ? 2.4f : 3.6f);
+                FightEnded();
+            }
             JuiceEvents();
             UpdateJuice(Time.unscaledDeltaTime);
             _rigs[0].Other = _rigs[1]; _rigs[1].Other = _rigs[0]; // what each one's punches are aimed at
@@ -195,6 +217,8 @@ namespace Coachbots.PunchViewer
             ClearHits();
             float ph = Mathf.Max(1, _cam.pixelHeight);
             _canvas.PixelSize = 1080f / ph;
+            // No text too small to read: 11 units, and a little more when the window is small enough to shrink them.
+            SdfFont.MinHeight = Mathf.Clamp(8.3f * _canvas.PixelSize, 11f, 13f);
             _canvas.PixelOrigin = new Vector2(-_cam.pixelWidth * 0.5f * _canvas.PixelSize, -540f);
             _scene.Excitement = _excitement;
             _scene.Build(_match, _rigs, dt, _list, _match.Ref != null ? _refRig : null);
@@ -285,7 +309,7 @@ namespace Coachbots.PunchViewer
             {
                 KeyControl key = k[(Key)((int)Key.Digit1 + i)];
                 if (!key.wasPressedThisFrame) continue;
-                if (_match.GiveOrders(_me, Plans[i].orders, out string why)) { _plan = i; _heard = Plans[i].name; if (_match.Phase != PunchPhase.Fighting) _cardFlash = 1f; }
+                if (_match.GiveOrders(_me, Plans[i].orders, out string why)) { _heard = Plans[i].name; if (_match.Phase != PunchPhase.Fighting) _cardFlash = 1f; }
                 else Note("CAN'T YET: " + why.ToUpperInvariant());
             }
 #endif
@@ -306,8 +330,9 @@ namespace Coachbots.PunchViewer
             if (k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame)
             {
                 // Skip the intro, or cut the break short.
-                if (_introLeft > 0f) _introLeft = 0.01f;
+                if (_introLeft > 0f) SkipIntro();
                 else if (InBreak) SkipBreak();
+                else if (_match.IsOver && !ResultUp) _resultAt = 0f;
                 else if (_match.IsOver && _career) StartCareerFight(); // next fight, or try again
             }
             if (k.fKey.wasPressedThisFrame) { _speed = _speed >= 4f ? 1f : _speed * 2f; Note($"SPEED x{_speed:0}"); }
@@ -317,13 +342,21 @@ namespace Coachbots.PunchViewer
             if (k.escapeKey.wasPressedThisFrame) ToMenu();
         }
 
+        /// <summary>The fight's over: when the result comes up (a few seconds later, so the finish is seen). Enter or a click brings it now.</summary>
+        private float _resultAt;
+        private bool ResultUp => _match.IsOver && _endHandled && Time.unscaledTime >= _resultAt;
+
+        private void SkipIntro() { _introLeft = 0.01f; _paused = false; }
+
         private int _cutSurges, _cutTurns;
-        private bool _cutFull;
-        private float _nextCutAt;
+        private bool _cutFull, _cutWaiting;
+        private float _nextCutAt, _cutAngle;
 
         /// <summary>
         /// Phase 12: a moment on the stands (about 1.5 s) when the house swings hard (a knockdown, or nearly the whole
         /// house behind one man) or turns angry. Never mid-exchange, never on the stool, never more than one in 12 s.
+        /// A knockdown is seen first: the stands wait until the man is on the canvas, the slow motion is over and the
+        /// ref has reached two.
         /// </summary>
         private void CrowdCut()
         {
@@ -334,6 +367,13 @@ namespace Coachbots.PunchViewer
             bool fullNow = full && !_cutFull;
             bool turned = h.Turns != _cutTurns;
             _cutSurges = h.Surges; _cutTurns = h.Turns; _cutFull = full;
+            if (_cutWaiting && !_paused)
+            {
+                PunchFighter down = _match.Fighters[0].Down ? _match.Fighters[0] : _match.Fighters[1].Down ? _match.Fighters[1] : null;
+                if (down == null || _match.IsOver || _inCorner) _cutWaiting = false; // up already, or it's finished: no cut
+                else if (down.Count >= 2 && _slowLeft <= 0f) CutToStands();
+                return;
+            }
             if (people == null || _inCorner || _introLeft > 0f || !(knock || fullNow || turned) || Time.unscaledTime < _nextCutAt) return;
             bool exchange = false;
             foreach (PunchFighter f in _match.Fighters) if (f.State == FighterState.WindUp || f.State == FighterState.Clinch) exchange = true;
@@ -347,8 +387,15 @@ namespace Coachbots.PunchViewer
                 float score = side == 0 ? people.People[i].Lean : side == 1 ? 1f - people.People[i].Lean : Mathf.Abs(people.People[i].Lean - 0.5f);
                 if (score < best) { best = score; angle = WireCrowd.Angle(i); }
             }
-            _scene.CrowdShot = 1.5f;
-            _scene.CrowdShotAngle = angle;
+            _cutAngle = angle;
+            if (knock) _cutWaiting = true; else CutToStands();
+        }
+
+        private void CutToStands()
+        {
+            _cutWaiting = false;
+            _scene.CrowdShot = 1.5f / Mathf.Max(1f, _speed);
+            _scene.CrowdShotAngle = _cutAngle;
             _nextCutAt = Time.unscaledTime + 12f;
         }
 
@@ -389,14 +436,24 @@ namespace Coachbots.PunchViewer
         {
             if (_screen != Screen.Fight || _introLeft > 0f || InBreak || _match.IsOver) return;
             P2 lo = _scene.OpponentMin, hi = _scene.OpponentMax;
+            float floor = SdfFont.MinHeight;
+            SdfFont.MinHeight = 0f; // sized to their boards, however far off
+            bool down = _match.Fighters[0].Down || _match.Fighters[1].Down;
             foreach (DrawLabel l in _list.Labels)
             {
                 if (l.Height < 5f) continue;
                 float half = SdfFont.Measure(l.Text, l.Height) * 0.5f;
                 if (l.At.X + half > lo.X && l.At.X - half < hi.X && l.At.Y + l.Height > lo.Y && l.At.Y - l.Height < hi.Y) continue;
-                _canvas.Text(l.Text, new Vector2(l.At.X, l.At.Y - l.Height * 0.5f), l.Height, U(l.Colour), TextAlign.Center, 0.2f);
+                // Nor under the HUD: the message line and clock, the fighters' bars, the count, the round banner, the orders.
+                Rect r = new Rect(l.At.X - half, l.At.Y - l.Height, half * 2f, l.Height * 2f);
+                if (r.Overlaps(KeepTop) || r.yMax > 400f || r.yMin < -360f || ((down || _roundBanner > 0f) && r.Overlaps(KeepCount))) continue;
+                float size = l.Height * 0.88f; // inside the board's edge
+                _canvas.Text(l.Text, new Vector2(l.At.X, l.At.Y - size * 0.5f), size, U(l.Colour), TextAlign.Center, 0.2f);
             }
+            SdfFont.MinHeight = floor;
         }
+
+        private static readonly Rect KeepTop = Rect.MinMaxRect(-420f, 330f, 420f, 540f), KeepCount = Rect.MinMaxRect(-190f, 200f, 190f, 400f);
 
         /// <summary>"SILAS MARROW" → "MARROW" for the crowd's signs; the ordinary rival has no name worth a sign.</summary>
         private static string LastName(string name)

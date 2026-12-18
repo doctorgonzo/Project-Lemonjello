@@ -201,6 +201,18 @@ namespace Coachbots.Punch
         /// <summary>No second haymaker for this long.</summary>
         public float HaymakerCooldownSeconds = 2.5f;
 
+        // --- Circling (2026-12-18) ---
+        /// <summary>
+        /// A man who circles is off the line of the other's rear hand, the one with the power in it: his rear-hand punches
+        /// do this much. Less if he circles away from it (to his right against an ordinary fighter), a little either way.
+        /// (Against a southpaw, circling left has always had its own, bigger numbers: see the brain.)
+        /// </summary>
+        public float CircleAwayDamage = 0.84f, CircleDamage = 0.94f;
+        /// <summary>Circling with the ropes behind him, how hard he steers back to the middle (of his walking speed).</summary>
+        public float CircleOffRopes = 0.5f;
+        /// <summary>The computer's corner: how long both heads are clear after a stun before it calls him back to the plan.</summary>
+        public float CornerSettleSeconds = 1.5f;
+
         // --- Fouls (phase 10, designer 2026-12-17) ---
         /// <summary>A dirty fighter's chance to make a body shot a low blow (sneaky: only with the ref's view poor).</summary>
         public float LowBlowChance = 0.3f;

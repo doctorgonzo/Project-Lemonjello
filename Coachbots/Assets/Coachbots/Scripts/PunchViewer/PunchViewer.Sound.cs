@@ -137,14 +137,5 @@ namespace Coachbots.PunchViewer
             if (_commentary != null && _screen == Screen.Fight && _introLeft <= 0f && _commentary.Update(_match))
                 _commentaryUntil = Time.unscaledTime + 4f;
         }
-
-        private void DrawCommentary()
-        {
-            if (_commentary == null || _commentary.Line == null || InBreak || _introLeft > 0f) return;
-            float left = _commentaryUntil - Time.unscaledTime;
-            if (left <= 0f) return;
-            float a = Mathf.Clamp01(left / 0.6f);
-            _canvas.Text(_commentary.Line, new Vector2(0f, 404f), 12f, NeonPalette.WithAlpha(NeonPalette.Amber, 0.85f * a), TextAlign.Center, 0.3f * a);
-        }
     }
 }

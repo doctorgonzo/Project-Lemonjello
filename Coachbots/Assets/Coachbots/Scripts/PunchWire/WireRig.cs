@@ -27,6 +27,16 @@ namespace Coachbots.PunchWire
         public bool TellHaymaker;
         public float Stun;
 
+        /// <summary>
+        /// A southpaw: every pose is drawn in the mirror, so his right foot and hand lead and the power comes from his left.
+        /// The pose library and everything that picks from it stay orthodox ("left" there is the lead side); only the
+        /// joints that come out (<see cref="Local"/>, <see cref="World"/>) and <see cref="TellHand"/> are his real left and right.
+        /// </summary>
+        public bool Mirrored;
+        private Side Real(Side lead) => !Mirrored ? lead : lead == Side.Left ? Side.Right : Side.Left;
+        /// <summary>0-1: an arm is at work (winding up, landing, just coming back): which one is <see cref="TellHand"/>. Draws the player's own punches clearly.</summary>
+        public float ArmLive;
+
         private bool _started;
         private float _hurt, _hitPower, _defenseWeight, _downTime, _time;
         /// <summary>Knocked back by a punch: a shove away from the other fighter that springs back.</summary>
@@ -72,6 +82,7 @@ namespace Coachbots.PunchWire
             const float reach = 60f; // of 64: the elbow keeps a little bend
             bool left = hand == Side.Left;
             V3 sl = WireSkeleton.Shoulder(pose, left), r = Right;
+            if (Mirrored) r = -r; // the pose's own right
             V3 d = spot - (Position + _knock + r * sl.X + V3.Up * sl.Y + Forward * sl.Z);
             V3 v = new V3(V3.Dot(d, r), d.Y, V3.Dot(d, Forward));
             float off = v.X * v.X + v.Y * v.Y;
@@ -140,6 +151,7 @@ namespace Coachbots.PunchWire
             if (_gesture > 0f && _gestureKind == 1) { want.GloveL = new V3(26f, 2f, 42f); want.GloveR = new V3(-26f, 2f, 42f); want.LeanFwd = 7f; }
             else if (_gesture > 0f && _gestureKind == 2) { want.GloveR = new V3(-8f, 24f, 56f); want.Twist = -10f; }
             if (moved > 2f) want.Crouch += MathF.Abs(MathF.Sin(_time * 9f)) * 3f;
+            StepFeet(dt);
             Pose = _started ? WirePose.Lerp(Pose, want, 1f - MathF.Exp(-dt * 12f)) : want;
             _started = true;
             Solve();
@@ -168,8 +180,13 @@ namespace Coachbots.PunchWire
         {
             PunchFighter f = m.Fighters[Index], o = m.Fighters[1 - Index];
             _time += dt;
+            Mirrored = f.Style.Southpaw;
             ReadEvents(m);
-            if (Seat.HasValue && !f.Down && _started) { ToStool(f, m.Config, dt); return; }
+            if (f.Down) _getUp = -1f;
+            else if (_wasDown && !m.IsOver) _getUp = 0f;
+            _wasDown = f.Down;
+            if (_getUp >= 0f) { _getUp += dt; if (_getUp >= GetUpSeconds) _getUp = -1f; }
+            if (Seat.HasValue && !f.Down && _started) { _walkOut = true; _getUp = -1f; ToStool(f, m.Config, dt); return; }
 
             // Footwork: slide toward the sim's spot (a step back is instant in the sim, so it glides here).
             V3 target = new V3(f.Position.X, 0f, f.Position.Y);
@@ -181,14 +198,21 @@ namespace Coachbots.PunchWire
             if (!_started) { Position = target; Forward = face; }
             else
             {
-                Position = V3.Lerp(Position, target, 1f - MathF.Exp(-dt * 14f));
+                V3 to = target - Position;
+                float d = to.Length, step = d * (1f - MathF.Exp(-dt * 14f));
+                // Off the stool he walks out (quickly: the round's on), and getting up he isn't slid across the ring on one knee.
+                if (_walkOut && (d < 12f || f.State == FighterState.WindUp)) _walkOut = false;
+                if (_getUp >= 0f && _getUp < GetUpSeconds * 0.6f) step = MathF.Min(step, 40f * dt);
+                else if (_walkOut || _getUp >= 0f) step = MathF.Min(step, 400f * dt);
+                Position = Position + to.Normalized * step;
                 Forward = V3.Lerp(Forward, face, 1f - MathF.Exp(-dt * 10f)).Normalized;
             }
 
             _lungeTarget = 0f; _striking = false;
             if (_stick > 0f && !_snap) _stick -= dt;
             WirePose want = TargetPose(m, f, dt, tickFraction);
-            float rate = _striking ? 90f : f.State == FighterState.WindUp ? 45f : 26f;
+            float rate = _striking ? 90f : f.State == FighterState.WindUp ? 45f : _walkOut ? 9f : m.IsOver ? 6f : 26f;
+            ArmLive = Tell > 0f || _stick > 0f ? 1f : MathF.Max(0f, ArmLive - dt * 5f);
             if (_snap || !_started)
             {
                 // The frame it arrives: the glove is there, not on its way.
@@ -207,13 +231,14 @@ namespace Coachbots.PunchWire
             _knockGoal = _knockGoal * MathF.Exp(-dt * 7f);
             Flash *= MathF.Exp(-dt * 7f);
             GloveFlash *= MathF.Exp(-dt * 6f);
+            StepFeet(dt);
             Solve();
         }
 
         /// <summary>Between rounds: walk to the stool, turn round and sit, then breathe (harder with less gas).</summary>
         private void ToStool(PunchFighter f, PunchConfig c, float dt)
         {
-            Tell = 0f; // no wind-up glow left over from the round
+            Tell = 0f; ArmLive = 0f; // no wind-up glow left over from the round
             V3 seat = Seat.Value;
             V3 to = new V3(seat.X - Position.X, 0f, seat.Z - Position.Z);
             float d = to.Length;
@@ -243,6 +268,7 @@ namespace Coachbots.PunchWire
             _knock = V3.Lerp(_knock, _knockGoal, 1f - MathF.Exp(-dt * 28f));
             _knockGoal = _knockGoal * MathF.Exp(-dt * 7f);
             Flash *= MathF.Exp(-dt * 7f);
+            StepFeet(dt);
             Solve();
         }
 
@@ -250,11 +276,91 @@ namespace Coachbots.PunchWire
         public void Solve()
         {
             WireSkeleton.Solve(Pose, Local);
+            if (Mirrored)
+            {
+                // The same body in a mirror: across his middle, and his right is the pose's left.
+                for (int i = 0; i < Local.Length; i++) Local[i] = new V3(-Local[i].X, Local[i].Y, Local[i].Z);
+                for (int i = 0; i < 3; i++)
+                {
+                    (Local[(int)Joint.ShoulderL + i], Local[(int)Joint.ShoulderR + i]) = (Local[(int)Joint.ShoulderR + i], Local[(int)Joint.ShoulderL + i]);
+                    (Local[(int)Joint.HipL + i], Local[(int)Joint.HipR + i]) = (Local[(int)Joint.HipR + i], Local[(int)Joint.HipL + i]);
+                }
+            }
             V3 r = Right;
             for (int i = 0; i < Local.Length; i++)
             {
                 V3 l = Local[i];
                 World[i] = Position + _knock + r * l.X + V3.Up * l.Y + Forward * (l.Z + _lunge);
+            }
+            PlantLegs();
+        }
+
+        // ------------------------------------------------------------ feet that step
+
+        /// <summary>
+        /// The feet stay where they were put on the canvas and step when the body has moved off them, one at a time: the
+        /// fighters used to glide about with their feet fixed under them. 0 the lead foot, 1 the rear.
+        /// </summary>
+        private readonly V3[] _foot = new V3[2], _stepFrom = new V3[2];
+        private readonly float[] _step = { -1f, -1f }; // 0-1 through a step; below 0: planted
+        private bool _feetSet;
+        private V3 _bodyWas;
+        /// <summary>A foot this far from where it belongs steps; this far, whatever the other one's doing.</summary>
+        private const float StepAt = 16f, StepNow = 42f;
+
+        /// <summary>Is this foot on the canvas and still (0 the lead foot, 1 the rear)? For the checks.</summary>
+        public bool Planted(int foot) => _feetSet && _step[foot] < 0f && FeetWeight >= 1f;
+        public V3 Foot(int foot) => _foot[foot];
+
+        /// <summary>How much the legs are the feet's business: none lying, kneeling or sitting, where the pose has them.</summary>
+        private float FeetWeight => Math.Clamp(1f - MathF.Max(MathF.Abs(Pose.Pitch) / 12f, MathF.Max(Pose.Sit, Pose.Kneel) * 2.5f), 0f, 1f);
+
+        private V3 FootHome(int foot)
+        {
+            V3 at = foot == 0 ? WireSkeleton.LeadFoot : WireSkeleton.RearFoot;
+            // Reaching for a punch he steps in with the lead foot; the rear one stays and drives.
+            return Position + Right * (Mirrored ? -at.X : at.X) + Forward * (at.Z + (foot == 0 ? _lunge : 0f));
+        }
+
+        private void StepFeet(float dt)
+        {
+            if (!_feetSet || FeetWeight <= 0f)
+            {
+                for (int i = 0; i < 2; i++) { _foot[i] = FootHome(i); _step[i] = -1f; }
+                _feetSet = true; _bodyWas = Position;
+                return;
+            }
+            V3 drift = dt > 1e-5f ? (Position - _bodyWas) * (1f / dt) : V3.Zero;
+            _bodyWas = Position;
+            for (int i = 0; i < 2; i++)
+            {
+                V3 home = FootHome(i) + drift * 0.05f; // a little ahead, the way he's going
+                float off = V3.Distance(_foot[i], home);
+                if (_step[i] < 0f && (off > StepNow || (off > StepAt && _step[1 - i] < 0f))) { _step[i] = 0f; _stepFrom[i] = _foot[i]; }
+                if (_step[i] < 0f) continue;
+                _step[i] += dt / (off > StepNow ? 0.08f : 0.13f);
+                if (_step[i] >= 1f) { _foot[i] = new V3(home.X, 0f, home.Z); _step[i] = -1f; continue; }
+                float e = Ease(_step[i]);
+                V3 at = V3.Lerp(_stepFrom[i], home, e);
+                _foot[i] = new V3(at.X, 6f * MathF.Sin(e * MathF.PI), at.Z);
+            }
+        }
+
+        /// <summary>The legs, from the hips to wherever the feet are. One too far behind drags along the canvas: legs don't stretch.</summary>
+        private void PlantLegs()
+        {
+            float w = FeetWeight;
+            if (!_feetSet || w <= 0f) return;
+            for (int i = 0; i < 2; i++)
+            {
+                int hip = (int)((i == 0) != Mirrored ? Joint.HipL : Joint.HipR);
+                V3 root = World[hip], foot = V3.Lerp(World[hip + 2], _foot[i], w);
+                const float leg = WireSkeleton.Thigh + WireSkeleton.Shin - 1f;
+                float up = root.Y - foot.Y, reach = MathF.Sqrt(MathF.Max(0f, leg * leg - up * up));
+                V3 flat = new V3(foot.X - root.X, 0f, foot.Z - root.Z);
+                if (flat.Length > reach) { flat = flat.Normalized * reach; foot = new V3(root.X + flat.X, foot.Y, root.Z + flat.Z); }
+                V3 pole = Forward + Right * (hip == (int)Joint.HipL ? -0.2f : 0.2f);
+                WireSkeleton.TwoBone(root, foot, pole, WireSkeleton.Thigh, WireSkeleton.Shin, out World[hip + 1], out World[hip + 2]);
             }
         }
 
@@ -273,7 +379,7 @@ namespace Coachbots.PunchWire
                         _hitPower = Math.Clamp(e.Value / 4f, 0f, 1f);
                         _hurtZone = m.Config.Punch(e.Punch).Zone;
                         _hurt = _hurtZone == Zone.Head ? 1f : 0.7f;
-                        _hurtSide = e.Side;
+                        _hurtSide = Real(e.Side); // in the pose's terms
                         _knockGoal = Forward * -((5f + 18f * _hitPower) * WireScene.Juice);
                         Flash = 1f;
                         FlashZone = m.Config.Punch(e.Punch).Zone;
@@ -292,7 +398,7 @@ namespace Coachbots.PunchWire
                     case PunchEventType.Parried when byOpponent && Other != null:
                     {
                         // On the gloves: it stops at whichever of his is nearer.
-                        V3 mine = World[(int)(m.Config.Punch(e.Punch).Hand == Side.Left ? Joint.GloveL : Joint.GloveR)];
+                        V3 mine = World[(int)(Real(m.Config.Punch(e.Punch).Hand) == Side.Left ? Joint.GloveL : Joint.GloveR)];
                         V3 gl = Other.World[(int)Joint.GloveL], gr = Other.World[(int)Joint.GloveR];
                         _contact = (V3.Distance(mine, gl) < V3.Distance(mine, gr) ? gl : gr) + Other.Forward * 7f;
                         _stick = 0.07f; _snap = true; _stickLanded = false;
@@ -310,11 +416,12 @@ namespace Coachbots.PunchWire
                         break;
                     case PunchEventType.Thrown when byOpponent:
                         // Slip away from the side the punch is coming to; body shots get the elbows.
-                        _slipToLeft = e.Side == Side.Right;
+                        _slipToLeft = Real(e.Side) == Side.Right;
                         _bodyShotComing = m.Config.Punch(e.Punch).Zone == Zone.Body;
                         break;
                     case PunchEventType.Knockdown when e.Fighter == Index:
                         _downTime = 0f;
+                        _downFolded = e.Value > 0.5f; // to the body: he folds over it
                         break;
                 }
             }
@@ -330,7 +437,27 @@ namespace Coachbots.PunchWire
             if (f.Down)
             {
                 _downTime += dt;
-                return WirePose.Lerp(WirePoses.Hurt, WirePoses.Down, Ease(_downTime / 0.45f));
+                if (!_downFolded) return WirePose.Lerp(WirePoses.Hurt, WirePoses.Down, Ease(_downTime / 0.45f));
+                return _downTime < 0.4f ? WirePose.Lerp(WirePoses.Hurt, WirePoses.Kneel, Ease(_downTime / 0.4f))
+                    : WirePose.Lerp(WirePoses.Kneel, WirePoses.Crumple, Ease((_downTime - 0.4f) / 0.5f));
+            }
+            if (m.IsOver && m.Result != null)
+            {
+                WirePose end = WirePoses.GuardLow;
+                if (m.Result.Winner == Index)
+                {
+                    end = WirePoses.Won;
+                    float beat = MathF.Sin(_time * 5f);
+                    end.Crouch += 3f + 3f * beat;
+                    end.Twist += 8f * MathF.Sin(_time * 1.6f);
+                    end.GloveL = end.GloveL + V3.Up * (3f * beat); end.GloveR = end.GloveR + V3.Up * (3f * beat);
+                }
+                else if (m.Result.Winner >= 0)
+                {
+                    end = WirePoses.Lost;
+                    end.LeanFwd += 1.5f * MathF.Sin(_time * 2.6f);
+                }
+                return end;
             }
             if (f.State == FighterState.Clinch) return WirePoses.Clinch;
 
@@ -345,7 +472,7 @@ namespace Coachbots.PunchWire
                 // Thrown at the man, not at the air in front of the shoulder.
                 if (Other != null && p >= 0.72f) Aim(ref pose, f.Punch.Hand, Spot(f.Punch.Zone), Ease((p - 0.72f) / 0.28f));
                 Tell = p;
-                TellHand = f.Punch.Hand;
+                TellHand = Real(f.Punch.Hand);
                 if (f.PunchIsHaymaker)
                 {
                     // Loading up: the shoulder winds way back and he sits down on it.
@@ -444,7 +571,20 @@ namespace Coachbots.PunchWire
                 }
                 pose = WirePose.Lerp(pose, hurt, MathF.Min(1f, _hurt * (0.65f + 0.35f * _hitPower)));
             }
+            // Up off the canvas: onto a knee, a moment there, then up into whatever he's doing.
+            if (_getUp >= 0f)
+            {
+                float t = _getUp / GetUpSeconds;
+                WirePose down = _downFolded ? WirePoses.Crumple : WirePoses.Down;
+                if (t < 0.45f) return WirePose.Lerp(down, WirePoses.Kneel, Ease(t / 0.45f));
+                pose = WirePose.Lerp(WirePoses.Kneel, pose, Ease((t - 0.55f) / 0.45f));
+            }
             return pose;
         }
+
+        /// <summary>Getting up: seconds since he started (below 0: he isn't), and how he went down.</summary>
+        private float _getUp = -1f;
+        private bool _wasDown, _downFolded, _walkOut;
+        private const float GetUpSeconds = 0.9f;
     }
 }

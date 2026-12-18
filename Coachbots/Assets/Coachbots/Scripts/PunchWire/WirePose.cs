@@ -26,6 +26,8 @@ namespace Coachbots.PunchWire
         public V3 PoleL, PoleR;
         /// <summary>0-1: sitting on the corner stool (the feet come forward under the knees).</summary>
         public float Sit;
+        /// <summary>0-1: down on the rear knee (getting up off the canvas); 2: on both (folded over a body shot).</summary>
+        public float Kneel;
 
         public static WirePose Lerp(WirePose a, WirePose b, float t) => new WirePose
         {
@@ -38,6 +40,7 @@ namespace Coachbots.PunchWire
             GloveL = V3.Lerp(a.GloveL, b.GloveL, t), GloveR = V3.Lerp(a.GloveR, b.GloveR, t),
             PoleL = V3.Lerp(a.PoleL, b.PoleL, t), PoleR = V3.Lerp(a.PoleR, b.PoleR, t),
             Sit = a.Sit + (b.Sit - a.Sit) * t,
+            Kneel = a.Kneel + (b.Kneel - a.Kneel) * t,
         };
     }
 
@@ -121,6 +124,21 @@ namespace Coachbots.PunchWire
         private const float HipDropToSit = 52f;
         public static readonly WirePose Down = P(0f, 0f, 0f, 0f, V(-6f, -40f, 2f), V(6f, -40f, 2f), head: V(0f, 0f, -4f), pitch: -82f);
 
+        /// <summary>On one knee, a glove on the other: halfway back up.</summary>
+        public static readonly WirePose Kneel = KneelPose(1f, 12f, V(8f, -16f, 34f), V(-8f, -42f, 18f), V(0f, -2f, 4f));
+        /// <summary>Folded over a shot to the body: on both knees, gloves on the canvas, head hanging.</summary>
+        public static readonly WirePose Crumple = KneelPose(2f, 130f, V(2f, -60f, 6f), V(-2f, -60f, 6f), V(0f, -12f, 4f));
+        private static WirePose KneelPose(float kneel, float lean, V3 left, V3 right, V3 head)
+        {
+            WirePose p = P(52f, 0f, lean, 0f, left, right, head: head);
+            p.Kneel = kneel;
+            return p;
+        }
+        /// <summary>It's over and he won: both gloves up.</summary>
+        public static readonly WirePose Won = P(3f, 0f, -2f, 0f, V(-12f, 55f, 8f), V(12f, 55f, 8f), V(-1f, 0.1f, 0.2f), V(1f, 0.1f, 0.2f), V(0f, 2f, -3f));
+        /// <summary>It's over and he lost on his feet: hands down, head down.</summary>
+        public static readonly WirePose Lost = P(13f, 0f, 15f, 0f, V(4f, -56f, 12f), V(-4f, -56f, 12f), head: V(0f, -8f, 8f));
+
         /// <summary>Every named pose, for the checks.</summary>
         public static (string name, WirePose pose)[] All => new[]
         {
@@ -130,7 +148,7 @@ namespace Coachbots.PunchWire
             ("uppercut tell", UppercutTell), ("uppercut out", UppercutOut), ("lead body tell", LeadBodyTell), ("lead body out", LeadBodyOut),
             ("rear body tell", RearBodyTell), ("rear body out", RearBodyOut),
             ("block head", BlockHead), ("block body", BlockBody), ("slip left", SlipLeft), ("slip right", SlipRight), ("duck", Duck), ("step back", StepBack),
-            ("hurt", Hurt), ("clinch", Clinch), ("down", Down), ("sit", Sit),
+            ("hurt", Hurt), ("clinch", Clinch), ("down", Down), ("sit", Sit), ("kneel", Kneel), ("crumple", Crumple), ("won", Won), ("lost", Lost),
         };
     }
 
@@ -141,6 +159,9 @@ namespace Coachbots.PunchWire
     {
         public const float UpperArm = 33f, Forearm = 31f, Thigh = 52f, Shin = 50f;
         public const float HipHeight = 100f, ChestRise = 46f;
+
+        /// <summary>Where the feet stand under him, in his frame.</summary>
+        public static readonly V3 LeadFoot = new V3(-15f, 0f, 17f), RearFoot = new V3(16f, 0f, -17f);
 
         /// <summary>The shoulder in the fighter's frame for this pose.</summary>
         public static V3 Shoulder(in WirePose p, bool left)
@@ -170,7 +191,14 @@ namespace Coachbots.PunchWire
             TwoBone(sr, sr + p.GloveR, p.PoleR, UpperArm, Forearm, out j[(int)Joint.ElbowR], out j[(int)Joint.GloveR]);
 
             V3 hl = pelvis + new V3(-11f, -4f, 0f), hr = pelvis + new V3(11f, -4f, 0f);
-            V3 fl = V3.Lerp(new V3(-15f, 0f, 17f), new V3(-20f, 0f, 44f), p.Sit), fr = V3.Lerp(new V3(16f, 0f, -17f), new V3(20f, 0f, 44f), p.Sit);
+            V3 fl = V3.Lerp(LeadFoot, new V3(-20f, 0f, 44f), p.Sit), fr = V3.Lerp(RearFoot, new V3(20f, 0f, 44f), p.Sit);
+            if (p.Kneel > 0f)
+            {
+                // A knee is on the canvas when its foot is behind the hips.
+                float k = MathF.Min(p.Kneel, 1f), behind = pelvis.Z - 24f;
+                fl = V3.Lerp(V3.Lerp(fl, new V3(-15f, 0f, 38f), k), new V3(-16f, 4f, behind), MathF.Max(0f, p.Kneel - 1f));
+                fr = V3.Lerp(fr, new V3(16f, 4f, behind), k);
+            }
             j[(int)Joint.HipL] = hl; j[(int)Joint.HipR] = hr;
             TwoBone(hl, fl, new V3(-0.2f, 0f, 1f), Thigh, Shin, out j[(int)Joint.KneeL], out j[(int)Joint.FootL]);
             TwoBone(hr, fr, new V3(0.2f, 0f, 1f), Thigh, Shin, out j[(int)Joint.KneeR], out j[(int)Joint.FootR]);

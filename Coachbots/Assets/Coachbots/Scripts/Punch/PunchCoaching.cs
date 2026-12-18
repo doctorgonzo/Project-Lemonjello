@@ -35,7 +35,7 @@ namespace Coachbots.Punch
                 if (changes[i + 1].Tick - changes[i].Tick < min) { OrderChange keep = changes[i + 1]; keep.Round = changes[i].Round; keep.RoundTick = changes[i].RoundTick; keep.Tick = changes[i].Tick; changes[i] = keep; changes.RemoveAt(i + 1); }
             // Two in a row that are the same plan (said again) are one stretch.
             for (int i = changes.Count - 1; i > 0; i--)
-                if (Same(changes[i].Orders, changes[i - 1].Orders)) changes.RemoveAt(i);
+                if (changes[i].Orders.SamePlan(changes[i - 1].Orders)) changes.RemoveAt(i);
 
             var rows = new List<CoachingRow>(changes.Count);
             for (int i = 0; i < changes.Count; i++)
@@ -85,9 +85,5 @@ namespace Coachbots.Punch
             if (r.KnockdownsTaken > 0) parts.Add(r.KnockdownsTaken == 1 ? "GOT DROPPED" : $"DROPPED {r.KnockdownsTaken} TIMES");
             return string.Join(" · ", parts);
         }
-
-        private static bool Same(PunchOrders a, PunchOrders b) =>
-            a.Guard == b.Guard && a.Aggression == b.Aggression && a.Target == b.Target && a.Range == b.Range && a.Tempo == b.Tempo && a.Head == b.Head && a.Focus == b.Focus && a.GetUpAtCount == b.GetUpAtCount && a.Dirty == b.Dirty && a.Foul == b.Foul
-            && a.Combo == b.Combo && a.Pattern == b.Pattern && a.Showboat == b.Showboat;
     }
 }

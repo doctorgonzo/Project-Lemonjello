@@ -91,6 +91,39 @@ namespace Coachbots.Punch
 
         public PunchOrders Clone() => (PunchOrders)MemberwiseClone();
 
+        /// <summary>The same standing plan (what was shouted at the ref isn't part of it). One list of fields, for everyone who asks.</summary>
+        public bool SamePlan(PunchOrders b) =>
+            b != null && Guard == b.Guard && Aggression == b.Aggression && Target == b.Target && Range == b.Range && Tempo == b.Tempo && Focus == b.Focus && Head == b.Head
+            && GetUpAtCount == b.GetUpAtCount && Dirty == b.Dirty && Foul == b.Foul && Showboat == b.Showboat && Combo == b.Combo && Pattern == b.Pattern;
+
+        /// <summary>As bytes: the wire and the fight's saved state use the same ones.</summary>
+        public void Write(System.IO.BinaryWriter w)
+        {
+            w.Write((byte)Guard); w.Write((byte)Aggression); w.Write((byte)Target); w.Write((byte)Range);
+            w.Write((byte)Tempo); w.Write((byte)Focus); w.Write(GetUpAtCount); w.Write((byte)Head);
+            w.Write((byte)Dirty); w.Write((byte)Foul); w.Write((byte)Complain); w.Write(Showboat);
+            w.Write((byte)Combo); w.Write(Pattern);
+        }
+
+        /// <summary>Reads what <see cref="Write"/> wrote. A value that isn't one falls back to the ordinary plan's.</summary>
+        public static PunchOrders Read(System.IO.BinaryReader r)
+        {
+            T E<T>(T otherwise) where T : struct, Enum
+            {
+                T v = (T)Enum.ToObject(typeof(T), r.ReadByte());
+                return Enum.IsDefined(typeof(T), v) ? v : otherwise;
+            }
+            var o = new PunchOrders
+            {
+                Guard = E(Guard.Normal), Aggression = E(Aggression.Steady), Target = E(Target.Mixed), Range = E(RangePref.Mid),
+                Tempo = E(Tempo.Normal), Focus = E(Focus.None), GetUpAtCount = Math.Clamp(r.ReadInt32(), 0, 9), Head = E(HeadMove.Move),
+                Dirty = E(DirtyLevel.Clean), Foul = E(FoulKind.Any), Complain = E(FoulKind.None), Showboat = r.ReadBoolean(),
+                Combo = E(ComboStyle.Mixed), Pattern = CleanPattern(r.ReadInt32()),
+            };
+            if (o.Foul == FoulKind.None) o.Foul = FoulKind.Any;
+            return o;
+        }
+
         /// <summary>A new plan built from this one: the same orders, without the last words for the ref (they were said once).</summary>
         public PunchOrders Next() { PunchOrders o = Clone(); o.Complain = FoulKind.None; return o; }
 

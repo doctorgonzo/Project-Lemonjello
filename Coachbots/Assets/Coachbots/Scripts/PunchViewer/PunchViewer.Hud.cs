@@ -14,16 +14,22 @@ namespace Coachbots.PunchViewer
     public sealed partial class PunchViewer
     {
         private const float BarW = 320f;
-        private readonly List<string> _chips = new List<string>(8);
         private string _heard = "";
 
         private float HalfW => 540f * _cam.aspect;
 
         private void DrawHud()
         {
-            if (_introLeft > 0f) { DrawIntro(); Button(Box(0f, -440f, 160f, 36f), "SKIP", NeonPalette.Bright, () => _introLeft = 0.01f); return; }
+            if (_introLeft > 0f) { DrawIntro(); Button(Box(0f, -440f, 160f, 36f), "SKIP", NeonPalette.Bright, SkipIntro); DrawToolbar(); return; }
             DrawTop();
-            DrawCommentary();
+            // The finish is watched before it's read: the result comes up a few seconds later, or at a click.
+            if (_match.IsOver && !ResultUp)
+            {
+                HitArea(Rect.MinMaxRect(-HalfW, -540f, HalfW, 540f), () => _resultAt = 0f);
+                Color won = _match.Result == null || _match.Result.Winner < 0 ? NeonPalette.Bright : NeonPalette.Teams[_match.Result.Winner];
+                _canvas.Text(PunchReport.Headline(_match), new Vector2(0f, 330f), 34f, won, TextAlign.Center, 1.1f);
+                return;
+            }
             if (Betting)
             {
                 DrawCentreMessages();
@@ -57,19 +63,20 @@ namespace Coachbots.PunchViewer
 
             int left = Mathf.Max(0, cfg.RoundTicks - _match.RoundTick) / cfg.TickRate;
             bool fighting = _match.Phase == PunchPhase.Fighting;
-            string clock = fighting ? $"{left / 60}:{left % 60:00}" : _match.IsOver ? "FINAL" : "BREAK";
+            string clock = PreFight ? "READY" : fighting ? $"{left / 60}:{left % 60:00}" : _match.IsOver ? "FINAL" : "BREAK";
             Color clockColour = fighting && left <= 10 ? NeonPalette.Red : NeonPalette.Bright;
             _canvas.Text($"ROUND {_match.Round} OF {_match.RoundsTotal}" + (_match.Title ? "  ·  TITLE" : ""), new Vector2(0f, 506f), 11f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
             _canvas.Text(clock, new Vector2(0f, 462f), 34f, clockColour, TextAlign.Center, 0.7f);
-            // The judges' running totals, once a round has been scored.
+            // One line under the clock: the judges' running totals once a round has been scored, and who's reffing.
+            string under = "";
             if (_match.RoundScores.Count > 0)
             {
                 int p0 = 0, p1 = 0;
                 foreach (int[] c in _match.RoundScores) { p0 += c[0]; p1 += c[1]; }
-                _canvas.Text($"CARDS {p0}-{p1}", new Vector2(0f, 438f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+                under = $"CARDS {p0}-{p1}";
             }
-            if (_match.Ref != null && fighting)
-                _canvas.Text($"REF {_match.Ref.Name}  ·  {PunchReferee.Describe(_match.Ref.Kind).Split(':')[0]}", new Vector2(0f, 424f), 9f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
+            if (_match.Ref != null && fighting) under += (under.Length > 0 ? "  ·  " : "") + $"REF {_match.Ref.Name}, {PunchReferee.Describe(_match.Ref.Kind).Split(':')[0]}";
+            _canvas.Text(under, new Vector2(0f, 436f), 11f, NeonPalette.TextDim, TextAlign.Center, 0.1f);
         }
 
         /// <summary>Name, health, gas, knockdowns and the damage diagram, anchored at a top corner.</summary>
@@ -91,12 +98,12 @@ namespace Coachbots.PunchViewer
             Bar(at + new Vector2(0f, -30f), dir, 14f, hp, hp < 0.3f ? NeonPalette.Red : team, "HEALTH");
             Bar(at + new Vector2(0f, -54f), dir, 9f, gas, gas < 0.25f ? NeonPalette.Amber : NeonPalette.Energy, "GAS");
 
-            Diagram(f, at + new Vector2(dir * (BarW + 80f), -26f), team);
+            Diagram(f, at + new Vector2(dir * (BarW + 116f), -26f), team);
             if (f.Stunned && !f.Down)
             {
                 // Loud on purpose (designer 2026-12-18: "something very obvious"): big, and beating.
                 float beat = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 14f);
-                _canvas.Text("STUNNED", at + new Vector2(0f, -86f), 24f + 3f * beat, beat > 0.5f ? NeonPalette.Amber : NeonPalette.Red, align, 1f);
+                _canvas.Text("STUNNED", at + new Vector2(0f, -90f), 24f + 3f * beat, beat > 0.5f ? NeonPalette.Amber : NeonPalette.Red, align, 1f);
             }
             // Phase 10: the ref's book on him, and a cut.
             string book = "";
@@ -104,7 +111,7 @@ namespace Coachbots.PunchViewer
             if (f.Stats.PointsDeducted > 0) book += (book.Length > 0 ? "  ·  " : "") + $"-{f.Stats.PointsDeducted} PT" + (f.Stats.PointsDeducted >= _match.DqPoints - 1 ? " · ONE FROM DQ" : "");
             float cut = Mathf.Max(f.Cut[0], f.Cut[1]);
             if (cut > 0.15f) book += (book.Length > 0 ? "  ·  " : "") + (cut > 0.6f ? "BAD CUT" : "CUT");
-            if (book.Length > 0) _canvas.Text(book, at + new Vector2(0f, -96f), 10f, f.Stats.PointsDeducted > 0 ? NeonPalette.Red : NeonPalette.Amber, align, 0.3f);
+            if (book.Length > 0) _canvas.Text(book, at + new Vector2(0f, f.Stunned && !f.Down ? -114f : -78f), 11f, f.Stats.PointsDeducted > 0 ? NeonPalette.Red : NeonPalette.Amber, align, 0.3f);
 
         }
 
@@ -170,22 +177,25 @@ namespace Coachbots.PunchViewer
         private void DrawOrdersCard()
         {
             PunchFighter me = _match.Fighters[_me];
-            _chips.Clear();
-            _chips.AddRange(PunchReport.OrderChips(me.Orders));
-            const float h = 12f, padX = 12f, gap = 8f, y = -410f;
-            float total = 0f;
-            foreach (string c in _chips) total += SdfFont.Measure(c, h) + padX * 2f + gap;
+            List<(string text, bool able)> chips = PunchReport.CardChips(_match, _me);
+            const float y = -410f;
+            float h = 12f, padX = 12f, gap = 8f, total = 0f;
+            foreach (var c in chips) total += SdfFont.Measure(c.text, h) + padX * 2f + gap;
             total -= gap;
+            float room = HalfW * 2f - 160f;
+            if (total > room) { float k = room / total; padX *= k; gap *= k; h = Mathf.Max(SdfFont.MinHeight, h * k); total = -gap; foreach (var c in chips) total += SdfFont.Measure(c.text, h) + padX * 2f + gap; }
             float x = -total * 0.5f + 26f;
-            Color edge = Color.Lerp(NeonPalette.Scale(NeonPalette.Teams[0], 0.55f), NeonPalette.Amber, _cardFlash);
-            _canvas.Text("YOUR ORDERS", new Vector2(x, y + 30f), 8f, NeonPalette.TextDim, TextAlign.Left, 0f);
-            foreach (string c in _chips)
+            Color edge = Color.Lerp(NeonPalette.Scale(NeonPalette.Teams[_me], 0.55f), NeonPalette.Amber, _cardFlash);
+            _canvas.Text(Coaching ? "YOUR ORDERS" : me.Name + "'S ORDERS", new Vector2(x, y + 30f), 11f, NeonPalette.TextDim, TextAlign.Left, 0f);
+            foreach ((string c, bool able) in chips)
             {
                 float w = SdfFont.Measure(c, h) + padX * 2f;
                 Vector2 min = new Vector2(x, y - 9f), max = new Vector2(x + w, y + h + 9f);
                 _canvas.FillRect(min, max, NeonPalette.WithAlpha(NeonPalette.PanelFill, 0.85f));
-                _canvas.Rect(min, max, 1.5f + _cardFlash, edge, 0.3f + _cardFlash);
-                _canvas.Text(c, new Vector2(x + padX, y), h, Color.Lerp(NeonPalette.Bright, NeonPalette.Amber, _cardFlash * 0.6f), TextAlign.Left, 0.3f);
+                _canvas.Rect(min, max, 1.5f + _cardFlash, able ? edge : NeonPalette.WithAlpha(NeonPalette.TextDim, 0.5f), 0.3f + _cardFlash);
+                _canvas.Text(c, new Vector2(x + padX, y), h, able ? Color.Lerp(NeonPalette.Bright, NeonPalette.Amber, _cardFlash * 0.6f) : NeonPalette.TextDim, TextAlign.Left, able ? 0.3f : 0f);
+                // Told to, but his body won't do it right now: struck out.
+                if (!able) _canvas.FillRect(new Vector2(x + padX * 0.6f, y + h * 0.5f - 1f), new Vector2(x + w - padX * 0.6f, y + h * 0.5f + 1f), NeonPalette.WithAlpha(NeonPalette.Red, 0.9f));
                 x += w + gap;
             }
 
@@ -193,10 +203,10 @@ namespace Coachbots.PunchViewer
             float cd = PunchReport.CooldownLeft(_match, _me);
             Vector2 ring = new Vector2(-total * 0.5f - 8f, y + h * 0.5f);
             float frac = 1f - cd / _match.Config.OrderCooldownSeconds;
-            _canvas.Circle(ring, 17f, 1.2f, NeonPalette.Scale(NeonPalette.Teams[0], 0.35f), 0.1f, 28);
+            _canvas.Circle(ring, 17f, 1.2f, NeonPalette.Scale(NeonPalette.Teams[_me], 0.35f), 0.1f, 28);
             if (cd <= 0f) _canvas.Circle(ring, 17f, 2.6f, NeonPalette.Energy, 0.6f, 28);
             else _canvas.Arc(ring, 17f, 90f, 90f - 360f * frac, 2.6f, NeonPalette.Amber, 0.5f, 28);
-            _canvas.Text(cd <= 0f ? "GO" : cd.ToString("0.0"), ring + new Vector2(0f, -4f), 8f, cd <= 0f ? NeonPalette.Energy : NeonPalette.Amber, TextAlign.Center, 0.2f);
+            _canvas.Text(cd <= 0f ? "GO" : cd.ToString("0.0"), ring + new Vector2(0f, -5f), 11f, cd <= 0f ? NeonPalette.Energy : NeonPalette.Amber, TextAlign.Center, 0.2f);
 
             // Heard but not yet in effect (the half-second before the fighter changes).
             if (me.PendingOrders != null)
@@ -244,39 +254,63 @@ namespace Coachbots.PunchViewer
             }
         }
 
+        /// <summary>We're in somebody's corner (false for a watcher: nobody on screen is "you").</summary>
+        private bool Coaching => !_spectating && !(Online && _watching);
+
+        /// <summary>
+        /// One line of news under the clock, the most important thing there is to say: paused, then our own last word,
+        /// who's down, the ref's call, his time out, and the commentary when it's quiet. They used to have a spot each, a
+        /// dozen units apart, and pile up. On the stool it sits under the bell button instead.
+        /// </summary>
+        private void DrawNews()
+        {
+            Vector2 at = new Vector2(0f, InBreak && !Betting ? 284f : 388f);
+            float now = Time.unscaledTime;
+            PunchFighter down = _match.Fighters[0].Down ? _match.Fighters[0] : _match.Fighters[1].Down ? _match.Fighters[1] : null;
+            void Say(string text, float size, Color c, float left = 9f)
+            {
+                float a = Mathf.Clamp01(left / 0.4f);
+                _canvas.Text(text, at, size, NeonPalette.WithAlpha(c, a), TextAlign.Center, size > 16f ? 0.8f : 0.4f);
+            }
+            if (_paused) Say("PAUSED", 22f, NeonPalette.Bright);
+            else if (now < _noteUntil) Say(_note, 14f, NeonPalette.Amber);
+            else if (down != null && !_match.IsOver) Say(!Coaching ? down.Name + " IS DOWN!" : down.Index == _me ? "YOU'RE DOWN!" : "HE'S DOWN!", 20f, NeonPalette.Red);
+            else if (now < _refCallUntil && !string.IsNullOrEmpty(_refCall)) Say(_refCall, 20f, _refCallColour, _refCallUntil - now);
+            else if (_match.Ref != null && _match.Ref.TimeTicks > 0 && !_match.IsOver) Say("TIME OUT", 16f, NeonPalette.Amber);
+            else if (_commentary?.Line != null && !InBreak && now < _commentaryUntil) Say(_commentary.Line, 13f, NeonPalette.Amber, _commentaryUntil - now);
+        }
+
         private void DrawCentreMessages()
         {
-            if (Time.unscaledTime < _refCallUntil && !string.IsNullOrEmpty(_refCall))
-            {
-                float a = Mathf.Clamp01((_refCallUntil - Time.unscaledTime) / 0.4f);
-                _canvas.Text(_refCall, new Vector2(0f, 340f), 22f, NeonPalette.WithAlpha(_refCallColour, a), TextAlign.Center, 0.8f);
-            }
-            if (_match.Ref != null && _match.Ref.TimeTicks > 0 && !_match.IsOver)
-                _canvas.Text("TIME OUT", new Vector2(0f, 414f), 12f, NeonPalette.Amber, TextAlign.Center, 0.5f);
-            if (_paused) _canvas.Text("PAUSED", new Vector2(0f, 330f), 30f, NeonPalette.Bright, TextAlign.Center, 0.8f);
-            if (Time.unscaledTime < _noteUntil) _canvas.Text(_note, new Vector2(0f, 390f), 14f, NeonPalette.Amber, TextAlign.Center, 0.5f);
+            DrawNews();
             if (_roundBanner > 0f && _match.Phase == PunchPhase.Fighting)
             {
                 float a = Mathf.Clamp01(_roundBanner / 0.5f);
                 _canvas.Text($"ROUND {_match.Round}", new Vector2(0f, 250f), 48f, NeonPalette.WithAlpha(NeonPalette.Bright, a), TextAlign.Center, 1f);
                 if (_match.Round == _match.RoundsTotal) _canvas.Text("FINAL ROUND", new Vector2(0f, 212f), 14f, NeonPalette.WithAlpha(NeonPalette.Amber, a), TextAlign.Center, 0.5f);
             }
-            PunchFighter down = _match.Fighters[0].Down ? _match.Fighters[0] : _match.Fighters[1].Down ? _match.Fighters[1] : null;
-            if (down != null && !_match.IsOver)
+            int count = Mathf.Max(_match.Fighters[0].Down ? _match.Fighters[0].Count : 0, _match.Fighters[1].Down ? _match.Fighters[1].Count : 0);
+            if (count > 0 && !_match.IsOver)
             {
-                _canvas.Text(down.Index == 0 ? "YOU'RE DOWN!" : "HE'S DOWN!", new Vector2(0f, 370f), 20f, NeonPalette.Red, TextAlign.Center, 0.8f);
-                if (down.Count > 0) _canvas.Text(down.Count.ToString(), new Vector2(0f, 270f), 80f, NeonPalette.Red, TextAlign.Center, 1.2f);
+                // On a dark plate, so whatever's behind it (the crowd's signs) can't be read into it.
+                _canvas.FillRect(new Vector2(-75f, 252f), new Vector2(75f, 368f), NeonPalette.WithAlpha(NeonPalette.Background.linear, 0.8f));
+                _canvas.Text(count.ToString(), new Vector2(0f, 270f), 80f, NeonPalette.Red, TextAlign.Center, 1.2f);
             }
         }
 
         private void DrawHelp()
         {
             if (_match.IsOver) return;
+            if (Coaching && _voiceUnavailable && !LocalEar.Use)
+            {
+                _canvas.Text(_voiceOffInWindows ? "YOUR CORNER CAN'T BE HEARD: WINDOWS' SPEECH RECOGNITION IS OFF. CLICK TURN ON VOICE, SWITCH ON \"ONLINE SPEECH RECOGNITION\", AND COME BACK."
+                    : "WINDOWS COULDN'T START LISTENING. CHECK A MICROPHONE IS PLUGGED IN, THEN TRY AGAIN.", new Vector2(0f, -462f), 11f, NeonPalette.Red, TextAlign.Center, 0.2f);
+                return;
+            }
             string text = _spectating ? (InBreak || PreFight ? "CLICK A PRICE TO BET  ·  PICK YOUR STAKE FIRST" : "THE BOOKIE ASKS ONE A ROUND: CLICK AN ANSWER OR PRESS 1-3")
-                : _voiceUnavailable ? "VOICE IS OFF IN WINDOWS SETTINGS  ·  THE CORNER CAN'T BE HEARD"
                 : Online && _watching ? "WATCHING  ·  YOU HEAR BOTH CORNERS"
                 : (InBreak ? "HOLD THE TALK BUTTON (OR V) AND TALK TO YOUR FIGHTER" : "HOLD THE SHOUT BUTTON (OR V) AND SHOUT TO YOUR FIGHTER") + (_aiReady || Online ? "" : "  ·  OFFLINE: SIMPLE ORDERS ONLY");
-            _canvas.Text(text, new Vector2(0f, -478f), 10f, _voiceUnavailable ? NeonPalette.Red : NeonPalette.Text, TextAlign.Center, 0.2f);
+            _canvas.Text(text, new Vector2(0f, -462f), 11f, NeonPalette.Text, TextAlign.Center, 0.2f);
         }
 
         // ============================================================ screens
@@ -294,8 +328,10 @@ namespace Coachbots.PunchViewer
             _canvas.Text(_match.Fighters[0].Name, new Vector2(Mathf.Lerp(-900f, -60f, slide), 60f), 44f, NeonPalette.Teams[0], TextAlign.Right, 1f);
             _canvas.Text("VS", new Vector2(0f, 64f), 18f, NeonPalette.TextDim, TextAlign.Center, 0.3f);
             _canvas.Text(_match.Fighters[1].Name, new Vector2(Mathf.Lerp(900f, 60f, slide), 60f), 44f, NeonPalette.Teams[1], TextAlign.Left, 1f);
-            _canvas.Text("YOUR CORNER", new Vector2(-60f, 30f), 9f, NeonPalette.TextDim, TextAlign.Right, 0f);
-            _canvas.Text(_opponent.Nickname.Length > 0 ? $"\"{_opponent.Nickname}\"" : "THEIR CORNER", new Vector2(60f, 30f), 9f, NeonPalette.TextDim, TextAlign.Left, 0f);
+            string Side(int f) => !Coaching ? (f == 0 ? "RED CORNER" : "BLUE CORNER") : f == _me ? "YOUR CORNER" : _opponent.Nickname.Length > 0 ? $"\"{_opponent.Nickname}\"" : "THEIR CORNER";
+            _canvas.Text(Side(0), new Vector2(-60f, 30f), 11f, NeonPalette.TextDim, TextAlign.Right, 0f);
+            _canvas.Text(Side(1), new Vector2(60f, 30f), 11f, NeonPalette.TextDim, TextAlign.Left, 0f);
+            if (_paused) _canvas.Text("PAUSED", new Vector2(0f, -220f), 22f, NeonPalette.Amber, TextAlign.Center, 0.8f);
             if (_career) _canvas.Text($"CAREER  ·  FIGHT {PunchOpponents.Ladder().FindIndex(s => s.Id == _opponent.Id) + 1} OF {PunchOpponents.Ladder().Count}", new Vector2(0f, 160f), 11f, NeonPalette.Amber, TextAlign.Center, 0.3f);
             if (_match.Ref != null)
                 _canvas.Text($"REFEREE  {_match.Ref.Name}  ·  {PunchReferee.Describe(_match.Ref.Kind).Split(':')[0]}", new Vector2(0f, -10f), 10f, NeonPalette.TextDim, TextAlign.Center, 0.2f);
@@ -305,7 +341,6 @@ namespace Coachbots.PunchViewer
                 _canvas.Text("ROUND 1", new Vector2(0f, -90f), 40f, NeonPalette.WithAlpha(NeonPalette.Bright, a), TextAlign.Center, 1f);
                 _canvas.Text("FIGHT!", new Vector2(0f, -140f), 22f, NeonPalette.WithAlpha(NeonPalette.Red, a), TextAlign.Center, 0.9f);
             }
-            _canvas.Text("ENTER TO SKIP", new Vector2(0f, -480f), 9f, NeonPalette.TextDim, TextAlign.Center, 0f);
         }
 
         private void DrawResult()
@@ -337,7 +372,7 @@ namespace Coachbots.PunchViewer
             }
             FighterLine[] all = PunchReport.Lines(_match.Events);
             Columns(all, n > 0 ? 100f : 180f);
-            _canvas.Text(_spectating ? BookResultLine() : CareerLine(), new Vector2(0f, -150f), 11f, _spectating ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Center, 0.2f);
+            Wrapped(_spectating ? BookResultLine() : CareerLine(), new Vector2(0f, -160f), 11f, 940f, 17f, _spectating ? NeonPalette.Amber : NeonPalette.TextDim, TextAlign.Center);
             DrawResultButtons(-240f);
         }
 
@@ -360,7 +395,7 @@ namespace Coachbots.PunchViewer
             for (int i = _reportRows.Count - shown; i < _reportRows.Count; i++)
             {
                 CoachingRow r = _reportRows[i];
-                Color verdict = r.Verdict > 0 ? NeonPalette.Teams[0] : r.Verdict < 0 ? NeonPalette.Red : NeonPalette.TextDim;
+                Color verdict = r.Verdict > 0 ? NeonPalette.Teams[_me] : r.Verdict < 0 ? NeonPalette.Red : NeonPalette.TextDim;
                 _canvas.Text(PunchCoaching.When(_match, r), new Vector2(min.x + 28f, y), 11f, NeonPalette.TextDim, TextAlign.Left, 0f);
                 _canvas.Text(PunchReport.OrdersCard(r.Orders), new Vector2(min.x + 120f, y), 11f, NeonPalette.Bright, TextAlign.Left, 0.1f);
                 _canvas.Text(r.Note, new Vector2(min.x + 120f, y - 15f), 9f, verdict, TextAlign.Left, 0.1f);

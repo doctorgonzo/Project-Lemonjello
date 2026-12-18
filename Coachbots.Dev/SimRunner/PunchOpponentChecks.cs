@@ -15,7 +15,8 @@ namespace Coachbots.Dev
     /// </summary>
     internal static class PunchOpponentChecks
     {
-        public const int Fights = 80;
+        /// <summary>80 was too few: an ordinary rival measured anywhere from 16% to 34%.</summary>
+        public const int Fights = 800;
 
         private static PunchOrders O(Guard g = Guard.Normal, Aggression a = Aggression.Steady, Target t = Target.Mixed, RangePref r = RangePref.Mid, Tempo te = Tempo.Normal, Focus f = Focus.None) =>
             new PunchOrders { Guard = g, Aggression = a, Target = t, Range = r, Tempo = te, Focus = f };
@@ -230,6 +231,42 @@ namespace Coachbots.Dev
             em.GiveOrders(0, O(Guard.High), out _); // what you'll do next round doesn't leak to him
             PunchOrders copied = ec.PlanFor(em, 2, out _);
             check($"the mirror copies your last round's plan, not your next ({copied})", copied.Target == Target.Body && copied.Focus == Focus.WorkJab && copied.Guard == Guard.Normal);
+
+            // A stun's orders end with the stun: the body puncher goes back to the body (2026-12-18), and so does the mirror to his copy.
+            foreach (PunchStyle s in new[] { ladder.First(x => x.Id == "kettle"), echo })
+            {
+                var kc = new PunchCpuCorner(1, s, 9);
+                var km = new PunchMatch(new PunchConfig(), 9, O(), O(), false, "YOU", s.Name, null, s);
+                PunchOrders plan = kc.PlanFor(km, 1, out _);
+                km.GiveOrders(1, plan, out _);
+                bool panicked = false, returned = false;
+                string said = "";
+                int cleared = -1;
+                for (int i = 0; i < 1500 && !returned && km.Phase == PunchPhase.Fighting; i++)
+                {
+                    if (i == 200) km.Fighters[1].StunTicks = 90; // hurt
+                    PunchOrders o = kc.During(km, out CornerLine b);
+                    if (o != null && o.Focus == Focus.ClinchWhenHurt && o.Guard == Guard.High && i >= 200 && !panicked) panicked = true;
+                    else if (o != null && panicked && b.Text == "Back to work!") { returned = o.SamePlan(plan); said = b.Text; cleared = i; }
+                    km.Step();
+                }
+                check($"{s.Name}: after a stun his corner calls him back to the round's plan (\"{said}\", {(cleared - 200) / 60f:0.0} s after it)", panicked && returned);
+            }
+
+            // Circling takes the sting out of the rear hand, more so going away from it (2026-12-18).
+            float Rear(Focus f)
+            {
+                double sum = 0; int n = 0;
+                for (int seed = 1; seed <= 60; seed++)
+                {
+                    var m = new PunchMatch(new PunchConfig(), seed, O(f: f), O(), false);
+                    m.RunToEnd();
+                    foreach (PunchEvent e in m.Events) if (e.Type == PunchEventType.Landed && e.Fighter == 1 && e.Punch == PunchType.Cross) { sum += e.Value; n++; }
+                }
+                return (float)(sum / Math.Max(1, n));
+            }
+            float stand = Rear(Focus.None), into = Rear(Focus.CircleLeft), away = Rear(Focus.CircleRight);
+            check($"circling makes the other man's cross land lighter ({stand:0.00} standing, {into:0.00} circling into it, {away:0.00} away from it)", away < into && into < stand);
 
             // The switch-hitter changes every round; the ordinary opponents keep their game.
             PunchStyle sato = ladder.First(s => s.Id == "sato");

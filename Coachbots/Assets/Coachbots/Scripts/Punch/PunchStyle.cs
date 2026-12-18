@@ -89,7 +89,7 @@ namespace Coachbots.Punch
                 Id = "tull", Name = "OREN TULL", Nickname = "BIG",
                 Scouting = "A slow giant who swings for the fences. You'll see the haymaker coming.",
                 PreFight = L("He's huge. But that right hand takes forever. I can make it miss.", "HH IY Z _ HH Y UW1 JH _ _ B AH T _ DH AE T _ R AY1 T _ HH AE1 N D _ T EY1 K S _ F ER EH1 V ER _ _ AY _ K AE N _ M EY1 K _ IH T _ M IH1 S"),
-                Power = 1.45f, Chin = 1.2f, HandSpeed = 0.8f, Tell = 1.9f, Engine = 0.7f, Reach = 15f, Adapts = false, // retuned for heavy hands (2026-12-17): seen from further off, less gas
+                Power = 1.4f, Chin = 1.2f, HandSpeed = 0.76f, Tell = 1.9f, Engine = 0.7f, Reach = 15f, Adapts = false, // retuned for heavy hands (2026-12-17): seen from further off, less gas; 2026-12-18: was 1.45 / 0.8, before his corner kept him on its plan after a stun
                 PunchBias = new[] { 0.6f, 1.2f, 0.8f, 3.2f, 1.6f, 0.6f, 0.8f },
                 RoundPlans = new[] { O(Guard.Low, Aggression.Pressure, Target.Head, f: Focus.GoForKO) },
             },
@@ -107,7 +107,7 @@ namespace Coachbots.Punch
                 Id = "sato", Name = "KIT SATO", Nickname = "CHAMELEON",
                 Scouting = "Changes style every round. Read him again in the corner.",
                 PreFight = L("He changes it up every round. Tell me what you see.", "HH IY _ CH EY1 N JH IH Z _ IH T _ AH1 P _ EH1 V R IY _ R AW1 N D _ _ T EH1 L _ M IY _ W AH T _ Y UW _ S IY1"),
-                Power = 1.0f, Chin = 1.0f, Engine = 0.9f, HandSpeed = 0.94f, // retuned for heavy hands (2026-12-17)
+                Power = 1.0f, Chin = 1.06f, Engine = 0.86f, HandSpeed = 0.94f, // retuned for heavy hands (2026-12-17), and for a corner that keeps to its plan (2026-12-18: chin was 1, engine 0.9)
                 RoundPlans = new[]
                 {
                     O(a: Aggression.Pressure, t: Target.Body, r: RangePref.Inside, te: Tempo.Busy),
@@ -122,7 +122,7 @@ namespace Coachbots.Punch
                 Id = "echo", Name = "THE ECHO", Nickname = "CHAMPION",
                 Scouting = "The champion. He fights your plan back at you, one round late.",
                 PreFight = L("Whatever we did last round, he'll do to us. Keep changing.", "W AH T EH1 V ER _ W IY _ D IH1 D _ L AE1 S T _ R AW1 N D _ _ HH IY L _ D UW1 _ T UW _ AH1 S _ _ K IY1 P _ CH EY1 N JH IH NG"),
-                Power = 1.05f, Chin = 1.1f, Engine = 1.0f, // was 1.15 / 1.15 / 1.05 before heavy hands (2026-12-17)
+                Power = 1.05f, Chin = 1.17f, Engine = 1.0f, // was 1.15 / 1.15 / 1.05 before heavy hands (2026-12-17)
                 Mirror = true,
                 RoundPlans = new[] { O() },
             },

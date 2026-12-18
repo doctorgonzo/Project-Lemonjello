@@ -146,6 +146,7 @@ namespace Coachbots.PunchViewer
             _link?.Dispose();
             _online?.Dispose();
             LocalEar.Close();
+            SdfFont.MinHeight = 0f;
 #if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
             if (_dictation != null)
             {
@@ -303,6 +304,7 @@ namespace Coachbots.PunchViewer
                         // Phase 11: if the listen-in microphone was running, it's the likely cause: it goes, the voice orders stay.
                         if (ListenMicConflict()) { _voiceHeld = false; _voiceFinishing = false; return; }
                         _voiceUnavailable = true;
+                        _voiceOffInWindows = hresult == SpeechPolicyNotAccepted;
                         _voiceHeld = false; _voiceFinishing = false;
                         VoiceOff();
                     };
@@ -323,8 +325,21 @@ namespace Coachbots.PunchViewer
 #endif
         }
 
-        private void VoiceOff() =>
-            Note("VOICE IS OFF IN WINDOWS: SETTINGS > PRIVACY & SECURITY > SPEECH > ONLINE SPEECH RECOGNITION");
+        /// <summary>Windows' answer when "Online speech recognition" is switched off in its privacy settings.</summary>
+        private const int SpeechPolicyNotAccepted = unchecked((int)0x80045509);
+        private bool _voiceOffInWindows;
+
+        private void VoiceOff() => Note(_voiceOffInWindows ? "WINDOWS' SPEECH RECOGNITION IS SWITCHED OFF" : "WINDOWS COULDN'T START LISTENING");
+
+        /// <summary>The voice button when voice isn't working: opens the Windows setting that's off, or just tries again.</summary>
+        private void FixVoice()
+        {
+            if (_voiceOffInWindows) Application.OpenURL("ms-settings:privacy-speech");
+            else { _voiceUnavailable = false; Note("HOLD THE BUTTON AND TRY AGAIN"); }
+        }
+
+        /// <summary>Back from Windows' settings: voice gets another go.</summary>
+        private void OnApplicationFocus(bool focused) { if (focused && _voiceOffInWindows) { _voiceOffInWindows = false; _voiceUnavailable = false; } }
 
         private void FinishVoice()
         {
@@ -417,9 +432,7 @@ namespace Coachbots.PunchViewer
             if (PunchReport.CooldownLeft(_match, _me) <= 0f && _match.GiveOrders(_me, _lateAi, out _)) _lateAi = null;
         }
 
-        private static bool Same(PunchOrders a, PunchOrders b) =>
-            a.Guard == b.Guard && a.Aggression == b.Aggression && a.Target == b.Target && a.Range == b.Range && a.Tempo == b.Tempo && a.Head == b.Head
-            && a.Focus == b.Focus && a.GetUpAtCount == b.GetUpAtCount && a.Dirty == b.Dirty && a.Foul == b.Foul && a.Complain == b.Complain && a.Showboat == b.Showboat && a.Combo == b.Combo && a.Pattern == b.Pattern;
+        private static bool Same(PunchOrders a, PunchOrders b) => a.Complain == b.Complain && a.SamePlan(b);
 
         private void Reply(PunchReply r)
         {
@@ -451,8 +464,8 @@ namespace Coachbots.PunchViewer
                 float fade = Mathf.Clamp01((_bubbleUntil - Time.unscaledTime) / 0.4f);
                 Vector2 min = at + new Vector2(-w * 0.5f, -14f), max = at + new Vector2(w * 0.5f, 26f);
                 _canvas.FillRect(min, max, NeonPalette.WithAlpha(NeonPalette.PanelFill.linear, fade));
-                _canvas.Rect(min, max, 2f, NeonPalette.WithAlpha(NeonPalette.Teams[0], fade), 0.6f);
-                _canvas.FillPolygon(new[] { at + new Vector2(-8f, -14f), at + new Vector2(8f, -14f), at + new Vector2(-2f, -28f) }, NeonPalette.WithAlpha(NeonPalette.Teams[0], fade));
+                _canvas.Rect(min, max, 2f, NeonPalette.WithAlpha(NeonPalette.Teams[_me], fade), 0.6f);
+                _canvas.FillPolygon(new[] { at + new Vector2(-8f, -14f), at + new Vector2(8f, -14f), at + new Vector2(-2f, -28f) }, NeonPalette.WithAlpha(NeonPalette.Teams[_me], fade));
                 _canvas.Text(text, at, 14f, NeonPalette.WithAlpha(NeonPalette.Bright, fade), TextAlign.Center, 0.4f);
             }
 

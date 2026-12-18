@@ -148,13 +148,13 @@ namespace Coachbots.PunchWire
                 // In the lens's way (nearer than our own fighter): faint, like our ghost, so he never hides the fight.
                 BuildModel(referee);
                 bool inTheWay = Camera.ToCamera(referee.Position).Z < Camera.ToCamera(me.Position).Z + 40f;
-                if (inTheWay) EmitGhost(referee, _refBody, Style.Referee, list); else EmitSolid(referee, _refBody, Style.Referee, list);
+                if (inTheWay) EmitGhost(referee, _refBody, Style.Referee, list, true); else EmitSolid(referee, _refBody, Style.Referee, list);
             }
             OpponentHeight = Camera.ScreenSize(190f, MathF.Max(1f, OpponentHeadDepth));
 
             // The player: a ghost in front (solid when the camera isn't behind it).
             BuildModel(me);
-            if (Mode == CameraMode.Behind && !Corner) EmitGhost(me, m.Fighters[me.Index], Style.Fighters[me.Index], list);
+            if (Mode == CameraMode.Behind && !Corner) EmitGhost(me, m.Fighters[me.Index], Style.Fighters[me.Index], list, false, m.IsOver ? 0.6f : 0f); // it's over: let him be seen
             else EmitSolid(me, m.Fighters[me.Index], Style.Fighters[me.Index], list);
             Head(me, out PlayerHead, out _, out _);
             Stars(me, list);
@@ -184,8 +184,8 @@ namespace Coachbots.PunchWire
                 target = at + V3.Up * 40f;
                 fov = 58f;
                 Camera.Position = pos; Camera.Target = target; Camera.FovDegrees = fov; // a cut, not a pan
-                CrowdShot -= dt;
-                _cameraStarted = true;
+                CrowdShot -= RealDt > 0f ? RealDt : dt; // real seconds: slow motion doesn't stretch it
+                _cameraStarted = CrowdShot > 0f;        // and back to the fight with a cut, too
                 return;
             }
             switch (Mode)
@@ -213,18 +213,18 @@ namespace Coachbots.PunchWire
                     // With its back to the ropes that spot is out in the seats: swing round the fighter, a step at a time
                     // either way, to the first spot still over the ring (the view turns to the side rather than
                     // looking through the crowd), and as a last resort pull in to the ring's edge.
-                    pos = me.Position - d * 170f + right * 128f + V3.Up * 320f; // further round since the fighters are drawn closer together
-                    for (int step = 1; step <= 6 && !InRing(pos, ring); step++)
+                    // Having gone one way it keeps to that side, so it doesn't jump across him and back along the ropes.
+                    V3 Round(int step)
                     {
-                        foreach (float sign in Signs)
-                        {
-                            float a = sign * step * 0.26f;
-                            float ca = MathF.Cos(a), sa = MathF.Sin(a);
-                            V3 dd = new V3(d.X * ca - d.Z * sa, 0f, d.X * sa + d.Z * ca), rr = new V3(dd.Z, 0f, -dd.X);
-                            V3 p = me.Position - dd * 205f + rr * 150f + V3.Up * 270f;
-                            if (InRing(p, ring)) { pos = p; break; }
-                        }
+                        float a = step * 0.26f, ca = MathF.Cos(a), sa = MathF.Sin(a);
+                        V3 dd = new V3(d.X * ca - d.Z * sa, 0f, d.X * sa + d.Z * ca), rr = new V3(dd.Z, 0f, -dd.X);
+                        return me.Position - dd * 170f + rr * 128f + V3.Up * 320f; // further round since the fighters are drawn closer together
                     }
+                    int way = _round >= 0 ? 1 : -1, found = InRing(Round(0), ring) ? 0 : 99;
+                    for (int step = 1; step <= 6 && found == 99; step++) if (InRing(Round(way * step), ring)) found = way * step;
+                    for (int step = 1; step <= 6 && found == 99; step++) if (InRing(Round(-way * step), ring)) found = -way * step;
+                    if (found != 99 && found != 0) _round = found;
+                    pos = Round(found == 99 ? 0 : found);
                     if (!InRing(pos, ring)) pos = new V3(Math.Clamp(pos.X, -CameraMargin, ring + CameraMargin), pos.Y, Math.Clamp(pos.Z, -CameraMargin, ring + CameraMargin));
                     target = V3.Lerp(me.Position, them.Position, 0.9f) + V3.Up * 138f;
                     fov = 52f;
@@ -281,7 +281,8 @@ namespace Coachbots.PunchWire
             }
         }
 
-        private static readonly float[] Signs = { 1f, -1f };
+        /// <summary>Which way round the fighter the camera last had to go at the ropes (its sign is the side).</summary>
+        private int _round = 1;
 
         /// <summary>How far past the ropes the camera may go: over the apron, short of the first row.</summary>
         private const float CameraMargin = 70f;
@@ -671,18 +672,32 @@ namespace Coachbots.PunchWire
             }
         }
 
-        private void EmitGhost(WireRig rig, PunchFighter f, Rgba colour, DrawList list)
+        /// <summary>
+        /// See-through, so he never hides the man in front of him; but the arm that's punching is drawn plainly (it's the
+        /// player's own work), and the whole of him comes up for a moment when he lands one or takes one.
+        /// <paramref name="faint"/>: the ref, who's only in the way.
+        /// </summary>
+        private void EmitGhost(WireRig rig, PunchFighter f, Rgba colour, DrawList list, bool faint = false, float atLeast = 0f)
         {
+            float body = faint ? GhostAlpha : GhostAlpha + (0.32f - GhostAlpha) * Math.Clamp((MathF.Max(rig.GloveFlash, rig.Flash) - 0.1f) * 2f, 0f, 1f);
+            body = MathF.Max(body, atLeast);
             for (int i = 0; i < _faces.Count; i++)
             {
                 Face face = _faces[i];
                 if (!FacesCamera(face)) continue;
                 float depth = Camera.ToCamera(face.Centre).Z;
                 if (depth < Camera.Near || !ProjectFace(face, list, out int start)) continue;
-                Rgba stroke = FaceColour(rig, f, face, colour).WithAlpha(0.17f);
-                list.Items.Add(new DrawItem { Kind = DrawKind.Polygon, Start = start, Count = face.Count, Fill = default, Stroke = stroke, Width = 1.1f, Depth = depth });
+                float arm = faint || !IsArm(face.Part, rig.TellHand) ? 0f : rig.ArmLive;
+                Rgba stroke = FaceColour(rig, f, face, colour).WithAlpha(body + (0.7f - body) * arm);
+                list.Items.Add(new DrawItem { Kind = DrawKind.Polygon, Start = start, Count = face.Count, Fill = default, Stroke = stroke, Width = 1.1f + arm * (0.7f + 0.8f * TellAmount(rig, face.Part)), Depth = depth });
             }
         }
+
+        private const float GhostAlpha = 0.17f;
+
+        private static bool IsArm(WirePart part, Side side) => side == Side.Left
+            ? part == WirePart.UpperArmL || part == WirePart.ForearmL || part == WirePart.GloveL
+            : part == WirePart.UpperArmR || part == WirePart.ForearmR || part == WirePart.GloveR;
 
         private bool ProjectFace(in Face face, DrawList list, out int start)
         {
@@ -698,9 +713,7 @@ namespace Coachbots.PunchWire
         private static float TellAmount(WireRig rig, WirePart part)
         {
             if (rig.Tell <= 0f) return 0f;
-            bool left = part == WirePart.UpperArmL || part == WirePart.ForearmL || part == WirePart.GloveL;
-            bool right = part == WirePart.UpperArmR || part == WirePart.ForearmR || part == WirePart.GloveR;
-            if (!(left && rig.TellHand == Side.Left) && !(right && rig.TellHand == Side.Right)) return 0f;
+            if (!IsArm(part, rig.TellHand)) return 0f;
             return MathF.Pow(rig.Tell, 1.5f);
         }
 

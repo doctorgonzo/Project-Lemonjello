@@ -257,7 +257,8 @@ namespace Coachbots.Punch
         /// <summary>The plan as the AI's wire JSON.</summary>
         public static string PlanJson(PunchOrders p) =>
             $"{{\"guard\": \"{PunchVoice.Wire(p.Guard)}\", \"aggression\": \"{PunchVoice.Wire(p.Aggression)}\", \"target\": \"{PunchVoice.Wire(p.Target)}\", " +
-            $"\"range\": \"{PunchVoice.Wire(p.Range)}\", \"tempo\": \"{PunchVoice.Wire(p.Tempo)}\", \"focus\": \"{PunchVoice.Wire(p.Focus)}\", \"head\": \"{PunchVoice.Wire(p.Head)}\", \"combo\": \"{PunchVoice.Wire(p.Combo)}\", \"pattern\": \"{PunchVoice.PatternWire(p.Pattern)}\", \"getUpAt\": {p.GetUpAtCount}}}";
+            $"\"range\": \"{PunchVoice.Wire(p.Range)}\", \"tempo\": \"{PunchVoice.Wire(p.Tempo)}\", \"focus\": \"{PunchVoice.Wire(p.Focus)}\", \"head\": \"{PunchVoice.Wire(p.Head)}\", \"combo\": \"{PunchVoice.Wire(p.Combo)}\", \"pattern\": \"{PunchVoice.PatternWire(p.Pattern)}\", " +
+            $"\"dirty\": \"{PunchVoice.Wire(p.Dirty)}\", \"foul\": \"{PunchVoice.Wire(p.Foul)}\", \"showboat\": \"{(p.Showboat ? "on" : "off")}\", \"getUpAt\": {p.GetUpAtCount}}}";
 
         private static string Clean(string w)
         {

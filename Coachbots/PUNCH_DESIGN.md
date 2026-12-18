@@ -120,7 +120,7 @@ A ladder where each opponent needs *different advice*:
    - **Crowd colours, energy and signs** (designer, 2026-12-17): each spectator is tinted the colour of the fighter it's rooting for right now (neutrals stay grey), and the colours can change as sentiment shifts: a fighter who's dominating wins neutrals over, and a beaten fighter's fans can go quiet or drift neutral. The more a spectator's fighter is winning (or losing), the more animated it gets (jumping, waving, slumping). Some spectators hold up signs reacting to what's happening: "HANDS UP", "LEFT HOOK", "BODY!", "TIMBER", and so on, driven by the same fight events.
    - **3D meeple crowd** (designer, 2026-12-17): spectators become little low-poly 3D meeples drawn like the fighters (hidden lines removed), not flat dots, so the colours, energy and signs read on real figures.
 
-Phases 1-5 make a first playable version.
+(Phases 1-5 were the first playable version; every phase is built now.)
 
 ### Clicking (2026-12-17)
 Everything in Punch! works with the mouse (designer: no keyboard needed). Menu panels and the exhibition pick, the lobby rows and corners, the room's READY / START / title buttons, a hold-to-talk button (same as V), the bell / READY button on the stool, the pause / speed / camera / rematch / menu bar, and the result and report buttons. The keys still work as shortcuts.
@@ -156,8 +156,10 @@ Code: `Scripts/PunchWire/WireCrowd.cs` (who each spectator roots for and how it 
 - **Coaching report:** R on the result screen: every plan you gave, when (round and clock), what came of it (landed, took, counters, knockdowns), and WORKED / EVEN / HURT YOU. A plan replaced within 4 s folds into the one that replaced it.
 
 ### Phase 7 status (2026-12-17): done, pending the designer's look
-Code: `Scripts/Punch/PunchStyle.cs` (a fighter's body and habits, and the six opponents), `Scripts/Punch/PunchCpuCorner.cs` (the computer's corner: round plans, mid-round calls and the barks), traits wired into `PunchBrain`/`PunchMatch`, `Scripts/PunchViewer/PunchViewer.Menu.cs` (menu, career, exhibition, the audible rival corner), the pre-fight corner in `PunchViewer.Corner.cs`. Checks: SimRunner `punch-opponents` (each opponent beats the ordinary plan and loses to its own advice over 80 fights; no one plan answers the ladder; barks speakable and true to the plan; the mirror copies your last round, not your next; the switch-hitter changes every round; styles measurably change the body). `SimRunner punch-scout [fights] [ids]` prints every opponent against 18 plans plus each answer, for tuning.
+Code: `Scripts/Punch/PunchStyle.cs` (a fighter's body and habits, and the six opponents), `Scripts/Punch/PunchCpuCorner.cs` (the computer's corner: round plans, mid-round calls and the barks), traits wired into `PunchBrain`/`PunchMatch`, `Scripts/PunchViewer/PunchViewer.Menu.cs` (menu, career, exhibition, the audible rival corner), the pre-fight corner in `PunchViewer.Corner.cs`. Checks: SimRunner `punch-opponents` (each opponent beats the ordinary plan and loses to its own advice over 800 fights (80 until 2026-12-18: too few to trust); no one plan answers the ladder; barks speakable and true to the plan; the mirror copies your last round, not your next; the switch-hitter changes every round; styles measurably change the body). `SimRunner punch-scout [fights] [ids]` prints every opponent against 18 plans plus each answer, for tuning.
 - **The ladder (all original; names and numbers are placeholders for the designer):**
+
+  (The percentages are from phase 7. Today's are under "Review fixes" at the end.)
 
   | # | Opponent | Traits | What beats him (sim, 80 fights) |
   |---|---|---|---|
@@ -332,7 +334,7 @@ Watch fights you aren't coaching and bet on them with play money. During each ro
 - **Odds**: simulated, not invented. Pre-fight odds come from simulating the matchup many times. Between rounds the prices move, re-simulated from the fight's current state (the snapshot code from phase 8 makes this cheap). Markets: winner, method, round.
 
 ### Defaults (designer confirmed 2026-12-17)
-- **Wallet**: 1,000 chips to start. A daily top-up to 200 if you're below that. Minimum bet 10. Offline it lives in a local save (like the career). Signed in, it lives on the server with your account, so online bets settle there and can't be edited locally. Both show the same number once you sign in.
+- **Wallet**: 1,000 chips to start. A daily top-up to 500 if you're below that. Minimum bet 10. Offline it lives in a local save (like the career). Signed in, it lives on the server with your account, so online bets settle there and can't be edited locally. Both show the same number once you sign in.
 - **Pricing**: before the bell, 400 sims of the matchup, run off the main thread. A 5% house margin, so blind betting slowly loses. Markets:
   - Winner (draw included)
   - Method: KO/TKO, decision, or DQ / no contest / technical decision
@@ -574,4 +576,36 @@ Balance (`SimRunner punch-combos`, 120 fights each): against mixed, bunches win 
 
 Orders and the saved state carry both fields: protocol 14.
 
-Not done: the computer corners never order combinations or single shots.
+Not done: the computer corners never order combinations or single shots (except The Echo, who copies yours).
+
+## Review fixes (2026-12-18)
+
+Fifteen fixes from a review of the whole mode. Protocol 16: the fight's numbers changed, so an older build can't join.
+
+**The fight**
+- **A stun's orders end with the stun.** The computer's corner shouts "tie him up" or "finish him", and 1.5 s after both heads clear calls him back to the round's plan ("Back to work!"). Those orders used to stand until the bell, so a body puncher stunned once clung on or head-hunted for the rest of the round. The Echo goes back to his copy too.
+- **Circling counts.** Circling away from the other man's rear hand (right against an ordinary fighter) takes 16% off its punches, circling into it 6%, and either way he works off the ropes. Circling left against a southpaw keeps its own, bigger numbers.
+- The ordinary rival's corner picks from more orders (counters, parrying, weaving, staying off the ropes).
+- **Retuned**, since every opponent got better at sticking to his plan: Tull (power 1.4, hands 0.76), Sato (chin 1.06, engine 0.86), The Echo (chin 1.17). Over 800 fights, ordinary plan / right advice: Marrow 0 / 91, Kettle 14 / 64, Tull 15 / 59, Duarte 12 / 57, Sato 17 / 52, The Echo about 17 / 55. The ordinary rival loses to the ordinary plan 28% of the time.
+
+**The picture**
+- Southpaws are drawn southpaw: every pose in the mirror (`WireRig.Mirrored`).
+- Feet stay where they're planted and step. Getting up goes by way of a knee (0.9 s). A body-shot knockdown folds him onto his knees and gloves. Fighters walk out from the stool. At the end the winner's gloves go up and the loser hangs his head.
+- Your own fighter is still a ghost, but the arm that's punching is drawn plainly, and all of him shows for a moment when he lands one or takes one.
+- A knockdown is watched first: the cut to the crowd waits for the slow motion to end and the count to reach two, and it cuts back rather than sweeping.
+- The result waits about 3 seconds for the finish (a click or Enter brings it now).
+- At the ropes the camera keeps its distance and the side it picked.
+
+**The screen**
+- One line of news under the clock, by importance: paused, notes, who's down, the ref, time out, commentary. "YOU'RE DOWN" and "YOUR ROUND" know which corner you're in, and watchers get names.
+- The orders card shows fouls and showboating, and strikes out what his body won't do right now (no gas, no legs).
+- Nothing is drawn smaller than 11 units, 13 in a small window. Crowd signs keep off the HUD.
+- The career panel shows one man's scouting at a time (the next, or the one under the pointer). Champions get NEW CAREER (asks once more).
+- If Windows' speech recognition is off, the talk button becomes TURN ON VOICE and opens that setting.
+
+**Underneath**
+- Everything a fight leaves behind is cleared in one place (`ResetFightState`): a pause used to carry over and freeze the next one.
+- A stool answer that comes after the bell can refine an order just given, or is dropped. It no longer uses up the next shout.
+- The crowd's voices are made on another thread when the fight starts, not at the first knockdown.
+- An error in an online fight calls it off, gives the bets back and leaves the room open.
+- The broke top-up is 500 chips (was 200), once a day, for anyone under 500.

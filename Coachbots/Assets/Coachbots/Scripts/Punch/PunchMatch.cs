@@ -177,7 +177,9 @@ namespace Coachbots.Punch
             half.GetUpAtCount = asked.GetUpAtCount;
             half.Complain = asked.Complain;
             int changes = (now.Focus != asked.Focus ? 1 : 0) + (now.Guard != asked.Guard ? 1 : 0) + (now.Head != asked.Head ? 1 : 0) + (now.Aggression != asked.Aggression ? 1 : 0)
-                          + (now.Range != asked.Range ? 1 : 0) + (now.Target != asked.Target ? 1 : 0) + (now.Tempo != asked.Tempo ? 1 : 0);
+                          + (now.Range != asked.Range ? 1 : 0) + (now.Target != asked.Target ? 1 : 0) + (now.Tempo != asked.Tempo ? 1 : 0)
+                          + (now.Combo != asked.Combo || now.Pattern != asked.Pattern ? 1 : 0) + (now.Dirty != asked.Dirty || now.Foul != asked.Foul ? 1 : 0)
+                          + (now.Showboat != asked.Showboat ? 1 : 0);
             if (changes < 2) return false;
             if (now.Focus != asked.Focus) half.Focus = asked.Focus;
             else if (now.Guard != asked.Guard) half.Guard = asked.Guard;
@@ -185,7 +187,9 @@ namespace Coachbots.Punch
             else if (now.Aggression != asked.Aggression) half.Aggression = asked.Aggression;
             else if (now.Range != asked.Range) half.Range = asked.Range;
             else if (now.Target != asked.Target) half.Target = asked.Target;
-            else half.Tempo = asked.Tempo;
+            else if (now.Tempo != asked.Tempo) half.Tempo = asked.Tempo;
+            else if (now.Combo != asked.Combo || now.Pattern != asked.Pattern) { half.Combo = asked.Combo; half.Pattern = asked.Pattern; }
+            else { half.Dirty = asked.Dirty; half.Foul = asked.Foul; }
             return true;
         }
 
@@ -347,6 +351,8 @@ namespace Coachbots.Punch
             }
             v = v + dir.Left * (speed * lateral);
             if (f.Orders.Focus == Focus.StayOffRopes && OnRopes(f)) v = v + (Centre - f.Position).Normalized * (speed * 0.8f);
+
+            else if (Circling(f) && OnRopes(f)) v = v + (Centre - f.Position).Normalized * (speed * _cfg.CircleOffRopes);
 
             f.Position = ClampToRing(f.Position + v * _cfg.Dt);
             f.Moving = v.Length > 15f;

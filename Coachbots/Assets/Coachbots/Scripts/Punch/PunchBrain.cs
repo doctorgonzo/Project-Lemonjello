@@ -62,6 +62,11 @@ namespace Coachbots.Punch
             return c;
         }
 
+        private static bool Circling(PunchFighter f) => f.Orders.Focus == Focus.CircleLeft || f.Orders.Focus == Focus.CircleRight;
+
+        /// <summary>The way to circle to get away from this man's power hand: his right hand is on your left, so go right; a southpaw's is the other side.</summary>
+        public static Focus AwayFrom(PunchFighter f) => f.Style.Southpaw ? Focus.CircleLeft : Focus.CircleRight;
+
         // ------------------------------------------------------------ punching
 
         private void TryPunch(PunchFighter f, PunchFighter o)
@@ -257,6 +262,7 @@ namespace Coachbots.Punch
             }
             // A southpaw's power is the left hand: circling to his left takes you off its line.
             if (f.Style.Southpaw && !o.Style.Southpaw && Hand(f, p) == Side.Left && o.Orders.Focus == Focus.CircleLeft) damage *= 0.7f;
+            else if (Circling(o) && p.Hand == Side.Right) damage *= o.Orders.Focus == AwayFrom(f) ? _cfg.CircleAwayDamage : _cfg.CircleDamage; // p.Hand: the rear hand, whichever that is
             int ticks = Math.Max(3, (int)MathF.Round(windUp));
 
             f.Stats.StaminaSpent += MathF.Min(f.Stamina, cost);

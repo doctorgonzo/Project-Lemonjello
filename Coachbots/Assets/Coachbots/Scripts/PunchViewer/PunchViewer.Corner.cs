@@ -156,7 +156,7 @@ namespace Coachbots.PunchViewer
                 id = _link.Send(new CoachHostRequest { op = "punch-break", note = message }, r => BreakAnswered(id, r));
                 _breakRequest = id;
             }
-            else FighterSays(understood ? reply : PunchReply.SayAgain);
+            else FighterSays(understood ? StoolReply(kw, reply) : PunchReply.SayAgain);
         }
 
         private void BreakAnswered(string id, CoachHostReply r)
@@ -168,10 +168,17 @@ namespace Coachbots.PunchViewer
             if (r == null || !r.ok)
             {
                 if (r != null && !string.IsNullOrEmpty(r.error)) Debug.LogWarning("[Punch!] stool AI: " + r.error);
-                FighterSays(_breakKeywords ? _breakKeywordReply : PunchReply.SayAgain);
+                if (InBreak) FighterSays(_breakKeywords ? StoolReply(_match.Fighters[_me].Orders, _breakKeywordReply) : PunchReply.SayAgain);
                 return;
             }
-            PunchOrders ai = PunchVoice.FromWire(_breakBasis ?? _match.Fighters[_me].Orders, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt, r.headMove, r.dirty, r.foul, r.complain, combo: r.combo, pattern: r.pattern);
+            PunchOrders ai = PunchVoice.FromWire(_breakBasis ?? _match.Fighters[_me].Orders, r.guard, r.aggression, r.punchTarget, r.range, r.tempo, r.focus, r.getUpAt, r.headMove, r.dirty, r.foul, r.complain, r.showboat, r.combo, r.pattern);
+            if (!InBreak)
+            {
+                // The bell beat him to it. Right behind an order just given it still goes in; otherwise it's too late,
+                // and it mustn't use up the coach's next shout.
+                _match.RefineOrders(_me, ai);
+                return;
+            }
             if (_match.GiveOrders(_me, ai, out _)) _cardFlash = 1f;
             string say = string.IsNullOrWhiteSpace(r.say) ? PunchVoice.ReplyText(PunchReply.GotIt) : r.say.Trim();
             if (say.Length > 120) say = say.Substring(0, 120);
@@ -180,6 +187,9 @@ namespace Coachbots.PunchViewer
             _talk.Add(new CornerTurn { Coach = false, Text = say });
             _sayQueue.Enqueue((say, clip));
         }
+
+        /// <summary>On the stool he's honest too: what his body won't let him do comes before "got it".</summary>
+        private PunchReply StoolReply(PunchOrders plan, PunchReply reply) => PunchVoice.Limit(plan, _match.Fighters[_me], _match.Config) ?? reply;
 
         private void FighterSays(PunchReply r)
         {
@@ -209,7 +219,7 @@ namespace Coachbots.PunchViewer
             if (_match.RoundScores.Count >= round)
             {
                 int[] card = _match.RoundScores[round - 1];
-                judged = $"  ·  JUDGES {card[0]}-{card[1]}  ·  " + (card[0] > card[1] ? "YOUR ROUND" : card[1] > card[0] ? "HIS ROUND" : "EVEN ROUND");
+                judged = $"  ·  JUDGES {card[0]}-{card[1]}  ·  " + (card[0] == card[1] ? "EVEN ROUND" : Coaching ? (card[_me] > card[1 - _me] ? "YOUR ROUND" : "HIS ROUND") : _match.Fighters[card[0] > card[1] ? 0 : 1].Name + "'S ROUND");
             }
             _canvas.Text($"END OF ROUND {round}{judged}", new Vector2(0f, 404f), 13f, NeonPalette.Bright, TextAlign.Center, 0.4f);
             _canvas.Text($"ROUND {round + 1} IN {Mathf.CeilToInt(_breakLeft)}", new Vector2(0f, 374f), 16f, _breakLeft <= 5f ? NeonPalette.Red : NeonPalette.Amber, TextAlign.Center, 0.5f);
@@ -222,18 +232,19 @@ namespace Coachbots.PunchViewer
         private void DrawTalk(Vector2 min, Vector2 max)
         {
             Panel(min, max);
-            _canvas.Text("IN THE CORNER", new Vector2(min.x + 24f, max.y - 34f), 13f, NeonPalette.Teams[0], TextAlign.Left, 0.4f);
+            _canvas.Text("IN THE CORNER", new Vector2(min.x + 24f, max.y - 34f), 13f, NeonPalette.Teams[_me], TextAlign.Left, 0.4f);
             float width = max.x - min.x - 48f;
-            const float size = 12f, line = 19f;
+            const float size = 12f;
+            float line = Row(19f);
             var rows = new List<(string text, Color colour, bool label)>();
             foreach (CornerTurn t in _shown)
             {
-                rows.Add((t.Coach ? "COACH" : "FIGHTER", t.Coach ? NeonPalette.TextDim : NeonPalette.Teams[0], true));
+                rows.Add((t.Coach ? "COACH" : "FIGHTER", t.Coach ? NeonPalette.TextDim : NeonPalette.Teams[_me], true));
                 foreach (string w in Wrap(t.Coach ? t.Text.ToUpperInvariant() : t.Text.ToUpperInvariant(), size, width))
                     rows.Add((w, t.Coach ? NeonPalette.Text : NeonPalette.Bright, false));
             }
             if (_aiThinking) rows.Add(("· · ·", NeonPalette.TextDim, false));
-            if (rows.Count == 0) rows.Add(((_rigs[0].Seated ? "" : "WALKING BACK TO THE STOOL..."), NeonPalette.TextDim, false));
+            if (rows.Count == 0) rows.Add(((_rigs[_me].Seated ? "" : "WALKING BACK TO THE STOOL..."), NeonPalette.TextDim, false));
             float top = max.y - 70f, bottom = min.y + 24f;
             int fits = Mathf.Max(1, (int)((top - bottom) / line));
             int from = Mathf.Max(0, rows.Count - fits);
@@ -243,7 +254,7 @@ namespace Coachbots.PunchViewer
                 (string text, Color colour, bool label) = rows[i];
                 if (label) y -= 6f;
                 _canvas.Text(text, new Vector2(min.x + 24f, y), label ? 9f : size, colour, TextAlign.Left, label ? 0f : 0.15f);
-                y -= label ? 15f : line;
+                y -= line;
             }
         }
 
@@ -285,6 +296,15 @@ namespace Coachbots.PunchViewer
 
         /// <summary>"YOUR" for the player's fighter (named YOU), "RIVAL'S" for the rest.</summary>
         private static string Possessive(string name) => name == "YOU" ? "YOUR" : name + "'S";
+
+        /// <summary>Between lines of text: this far, or further where small text has been drawn bigger to be readable.</summary>
+        private static float Row(float step) => Mathf.Max(step, SdfFont.MinHeight * 1.5f);
+
+        /// <summary>Text over as many lines as it takes, the first at <paramref name="at"/>.</summary>
+        private void Wrapped(string text, Vector2 at, float size, float width, float step, Color colour, TextAlign align)
+        {
+            foreach (string line in Wrap(text, size, width)) { _canvas.Text(line, at, size, colour, align, 0.05f); at.y -= Row(step); }
+        }
 
         /// <summary>Splits text into lines no wider than <paramref name="width"/> at <paramref name="size"/>.</summary>
         private static List<string> Wrap(string text, float size, float width)

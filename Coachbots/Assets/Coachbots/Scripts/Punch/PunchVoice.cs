@@ -240,8 +240,7 @@ namespace Coachbots.Punch
             else if (m.OnRopes(f)) sb.Append(", on the ropes");
             sb.Append("\n");
             sb.Append($"Opponent: health {Pct(o.Health / c.MaxHealth)}, gas {Pct(o.Stamina / c.MaxStamina)}{(o.Down ? ", KNOCKED DOWN" : o.Stunned ? ", STUNNED (hurt, wobbling)" : "")}\n");
-            sb.Append($"Current plan: {{\"guard\": \"{Wire(p.Guard)}\", \"aggression\": \"{Wire(p.Aggression)}\", \"target\": \"{Wire(p.Target)}\", ");
-            sb.Append($"\"range\": \"{Wire(p.Range)}\", \"tempo\": \"{Wire(p.Tempo)}\", \"focus\": \"{Wire(p.Focus)}\", \"head\": \"{Wire(p.Head)}\", \"combo\": \"{Wire(p.Combo)}\", \"pattern\": \"{PatternWire(p.Pattern)}\", \"dirty\": \"{Wire(p.Dirty)}\", \"foul\": \"{Wire(p.Foul)}\", \"getUpAt\": {p.GetUpAtCount}}}\n");
+            sb.Append($"Current plan: {PunchCorner.PlanJson(p)}\n");
             sb.Append(RefLine(m, fighter)).Append('\n');
             if (!string.IsNullOrEmpty(cornerNote)) sb.Append(cornerNote.Trim()).Append('\n');
             sb.Append($"\nThe coach shouts: \"{w.Replace('"', '\'')}\"");

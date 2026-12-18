@@ -54,8 +54,14 @@ namespace Coachbots.PunchViewer
                 StartOnlineFight();
             }
             if (!Online) { _online.Corner.Clear(); return; }
+            // The server stopped the fight without a result (an error there): back to the room, which says why.
+            bool stopped = _online.Room != null && !_online.Fighting && _online.Mirror != null && _online.Mirror.Match == _match && !_match.IsOver;
+            _stoppedFor = stopped ? _stoppedFor + Time.unscaledDeltaTime : 0f;
+            if (stopped && _stoppedFor > 4f) { _stoppedFor = 0f; LeaveFight(); return; }
             while (_online.Corner.Count > 0) CornerHeard(_online.Corner.Dequeue());
         }
+
+        private float _stoppedFor;
 
         /// <summary>The server rang the room's START: into the fight, from our own corner.</summary>
         private void StartOnlineFight()
@@ -74,15 +80,9 @@ namespace Coachbots.PunchViewer
             _opponent.Scouting = m.Start.Owners[1 - _me] == null ? "The computer's corner. It shouts its plan." : "Another coach's fighter. Listen to their corner: you hear every word.";
             _firstBark = default;
             _scene.Player = _me;
-            _plan = 0; _heard = null; _rivalBark = ""; _endHandled = false; _preFightLeft = 0f; _breakSkipped = false;
-            _rigs = new[] { new WireRig(0), new WireRig(1) };
-            _scene.People = new WireCrowd(_seed, LastName(m.Start.Names[0]), LastName(m.Start.Names[1]));
-            ResetCrowdSound(); _scene.CrowdShot = 0f;
-            _commentary = new PunchCommentary(_seed);
-            _commentaryUntil = 0f; _showReport = false; _reportRows = null;
-            _inCorner = false; _scene.Corner = false; _cornerNote = null; _talk.Clear(); _shown.Clear(); _sayQueue.Clear();
-            _accumulator = 0f; _eventsSeen = 0; _excitement = 0.2f; _breakLeft = 0f; _introLeft = IntroSeconds; _cardFlash = 0f; _roundBanner = 0f;
-            _onlinePhase = m.Clock.Phase; _onlineRound = 1; _speed = 1f; _paused = false;
+            ResetFightState(LastName(m.Start.Names[0]), LastName(m.Start.Names[1]));
+            _breakLeft = 0f;
+            _onlinePhase = m.Clock.Phase; _onlineRound = 1;
             _screen = Screen.Fight;
             ListenFightStarted(); // phase 11: the one-time notice, fresh captions
         }
@@ -233,7 +233,7 @@ namespace Coachbots.PunchViewer
                 {
                     RoomInfo r = _online.Rooms[i];
                     Rect row = new Rect(min.x + 20f, y - 18f, max.x - min.x - 40f, 44f);
-                    if (Hover(row)) _lobbyPick = i;
+                    if (_pointerMoved && Hover(row)) _lobbyPick = i;
                     bool on = i == _lobbyPick;
                     if (on) _canvas.FillRect(row.min, row.max, NeonPalette.WithAlpha(NeonPalette.Amber, 0.1f));
                     Color col = on ? NeonPalette.Amber : NeonPalette.Bright;

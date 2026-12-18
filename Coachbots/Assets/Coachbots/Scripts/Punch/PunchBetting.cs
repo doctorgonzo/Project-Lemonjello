@@ -32,7 +32,7 @@ namespace Coachbots.Punch
     /// <summary>A play-money bankroll and its record. Never real money: nothing to buy, nothing to cash out.</summary>
     public sealed class PunchWallet
     {
-        public const long Start = 1000, TopUpTo = 200, MinBet = 10;
+        public const long Start = 1000, TopUpTo = 500, MinBet = 10;
         public long Chips = Start;
         /// <summary>The last day (yyyy-MM-dd) a top-up was given.</summary>
         public string LastTopUp = "";

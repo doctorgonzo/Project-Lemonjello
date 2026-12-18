@@ -103,14 +103,7 @@ namespace Coachbots.PunchViewer
             _cpu = new PunchCpuCorner(1, blue, _seed);
             _match.GiveOrders(0, _cpu0.PlanFor(_match, 1, out _firstBark0), out _);
             _match.GiveOrders(1, _cpu.PlanFor(_match, 1, out _firstBark), out _);
-            _plan = 0; _heard = null; _rivalBark = ""; _redBark = ""; _endHandled = false; _preFightLeft = 0f; _breakSkipped = false;
-            _rigs = new[] { new WireRig(0), new WireRig(1) };
-            _scene.People = new WireCrowd(_seed, LastName(red.Name), LastName(blue.Name));
-            ResetCrowdSound(); _scene.CrowdShot = 0f;
-            _commentary = new PunchCommentary(_seed);
-            _commentaryUntil = 0f; _showReport = false; _reportRows = null;
-            _inCorner = false; _scene.Corner = false; _cornerNote = null; _talk.Clear(); _shown.Clear(); _sayQueue.Clear();
-            _accumulator = 0f; _eventsSeen = 0; _excitement = 0.2f; _breakLeft = _match.Config.BreakSeconds; _introLeft = IntroSeconds; _cardFlash = 0f; _roundBanner = 0f;
+            ResetFightState(LastName(red.Name), LastName(blue.Name));
 
             var spec = new FightSpec { Config = _match.Config, Seed = _seed, Title = title, Names = new[] { red.Name, blue.Name }, Styles = new[] { red, blue }, Ref = referee, Cpu = new[] { true, true } };
             _localDesk = new PunchLocalDesk(spec, _match, LoadWallet(), SaveWallet, DateTime.Now.ToString("yyyy-MM-dd"));

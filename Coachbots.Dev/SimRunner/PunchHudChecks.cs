@@ -74,6 +74,16 @@ namespace Coachbots.Dev
             check($"punch hud: every order shows on the card ({PunchReport.OrdersCard(full)})",
                   f.SequenceEqual(new[] { "GUARD HIGH", "PATIENT", "BODY", "OUTSIDE", "BUSY", "COUNTER THE RIGHT", "UP AT 8" }));
 
+            List<string> rough = PunchReport.OrderChips(new PunchOrders { Dirty = DirtyLevel.Dirty, Foul = FoulKind.LowBlow, Showboat = true });
+            check($"punch hud: dirty and showboating orders are on the card too ({string.Join(" · ", rough)})", rough.Contains("FIGHT DIRTY: LOW BLOWS") && rough.Contains("SHOWBOAT"));
+            // What his body won't do is marked, and only that.
+            var spent = new PunchMatch(new PunchConfig(), 3, new PunchOrders { Guard = Guard.High, Tempo = Tempo.Busy, Target = Target.Body }, new PunchOrders());
+            List<(string text, bool able)> fresh = PunchReport.CardChips(spent, 0);
+            spent.Fighters[0].Stamina = 5f;
+            List<(string text, bool able)> tired = PunchReport.CardChips(spent, 0);
+            check($"punch hud: with no gas left BUSY is struck out, and nothing else is ({string.Join(" · ", tired.Select(c => c.able ? c.text : "(" + c.text + ")"))})",
+                fresh.All(c => c.able) && tired.Where(c => !c.able).Select(c => c.text).SequenceEqual(new[] { "BUSY" }));
+
             // Every value of every field makes a chip that fits on the card.
             var chips = new List<string>();
             foreach (Guard g in Enum.GetValues(typeof(Guard))) chips.AddRange(PunchReport.OrderChips(new PunchOrders { Guard = g }));

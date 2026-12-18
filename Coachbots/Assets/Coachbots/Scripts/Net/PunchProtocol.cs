@@ -128,14 +128,14 @@ namespace Coachbots.Net
         public static byte[] Orders(PunchOrdersInfo o) => Codec.Build(MsgType.PunchOrders, w =>
         {
             w.Write(o.Fighter); w.Write(o.Tick); w.Write(o.Round); w.Write((byte)o.Kind); w.Write(o.LastOrderTick);
-            WriteOrders(w, o.Orders);
+            o.Orders.Write(w);
         });
 
         public static PunchOrdersInfo ReadOrders(BinaryReader r) =>
             new PunchOrdersInfo
             {
                 Fighter = Math.Clamp(r.ReadInt32(), 0, 1), Tick = r.ReadInt32(), Round = r.ReadInt32(), Kind = (PunchOrdersKind)Math.Min(r.ReadByte(), (byte)2),
-                LastOrderTick = r.ReadInt32(), Orders = ReadOrdersBody(r),
+                LastOrderTick = r.ReadInt32(), Orders = PunchOrders.Read(r),
             };
 
         public static byte[] Corner(PunchCornerInfo c) => Codec.Build(MsgType.PunchCorner, w =>
@@ -149,38 +149,6 @@ namespace Coachbots.Net
             Fighter = r.ReadInt32(), Words = Codec.ReadString(r, 1024) ?? "", Say = Codec.ReadString(r, 400) ?? "", Phonemes = Codec.ReadString(r, 1200) ?? "",
             Reply = r.ReadByte(), Between = r.ReadBoolean(), Computer = r.ReadBoolean(),
         };
-
-        private static void WriteOrders(BinaryWriter w, PunchOrders o)
-        {
-            w.Write((byte)o.Guard); w.Write((byte)o.Aggression); w.Write((byte)o.Target); w.Write((byte)o.Range);
-            w.Write((byte)o.Tempo); w.Write((byte)o.Focus); w.Write(o.GetUpAtCount); w.Write((byte)o.Head);
-            w.Write((byte)o.Dirty); w.Write((byte)o.Foul); w.Write((byte)o.Complain); // protocol 11 (phase 10)
-            w.Write(o.Showboat); // protocol 12 (phase 12)
-            w.Write((byte)o.Combo); w.Write(o.Pattern); // protocol 14 (combinations)
-        }
-
-        private static PunchOrders ReadOrdersBody(BinaryReader r)
-        {
-            var o = new PunchOrders
-            {
-                Guard = Clamp<Guard>(r.ReadByte()), Aggression = Clamp<Aggression>(r.ReadByte()), Target = Clamp<Target>(r.ReadByte()),
-                Range = Clamp<RangePref>(r.ReadByte()), Tempo = Clamp<Tempo>(r.ReadByte()), Focus = Clamp<Focus>(r.ReadByte()),
-            };
-            o.GetUpAtCount = Math.Clamp(r.ReadInt32(), 0, 9);
-            byte head = r.ReadByte(); // protocol 10 (phase 9)
-            o.Head = head <= (byte)HeadMove.Weave ? (HeadMove)head : HeadMove.Move;
-            byte dirty = r.ReadByte(), foul = r.ReadByte(), complain = r.ReadByte(); // protocol 11 (phase 10)
-            o.Dirty = dirty <= (byte)DirtyLevel.Dirty ? (DirtyLevel)dirty : DirtyLevel.Clean;
-            o.Foul = foul <= (byte)FoulKind.Any && foul != 0 ? (FoulKind)foul : FoulKind.Any;
-            o.Complain = complain <= (byte)FoulKind.Any ? (FoulKind)complain : FoulKind.None;
-            o.Showboat = r.ReadBoolean(); // protocol 12 (phase 12)
-            byte combo = r.ReadByte(); // protocol 14 (combinations)
-            o.Combo = combo <= (byte)ComboStyle.Combos ? (ComboStyle)combo : ComboStyle.Mixed;
-            o.Pattern = PunchOrders.CleanPattern(r.ReadInt32());
-            return o;
-        }
-
-        private static T Clamp<T>(byte b) where T : struct, Enum => Enum.IsDefined(typeof(T), (int)b) ? (T)Enum.ToObject(typeof(T), b) : default;
     }
 
     /// <summary>
