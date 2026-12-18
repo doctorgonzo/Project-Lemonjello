@@ -191,9 +191,18 @@ namespace Coachbots.Punch
 
         // ------------------------------------------------------------ the tick
 
+        /// <summary>The house (phase 12): who it's behind, who it's booing. Part of the fight: the house behind a man gives him a small lift.</summary>
+        public PunchCrowd Crowd { get; } = new PunchCrowd();
+
         public void Step()
         {
             if (Phase != PunchPhase.Fighting) return;
+            StepFight();
+            Crowd.Update(this, _cfg.Dt);
+        }
+
+        private void StepFight()
+        {
             Tick++;
             ApplyPendingOrders();
             if (Phase != PunchPhase.Fighting) return; // a corner talked itself out of the fight
@@ -367,7 +376,7 @@ namespace Coachbots.Punch
 
         private void Regen(PunchFighter f, float multiplier)
         {
-            float gain = _cfg.StaminaRegen * _cfg.Dt * multiplier * (f.Moving ? _cfg.StaminaRegenMoving : 1f) * RegenFactor(f) * f.Style.Engine;
+            float gain = _cfg.StaminaRegen * _cfg.Dt * multiplier * (f.Moving ? _cfg.StaminaRegenMoving : 1f) * RegenFactor(f) * f.Style.Engine * (1f + _cfg.CrowdLift * Crowd.Behind(f.Index));
             float before = f.Stamina;
             f.Stamina = MathF.Min(_cfg.MaxStamina, f.Stamina + gain);
             f.Stats.StaminaRegained += f.Stamina - before;
@@ -616,6 +625,7 @@ namespace Coachbots.Punch
             }
             // How long the body needs, decided now (seeded). The corner's "stay down till N" can only make it longer.
             float need = 2f + 2.2f * (d.Stats.Knockdowns - 1) + 5f * (1f - Clamp01(d.Stamina / _cfg.MaxStamina)) + _rng.Range(0f, 2.5f) + MathF.Max(0f, -d.Health) / 3f;
+            if (_cfg.CrowdLift > 0f) need -= Crowd.Behind(d.Index); // the house on its feet for him: a little more heart
             d.RequiredCount = need >= 10f ? 10 : (int)MathF.Ceiling(need);
             RefreshGetUp(d);
         }
@@ -684,6 +694,7 @@ namespace Coachbots.Punch
             if (Phase != PunchPhase.BetweenRounds) return;
             Round++;
             RoundTick = 0;
+            Crowd.NewRound();
             foreach (PunchFighter f in _f)
             {
                 f.Stamina = MathF.Min(_cfg.MaxStamina, f.Stamina + _cfg.RestStamina);
@@ -732,6 +743,7 @@ namespace Coachbots.Punch
             Result = new PunchResult { Winner = winner, Ending = ending, Round = Round, Points = new[] { p0, p1 }, Reason = reason };
             Phase = PunchPhase.Over;
             Add(PunchEventType.FightEnd, winner);
+            Crowd.Update(this, 0f); // the verdict: a robbery turns the house
         }
 
         private void Add(PunchEventType type, int fighter, PunchType punch = default, float value = 0f, Side side = Side.Left) =>

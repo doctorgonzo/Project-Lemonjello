@@ -97,6 +97,7 @@ namespace Coachbots.Settings
                 ("Clinch", new[] { "ClinchBelowHealth", "ClinchHealth", "ClinchStamina", "ClinchTicks" }),
                 ("Knockdowns", new[] { "KnockdownsForTko", "TicksPerCount" }),
                 ("Between rounds (the corner)", new[] { "BreakSeconds", "RestHealth", "RestInjury", "RestStamina" }),
+                ("The crowd", new[] { "CrowdLift" }),
                 ("Orders and voice", new[] { "FighterVoiceSpeed", "OrderAckSeconds", "OrderCooldownSeconds" }),
             },
         };

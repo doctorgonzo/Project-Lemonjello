@@ -93,6 +93,8 @@ namespace Coachbots.Punch
         // Phase 10: fouls and the referee. Value carries the FoulKind where there is one.
         Foul, FoulSeen, Warning, PointDeducted, Disqualified, RefBreak, RefTime, RefResume, RefWatching, CornerWarned,
         Cut, HeadClash, DoctorCheck, RefStoppage,
+        // Phase 12: playing to the crowd.
+        Showboat,
     }
 
     /// <summary>What opened a fighter's counter window (phase 9): the counter it throws fits it.</summary>

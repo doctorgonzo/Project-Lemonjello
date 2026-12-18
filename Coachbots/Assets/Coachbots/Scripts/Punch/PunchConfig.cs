@@ -263,6 +263,10 @@ namespace Coachbots.Punch
         // --- Between rounds ---
         public float RestStamina = 45f;
         public float RestHealth = 15f;
+
+        // ---- The crowd (phase 12)
+        /// <summary>The most extra stamina a fighter gets back with the whole house behind him (0.1 = 10%). 0 = the crowd is only spectacle.</summary>
+        public float CrowdLift = 0.1f;
         /// <summary>Eye, cheek and rib damage healed between rounds (each).</summary>
         public float RestInjury = 0.06f;
         /// <summary>Seconds in the corner between rounds (design: 40). The bell waits for the last word.</summary>

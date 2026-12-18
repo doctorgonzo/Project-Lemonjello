@@ -53,6 +53,7 @@ namespace Coachbots.Punch
                 w.Write(Result.Winner); w.Write((byte)Result.Ending); w.Write(Result.Round);
                 w.Write(Result.Points?[0] ?? 0); w.Write(Result.Points?[1] ?? 0); w.Write(Result.Reason ?? "");
             }
+            Crowd.Write(w); // phase 12
         }
 
         /// <summary>Loads a state <see cref="WriteState"/> wrote (from the same fight: same seed, fighters and rules).</summary>
@@ -109,6 +110,8 @@ namespace Coachbots.Punch
                     Points = new[] { r.ReadInt32(), r.ReadInt32() }, Reason = r.ReadString(),
                 };
             else Result = null;
+            Crowd.Read(r);
+            Crowd.SkipTo(_events.Count);
         }
 
         private static void WriteOrders(BinaryWriter w, PunchOrders o)
