@@ -26,7 +26,7 @@ namespace Coachbots.PunchViewer
         private Color _screenFlashColour = Color.white;
 
         /// <summary>A punch's damage as 0 (a touch) to 1 (as hard as they come).</summary>
-        private static float Power(float damage) => Mathf.Clamp01(damage / 4f);
+        private static float Power(float damage) => Mathf.Clamp01(damage / 3.4f);
 
         /// <summary>What the fight's clock is multiplied by this frame: 0 in a hit-stop, a fraction in slow motion.</summary>
         private float JuiceTime(float realDt)
@@ -42,17 +42,20 @@ namespace Coachbots.PunchViewer
             return 1f;
         }
 
-        private void Stop(float seconds) => _hitStop = Mathf.Max(_hitStop, seconds / Mathf.Max(1f, _speed));
+        private const float J = WireScene.Juice;
+
+        private void Stop(float seconds) => _hitStop = Mathf.Max(_hitStop, seconds * J / Mathf.Max(1f, _speed));
 
         private void Slow(float seconds, float scale)
         {
+            seconds *= J;
             if (seconds < _slowLeft && scale >= _slowScale) return;
             _slowLeft = _slowTotal = seconds; _slowScale = scale;
         }
 
-        private void ZoomIn(float amount, float hold) { _zoomTarget = Mathf.Max(_zoomTarget, amount); _zoomHold = Mathf.Max(_zoomHold, hold); }
+        private void ZoomIn(float amount, float hold) { _zoomTarget = Mathf.Max(_zoomTarget, amount); _zoomHold = Mathf.Max(_zoomHold, hold * J); }
 
-        private void Flash(Color colour, float amount) { if (amount > _screenFlash) { _screenFlash = amount; _screenFlashColour = colour; } }
+        private void Flash(Color colour, float amount) { amount = Mathf.Min(1f, amount * J); if (amount > _screenFlash) { _screenFlash = amount; _screenFlashColour = colour; } }
 
         /// <summary>Reads the fight's new events and sets off what each deserves. Called once a frame, after the sim.</summary>
         private void JuiceEvents()
@@ -75,12 +78,14 @@ namespace Coachbots.PunchViewer
                         bool head = _match.Config.Punch(e.Punch).Zone == Zone.Head;
                         WireRig victim = _rigs[1 - e.Fighter], puncher = _rigs[e.Fighter];
                         Stop(0.018f + 0.075f * p);
-                        _trauma = Mathf.Min(1f, _trauma + 0.14f + 0.5f * p);
+                        _trauma = Mathf.Min(1f, _trauma + (0.14f + 0.5f * p) * J);
+                        // The camera tightens on the big ones (designer 2026-12-18), further the harder it lands.
+                        if (p > 0.4f) ZoomIn(0.3f + 0.6f * (p - 0.4f) / 0.6f, 0.22f);
                         V3 at = victim.World[(int)(head ? Joint.Head : Joint.Chest)];
                         V3 away = new V3(at.X - puncher.Position.X, 0f, at.Z - puncher.Position.Z).Normalized;
                         _scene.Burst(at, away, p, head, _scene.Style.Fighters[e.Fighter]);
                         // A deep thump under the big ones.
-                        if (p > 0.45f) SfxPitched(SfxId.PunchBody, 0.35f + 0.7f * p, 0.55f);
+                        if (p > 0.35f) SfxPitched(SfxId.PunchBody, (0.35f + 0.7f * p) * J, 0.55f);
                         break;
                     }
                     case PunchEventType.HaymakerLanded:
@@ -115,7 +120,7 @@ namespace Coachbots.PunchViewer
                         V3 at = V3.Lerp(blocker.World[(int)Joint.GloveL], blocker.World[(int)Joint.GloveR], 0.5f);
                         V3 away = new V3(at.X - other.Position.X, 0f, at.Z - other.Position.Z).Normalized;
                         _scene.Burst(at, away, e.Type == PunchEventType.Parried ? 0.3f : 0.12f, false, _scene.Style.Flash, sparksOnly: true);
-                        _trauma = Mathf.Min(1f, _trauma + 0.07f);
+                        _trauma = Mathf.Min(1f, _trauma + 0.07f * J);
                         break;
                     }
                 }

@@ -733,6 +733,9 @@ namespace Coachbots.PunchWire
         /// <summary>Set by the view each frame: how hard the camera shakes (0-1), how far it punches in (0-1), and
         /// the frame's real seconds (the fight's own clock stops in a hit-stop; the effects don't).</summary>
         public float Shake, Zoom, RealDt;
+        /// <summary>How much of everything (designer 2026-12-18: "about 40% juicier ... and i mean everything"). One dial
+        /// for the freezes, the shake, the bursts, the slow motion, the punch-in and the fighters' reactions.</summary>
+        public const float Juice = 1.4f;
         private V3 _shakePos, _shakeTarget;
         private float _shakeClock;
         private readonly Random _fx = new Random(7);
@@ -751,11 +754,11 @@ namespace Coachbots.PunchWire
                 float t = _shakeClock;
                 float x = MathF.Sin(t * 61f) + 0.6f * MathF.Sin(t * 37.3f + 1.3f), y = MathF.Sin(t * 53f + 2.1f) + 0.6f * MathF.Sin(t * 29.7f);
                 float z = MathF.Sin(t * 43f + 0.7f);
-                _shakePos = new V3(x, y, z) * (7f * Shake);
-                _shakeTarget = new V3(-y, x, z) * (9f * Shake);
+                _shakePos = new V3(x, y, z) * (7f * Juice * Shake);
+                _shakeTarget = new V3(-y, x, z) * (9f * Juice * Shake);
                 Camera.Position = Camera.Position + _shakePos; Camera.Target = Camera.Target + _shakeTarget;
             }
-            if (Zoom > 0.001f) Camera.FovDegrees *= 1f - 0.17f * Zoom;
+            if (Zoom > 0.001f) Camera.FovDegrees *= 1f - 0.17f * Juice * Zoom;
             Camera.Update();
         }
 
@@ -764,19 +767,19 @@ namespace Coachbots.PunchWire
         public void Burst(V3 at, V3 away, float power, bool head, Rgba colour, bool sparksOnly = false)
         {
             if (_rings.Count < 16 && !sparksOnly)
-                _rings.Add(new ShockRing { At = at, Life = 0.16f + 0.2f * power, Size = 12f + 40f * power, Colour = Rgba.Lerp(colour, Style.Flash, 0.35f + 0.5f * power), Seed = _fx.Next(1000), Spokes = 5 + (int)(power * 9f) });
+                _rings.Add(new ShockRing { At = at, Life = (0.16f + 0.2f * power) * 1.15f, Size = (12f + 40f * power) * Juice, Colour = Rgba.Lerp(colour, Style.Flash, 0.35f + 0.5f * power), Seed = _fx.Next(1000), Spokes = 5 + (int)(power * 9f * Juice) });
             V3 side = new V3(away.Z, 0f, -away.X);
-            int n = sparksOnly ? 4 + (int)(power * 10f) : 5 + (int)(power * 16f);
-            for (int i = 0; i < n && _sparks.Count < 160; i++)
+            int n = (int)((sparksOnly ? 4 + power * 10f : 5 + power * 16f) * Juice);
+            for (int i = 0; i < n && _sparks.Count < 220; i++)
             {
-                float speed = 90f + 330f * power * (0.4f + 0.6f * (float)_fx.NextDouble());
+                float speed = Juice * 90f + Juice * 330f * power * (0.4f + 0.6f * (float)_fx.NextDouble());
                 V3 vel = away * (speed * (0.3f + 0.7f * (float)_fx.NextDouble())) + side * (speed * ((float)_fx.NextDouble() - 0.5f) * 1.5f)
                     + V3.Up * (speed * ((float)_fx.NextDouble() * 1.1f - 0.25f));
                 _sparks.Add(new Spark { Pos = at, Vel = vel, Life = 0.18f + 0.3f * (float)_fx.NextDouble() * (0.5f + power), Colour = i % 3 == 0 ? Style.Flash : colour });
             }
             // Sweat: slower, heavier, off the head only.
             if (head && !sparksOnly)
-                for (int i = 0; i < 3 + (int)(power * 8f) && _sparks.Count < 160; i++)
+                for (int i = 0; i < (int)((3 + power * 8f) * Juice) && _sparks.Count < 220; i++)
                 {
                     V3 vel = away * (60f + 120f * (float)_fx.NextDouble()) + side * (140f * ((float)_fx.NextDouble() - 0.5f)) + V3.Up * (80f + 160f * (float)_fx.NextDouble());
                     _sparks.Add(new Spark { Pos = at + V3.Up * 6f, Vel = vel * (0.6f + 0.7f * power), Life = 0.35f + 0.3f * (float)_fx.NextDouble(), Colour = Style.Ropes });

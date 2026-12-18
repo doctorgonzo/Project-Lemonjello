@@ -205,7 +205,7 @@ namespace Coachbots.PunchWire
                         _hurtZone = m.Config.Punch(e.Punch).Zone;
                         _hurt = _hurtZone == Zone.Head ? 1f : 0.7f;
                         _hurtSide = e.Side;
-                        _knock = Forward * -(4f + 15f * _hitPower);
+                        _knock = Forward * -((4f + 15f * _hitPower) * WireScene.Juice);
                         Flash = 1f;
                         FlashZone = m.Config.Punch(e.Punch).Zone;
                         break;
@@ -330,21 +330,21 @@ namespace Coachbots.PunchWire
             if (_hurt > 0.01f)
             {
                 WirePose hurt = WirePoses.Hurt;
-                float big = 0.8f + 1.3f * _hitPower;
+                float big = (0.8f + 1.3f * _hitPower) * WireScene.Juice;
                 if (_hurtZone == Zone.Head)
                 {
                     // The head goes with the punch and the body rocks back after it.
                     hurt.Head = new V3((_hurtSide == Side.Left ? 10f : -10f) * big, 4f * big, -12f * big);
-                    hurt.LeanFwd -= 9f * _hitPower;
-                    hurt.Twist += (_hurtSide == Side.Left ? -1f : 1f) * 14f * _hitPower;
+                    hurt.LeanFwd -= 9f * WireScene.Juice * _hitPower;
+                    hurt.Twist += (_hurtSide == Side.Left ? -1f : 1f) * 14f * WireScene.Juice * _hitPower;
                 }
                 else
                 {
                     // To the body: he folds over it.
                     hurt.Head = new V3(0f, -5f * big, 6f * big);
-                    hurt.LeanFwd += 13f * _hitPower + 4f;
-                    hurt.LeanSide += (_hurtSide == Side.Left ? 1f : -1f) * 7f * _hitPower;
-                    hurt.Crouch += 9f * _hitPower;
+                    hurt.LeanFwd += (13f * _hitPower + 4f) * WireScene.Juice;
+                    hurt.LeanSide += (_hurtSide == Side.Left ? 1f : -1f) * 7f * WireScene.Juice * _hitPower;
+                    hurt.Crouch += 9f * WireScene.Juice * _hitPower;
                 }
                 pose = WirePose.Lerp(pose, hurt, MathF.Min(1f, _hurt * (0.65f + 0.35f * _hitPower)));
             }

@@ -540,3 +540,6 @@ four offered effects were picked, at the "punchy" setting (felt on every clean s
   shoves him back a step that springs back. The puncher's glove flashes. A deep thump under the big ones.
 - Code: `PunchViewer.Juice.cs` (timing and triggers), `WireScene` (bursts, shake), `WireRig` (reactions). Offline the
   sim itself slows; online only the picture does, since the server runs the fight.
+- **Then 40% more of everything** (designer, same day: "about 40% juicier ... and i mean everything"): one dial,
+  `WireScene.Juice = 1.4`, scales the freezes, shake, bursts, slow motion, punch-in, flash and reactions, so the
+  figures above are the 1.0 values. The camera now also tightens on any big landed punch, not only the special ones.
