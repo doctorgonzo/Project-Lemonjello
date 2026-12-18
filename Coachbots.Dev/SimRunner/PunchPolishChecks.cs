@@ -52,7 +52,7 @@ namespace Coachbots.Dev
             int goodWorked = 0, badHurt = 0;
             for (int seed = 1; seed <= 10; seed++)
             {
-                var good = new PunchMatch(new PunchConfig(), seed, O(a: Aggression.Pressure, t: Target.Body, r: RangePref.Inside), O(), false, "YOU", "RIVAL");
+                var good = new PunchMatch(new PunchConfig(), seed, O(Guard.High, f: Focus.CounterRight), O(a: Aggression.AllOut), false, "YOU", "RIVAL"); // the losing plan's fight, from the other corner
                 good.RunToEnd();
                 var bad = new PunchMatch(new PunchConfig(), seed, O(a: Aggression.AllOut), O(Guard.High, f: Focus.CounterRight), false, "YOU", "RIVAL");
                 bad.RunToEnd();

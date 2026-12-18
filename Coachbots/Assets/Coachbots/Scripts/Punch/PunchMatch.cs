@@ -637,7 +637,7 @@ namespace Coachbots.Punch
                 return;
             }
             // How long the body needs, decided now (seeded). The corner's "stay down till N" can only make it longer.
-            float need = 2f + 2.2f * (d.Stats.Knockdowns - 1) + 5f * (1f - Clamp01(d.Stamina / _cfg.MaxStamina)) + _rng.Range(0f, 2.5f) + MathF.Max(0f, -d.Health) / 3f;
+            float need = 2f + _cfg.CountPerKnockdown * (d.Stats.Knockdowns - 1) + 5f * (1f - Clamp01(d.Stamina / _cfg.MaxStamina)) + _rng.Range(0f, 2.5f) + MathF.Max(0f, -d.Health) / 3f;
             d.RequiredCount = need >= 10f ? 10 : (int)MathF.Ceiling(need);
             RefreshGetUp(d);
         }
@@ -663,7 +663,7 @@ namespace Coachbots.Punch
             if (d.Count >= d.UpAtCount)
             {
                 d.State = FighterState.Idle;
-                d.Health = MathF.Max(MathF.Max(d.Health, 45f + 0.2f * d.Stamina - 7f * d.Stats.Knockdowns), 12f);
+                d.Health = MathF.Max(MathF.Max(d.Health, _cfg.GetUpHealth + _cfg.GetUpHealthPerStamina * d.Stamina - _cfg.GetUpHealthPerKnockdown * d.Stats.Knockdowns), 12f);
                 Add(PunchEventType.GetUp, d.Index, default, d.Count);
                 Separate(_cfg.StartDistance);
             }
@@ -682,7 +682,13 @@ namespace Coachbots.Punch
             {
                 int p0 = 0, p1 = 0;
                 foreach (int[] c in _roundScores) { p0 += c[0]; p1 += c[1]; }
-                if (p0 == p1) End(-1, FightEnding.Draw, $"draw on points, {p0}-{p1}");
+                if (p0 == p1)
+                {
+                    // Level on the cards: the judges lean to whoever clearly did more over the fight.
+                    float t0 = _f[0].Stats.DamageDealtHead + _f[0].Stats.DamageDealtBody, t1 = _f[1].Stats.DamageDealtHead + _f[1].Stats.DamageDealtBody;
+                    if (MathF.Abs(t0 - t1) >= _cfg.DrawMargin) { int w = t0 > t1 ? 0 : 1; End(w, FightEnding.Decision, $"{_f[w].Name} wins a split decision, level {p0}-{p1} but the busier, harder work"); }
+                    else End(-1, FightEnding.Draw, $"draw on points, {p0}-{p1}");
+                }
                 else End(p0 > p1 ? 0 : 1, FightEnding.Decision, $"{_f[p0 > p1 ? 0 : 1].Name} wins on points, {Math.Max(p0, p1)}-{Math.Min(p0, p1)}");
                 return;
             }
@@ -695,7 +701,7 @@ namespace Coachbots.Punch
         {
             float d0 = _f[0].RoundDamageDealt, d1 = _f[1].RoundDamageDealt;
             var card = new[] { 10, 10 };
-            if (MathF.Abs(d0 - d1) >= 3f) card[d0 > d1 ? 1 : 0] = 9;
+            if (MathF.Abs(d0 - d1) >= _cfg.EvenRoundMargin) card[d0 > d1 ? 1 : 0] = 9;
             for (int i = 0; i < 2; i++) card[i] -= _f[i].KnockdownsThisRound + _f[i].PointsOffThisRound;
             return card;
         }

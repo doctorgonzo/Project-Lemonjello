@@ -27,3 +27,6 @@ secrets*
 
 # Game server data: accounts and sign-in sessions. Never committed.
 Coachbots.Dev/Server/data/
+
+# Timings and results the check-watching scripts keep between runs
+Coachbots.Dev/SimRunner/.last-*.txt

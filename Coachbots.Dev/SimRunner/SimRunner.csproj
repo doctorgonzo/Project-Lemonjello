@@ -8,6 +8,12 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- Speed (2026-12-17): optimized code even in Debug builds (the sim's results are the same to the bit: checked
+         with punch-hash), and the server garbage collector, which suits many fights running at once. -->
+    <Optimize>true</Optimize>
+    <ServerGarbageCollector>true</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>true</TieredPGO>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\Coachbots\Assets\Coachbots\Scripts\Sim\**\*.cs" />

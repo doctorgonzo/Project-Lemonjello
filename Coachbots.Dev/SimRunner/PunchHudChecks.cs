@@ -110,7 +110,8 @@ namespace Coachbots.Dev
             int ko = 0, dec = 0, bad = 0;
             for (int seed = 1; seed <= 60; seed++)
             {
-                PunchMatch m = Fight(seed);
+                // Fights with corners: without them heavy hands (2026-12-17) leave no decisions to read.
+                PunchMatch m = PunchOdds.Play(new FightSpec { Seed = seed, Names = new[] { "Ace", "Brick" }, Styles = new[] { PunchStyle.Standard, PunchStyle.Standard } }, null, 0);
                 string h = PunchReport.Headline(m), d = PunchReport.HeadlineDetail(m);
                 PunchResult r = m.Result;
                 bool ok = r.Winner < 0 ? h == "DRAW" : h.StartsWith(m.Fighters[r.Winner].Name.ToUpperInvariant());

@@ -59,7 +59,8 @@ namespace Coachbots.Punch
                             break;
                     }
                 }
-                float score = r.Dealt - r.Received + 6f * (r.KnockdownsScored - r.KnockdownsTaken);
+                // A knockdown counts as a fifth of a fighter's health (was a flat 6 before heavy hands, 2026-12-17, when it no longer outweighed a few jabs).
+                float score = r.Dealt - r.Received + 0.2f * m.Config.MaxHealth * (r.KnockdownsScored - r.KnockdownsTaken);
                 float scale = MathF.Max(4f, (r.Dealt + r.Received) * 0.1f);
                 r.Verdict = score > scale ? 1 : score < -scale ? -1 : 0;
                 r.Note = Note(r);

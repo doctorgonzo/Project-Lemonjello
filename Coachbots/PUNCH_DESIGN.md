@@ -387,7 +387,7 @@ Watch fights you aren't coaching and bet on them with play money. During each ro
   - Mic plus dictation together is untested on real hardware.
   - The first 100-300 ms of each listen-in transmission is probably clipped. The mic only opens while the button is held, by design; keeping it open would fix the clip but break that rule.
   - The 12-watcher check isn't atomic: two joins at the same moment could make 13.
-- **Thin markets:** the method and round markets are thin because KOs are rare (about 2% in many matchups), so they mostly price at 1.01 and 51. That's a designer call for later.
+- **Thin markets (fixed 2026-12-17 by heavy hands, below):** the method and round markets were thin because KOs were rare (about 2% in many matchups). About half of all fights now end in a stoppage.
 
 ### Phase 11 progress notes
 - **Done**:
@@ -461,6 +461,45 @@ Designer's calls: surges that settle; anger from missed fouls, stalling, bad cal
   - Stalling gets booed.
   - The lift is small (win rates move only a few points).
   - Deterministic, and snapshots round-trip.
+
+## Heavy hands: more knockouts (done 2026-12-17)
+The designer asked for knockouts well above real life ("this is a video game"): punches hurt a lot more, fighters recover less, and draws nearly never happen. Real men's pro boxing ends in a stoppage about 47% of the time (about 15% KO, 32% TKO).
+
+**Where it landed** (480 fights, a computer corner on each side, every pairing of styles):
+
+| Ending | Before | Now |
+|---|---|---|
+| Knockout | 10.8% | 45.8% |
+| TKO | 1.3% | 6.7% |
+| Decision | 75.8% | 47.5% |
+| Draw | 12.1% | 0% |
+
+**The numbers that changed:**
+- `DamageScale` 0.15 → 0.24: head shots do 1.6 times the damage.
+- Body shots do what they always did: `BodyStaminaDrain`, `BodyHealthFraction` and `RibDamagePerHit` were divided by the same 1.6. Scaled up with the head shots, "body, pressure, inside" beat nearly every opponent.
+- Recovery: `RestHealth` 15 → 6 between rounds; a knocked-down fighter gets up with 30 health, not 45, less 10 for each knockdown so far (was 7); each knockdown adds 3.5 s to the count he needs (was 2.2).
+- The ref: `StopStrict/Fair/Lenient` 5/6/8 → 4/5/6 clean shots, so the stoppage rule still fires now that the same punishment takes fewer punches.
+- Draws: a round is 10-10 only within 2 damage (was 3), and a fight level on the cards goes to whoever dealt 4 or more damage over the fight (a split decision).
+- The coaching report counts a knockdown as a fifth of a fighter's health (was a flat 6).
+- The ladder, retuned so the right advice still beats each opponent and the ordinary plan still doesn't:
+
+  | Opponent | Changed | Ordinary plan wins | Right advice wins |
+  |---|---|---|---|
+  | Silas Marrow | nothing | 1% | 89% |
+  | Mo Kettle | nothing | 12% | 60% |
+  | Oren Tull | power 1.5 → 1.45, chin 1.25 → 1.2, tell 1.6 → 1.9, gas 0.8 → 0.7 | 9% | 56% |
+  | Lefty Duarte | power 1.15 → 1.0 | 16% | 66% |
+  | Kit Sato | gas 1.0 → 0.9, hand speed 1.0 → 0.94 | 19% | 54% |
+  | The Echo | power 1.15 → 1.05, chin 1.15 → 1.1, gas 1.05 → 1.0 | 16% | 68% |
+
+**What it means in play:**
+- Two fighters nobody coaches always finish early now (40 of 40 test fights). The corner's "tie him up" and "finish him" shouts at a stun decide fights far more than before.
+- The ladder checks give the test coach those two shouts, as any coach would make them.
+- Protocol 13: an older build's copy of a fight would drift from the server's, so it can't join.
+
+**Found on the way:** a saved fight didn't carry stuns taken (which make the next stun easier), so a late watcher's copy could drift after a second stun. It carries them now, along with damage dealt.
+
+**Tools:** `SimRunner punch-p12 kos [fights] [Field=value...]` (how fights end), `punch-tune [fights]` (the default plan and every answer against the ladder), `punch-search ID fights Field=a,b,c...` (every combination of a fighter's numbers). `PUNCH_CFG` and `PUNCH_STYLE` environment variables override numbers for a run without a rebuild. SimRunner now builds optimized (2 to 4 times faster, same results to the bit).
 
 ## Risks
 - **Shouted speech** trips up recognition. The keyword fallback and the on-screen "HEARD" line keep it honest.

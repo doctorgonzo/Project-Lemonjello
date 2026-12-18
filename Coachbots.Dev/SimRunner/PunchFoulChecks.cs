@@ -107,10 +107,14 @@ namespace Coachbots.Dev
             // Dirty fouls a lot and pays; sneaky fouls less but gets away with more.
             float dirtyF = A(dirty, f => S0(f).TotalFouls), sneakyF = A(sneaky, f => S0(f).TotalFouls);
             float dirtySeen = A(dirty, f => S0(f).TotalSeen) / MathF.Max(0.01f, dirtyF), sneakySeen = A(sneaky, f => S0(f).TotalSeen) / MathF.Max(0.01f, sneakyF);
-            check($"told to fight dirty, it fouls ({dirtyF:0.0} a fight) more than sneaky ({sneakyF:0.0})", dirtyF > 3f && dirtyF > sneakyF * 1.3f && sneakyF > 1f);
+            check($"told to fight dirty, it fouls ({dirtyF:0.0} a fight) more than sneaky ({sneakyF:0.0})", dirtyF > 3f && dirtyF > sneakyF * 1.3f && sneakyF > 0.4f); // heavy hands (2026-12-17): shorter fights, fewer chances with the ref blind (was > 1)
             check($"sneaky fouls are seen less ({100f * sneakySeen:0}% vs {100f * dirtySeen:0}%)", sneakySeen < dirtySeen - 0.15f);
-            check($"seen fouls cost: warnings ({A(dirty, f => S0(f).Warnings):0.0}) then points ({A(dirty, f => S0(f).PointsDeducted):0.0}), and some DQs ({100f * Ends(dirty, FightEnding.Disqualification):0}%)",
-                  A(dirty, f => S0(f).Warnings) > 0.5f && A(dirty, f => S0(f).PointsDeducted) > 0.8f && Ends(dirty, FightEnding.Disqualification) > 0.03f && Ends(dirty, FightEnding.Disqualification) < 0.6f);
+            // A DQ takes three points off, and with heavy hands (2026-12-17) most fights are over first: the DQ itself is
+            // checked on fights made to last (light hands), where the ref gets the time.
+            PunchConfig lasting = Tuned(); lasting.DamageScale = 0.09f; lasting.RestHealth = 15f;
+            var longDirty = Fights(O(o => o.Dirty = DirtyLevel.Dirty), cfg: lasting);
+            check($"seen fouls cost: warnings ({A(dirty, f => S0(f).Warnings):0.0}) then points ({A(dirty, f => S0(f).PointsDeducted):0.0}), and in fights that last, some DQs ({100f * Ends(longDirty, FightEnding.Disqualification):0}%)",
+                  A(dirty, f => S0(f).Warnings) > 0.5f && A(dirty, f => S0(f).PointsDeducted) > 0.8f && Ends(longDirty, FightEnding.Disqualification) > 0.03f && Ends(longDirty, FightEnding.Disqualification) < 0.6f);
             static int Docked(Fight f) => f.M.Events.Count(e => e.Type == PunchEventType.PointDeducted && e.Fighter == 0 && e.Round <= f.M.RoundScores.Count);
             check($"points off show on the cards ({dirty.Sum(Docked)} points docked in scored rounds)",
                   dirty.Sum(Docked) > 0 && dirty.All(f => f.M.RoundScores.Sum(c => c[0]) <= f.M.RoundScores.Count * 10 - Docked(f)));
@@ -135,7 +139,7 @@ namespace Coachbots.Dev
             check($"'hold and hit': free shots in the clinch ({A(hold, f => (float)S0(f).FoulsThrown[(int)FoulKind.HoldHit]):0.0} a fight)", A(hold, f => (float)S0(f).FoulsThrown[(int)FoulKind.HoldHit]) > 1f);
             var late = Fights(O(o => { o.Dirty = DirtyLevel.Dirty; o.Foul = FoulKind.Late; o.Range = RangePref.Inside; }));
             float lateN = A(late, f => (float)S0(f).FoulsThrown[(int)FoulKind.Late]), lateSeen = A(late, f => (float)S0(f).FoulsSeen[(int)FoulKind.Late]);
-            check($"late shots ({lateN:0.0} a fight) are nearly always seen ({100f * lateSeen / MathF.Max(0.01f, lateN):0}%)", lateN > 0.5f && lateSeen >= lateN * 0.8f);
+            check($"late shots ({lateN:0.0} a fight) are nearly always seen ({100f * lateSeen / MathF.Max(0.01f, lateN):0}%)", lateN > 0.25f && lateSeen >= lateN * 0.8f); // fewer bells in a fight with heavy hands (was > 0.5)
             var duckers = Fights(O(o => { o.Dirty = DirtyLevel.Dirty; o.Foul = FoulKind.Rabbit; o.Range = RangePref.Inside; }), O(o => o.Head = HeadMove.Weave));
             check($"'back of the head' on a weaver: rabbit punches ({A(duckers, f => (float)S0(f).FoulsThrown[(int)FoulKind.Rabbit]):0.0} a fight)", A(duckers, f => (float)S0(f).FoulsThrown[(int)FoulKind.Rabbit]) > 1f);
             check($"a seen low blow, headbutt or rabbit punch stops the clock for the fouled man ({A(dirty, f => S1(f).TimeOuts):0.0} time outs a fight)",

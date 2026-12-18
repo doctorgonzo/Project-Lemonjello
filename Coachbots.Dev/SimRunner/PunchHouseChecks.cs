@@ -75,11 +75,24 @@ namespace Coachbots.Dev
             {
                 // How fights end: `punch-p12 kos [fights]`, computer corners on both sides, every style pairing in turn.
                 int k = args.Length > 2 ? int.Parse(args[2]) : 120;
-                var ms = Enumerable.Range(1, k).AsParallel().Select(i => Fight(Spec(i)).m).ToList();
+                // Then any PunchConfig field=value, e.g. DamageScale=0.2 RestHealth=8.
+                PunchConfig Cfg()
+                {
+                    var c = new PunchConfig();
+                    foreach (string a in args.Skip(3))
+                    {
+                        string[] kv = a.Split('=');
+                        var fi = typeof(PunchConfig).GetField(kv[0]);
+                        fi.SetValue(c, Convert.ChangeType(kv[1], fi.FieldType, System.Globalization.CultureInfo.InvariantCulture));
+                    }
+                    return c;
+                }
+                var ms = Enumerable.Range(1, k).AsParallel().Select(i => Fight(Spec(i, Cfg())).m).ToList();
                 foreach (var g in ms.GroupBy(m => m.Result.Ending).OrderByDescending(g => g.Count()))
                     Console.WriteLine($"   {g.Key,-18} {g.Count(),4}  {100.0 * g.Count() / k,5:0.0}%");
                 var downs = ms.Select(m => m.Events.Count(e => e.Type == PunchEventType.Knockdown)).ToList();
                 Console.WriteLine($"   knockdowns a fight {downs.Average():0.00}; fights with one or more {downs.Count(d => d > 0)} of {k}");
+                Console.WriteLine($"   STOPPAGES {100.0 * ms.Count(m => m.Result.Ending == FightEnding.KnockOut || m.Result.Ending == FightEnding.TechnicalKnockOut) / k:0}%, avg end round {ms.Average(m => m.Result.Round):0.0}");
                 Console.WriteLine($"   loser's health at the end: avg {ms.Where(m => m.Result.Winner >= 0).Average(m => m.Fighters[1 - m.Result.Winner].Health):0.0}");
                 return 0;
             }
@@ -104,7 +117,8 @@ namespace Coachbots.Dev
                 again.m.Crowd.Support[0] == all[4].m.Crowd.Support[0] && again.m.Crowd.Support[1] == all[4].m.Crowd.Support[1] && again.m.Crowd.Surges == all[4].m.Crowd.Surges);
 
             int swings = ws.Count(w => w.FullSwings > 0);
-            check($"a full swing (80%+ of the house behind one man) happens in some fights, not most: {swings} of {n}", swings >= n / 10 && swings <= n * 2 / 3);
+            // Heavy hands (2026-12-17) mean a knockdown in most fights, and a knockdown brings the house to its feet: so most fights, not all.
+            check($"a full swing (80%+ of the house behind one man) happens in many fights, not all: {swings} of {n}", swings >= n / 10 && swings <= n * 9 / 10);
             double surges = ws.Average(w => w.Surges);
             check($"the house moves: {surges:0.0} surges a fight", surges >= 2.0 && surges <= 40);
 

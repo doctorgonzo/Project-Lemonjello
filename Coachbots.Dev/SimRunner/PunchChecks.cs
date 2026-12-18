@@ -65,9 +65,18 @@ namespace Coachbots.Dev
             var normal = Fights(O());
             var title = Fights(O(), null, null, null, true);
             check("punch: fights last at most 3 rounds", normal.All(m => m.IsOver && m.Round <= 3));
-            check("punch: title fights last at most 5 rounds", title.All(m => m.IsOver && m.Round <= 5) && title.Any(m => m.Round > 3));
+            // Heavy hands (2026-12-17): two fighters nobody coaches now always finish early, so "both ways" and "goes long"
+            // are checked on fights with a corner on each side, as every fight in the game has.
+            List<PunchMatch> Cornered(bool t) => Enumerable.Range(1, Seeds).Select(s => PunchOdds.Play(
+                new FightSpec { Seed = s * 7919, Title = t, Styles = new[] { PunchStyle.Standard, PunchStyle.Standard } }, null, 0)).ToList();
+            var cornered = Cornered(false);
+            var corneredTitle = Cornered(true);
+            check($"punch: title fights last at most 5 rounds (with corners {corneredTitle.Count(m => m.Round > 3)} of {corneredTitle.Count} go past the third)",
+                title.All(m => m.IsOver && m.Round <= 5) && corneredTitle.All(m => m.IsOver && m.Round <= 5) && corneredTitle.Any(m => m.Round > 3));
             int ko = normal.Count(m => m.Result.Ending == FightEnding.KnockOut || m.Result.Ending == FightEnding.TechnicalKnockOut);
             int dec = normal.Count(m => m.Result.Ending == FightEnding.Decision || m.Result.Ending == FightEnding.Draw);
+            int cko = cornered.Count(m => m.Result.Ending == FightEnding.KnockOut || m.Result.Ending == FightEnding.TechnicalKnockOut);
+            int cdec = cornered.Count(m => m.Result.Ending == FightEnding.Decision || m.Result.Ending == FightEnding.Draw);
             float landRate = Avg(normal, m => (m.Fighters[0].Stats.Landed + m.Fighters[1].Stats.Landed) / MathF.Max(1f, m.Fighters[0].Stats.Thrown + m.Fighters[1].Stats.Thrown));
             Console.WriteLine($"   even fights: {landRate:P0} of punches land; {ko} stoppages, {dec} decisions of {normal.Count}; avg {Avg(normal, m => m.Fighters[0].Stats.Thrown + m.Fighters[1].Stats.Thrown) / Avg(normal, m => m.Tick / 3600f):0} punches a minute, " +
                               $"{Avg(normal, m => m.Fighters[0].Stats.Knockdowns + m.Fighters[1].Stats.Knockdowns):0.00} knockdowns a fight");
@@ -75,7 +84,7 @@ namespace Coachbots.Dev
             Console.WriteLine($"   first knockdown at {firstKd:0} s on average; body-shot knockdowns {normal.Sum(m => m.Fighters[0].Stats.BodyKnockdowns + m.Fighters[1].Stats.BodyKnockdowns)}; " +
                               $"health lost to blocks {Avg(normal, m => m.Events.Where(e => e.Type == PunchEventType.Blocked).Sum(e => e.Value)):0}, to landed head shots {Avg(normal, m => m.Fighters[0].Stats.HeadTaken + m.Fighters[1].Stats.HeadTaken):0} a fight; " +
                               $"stamina avg at knockdown {Avg(normal, m => m.Fighters[0].Stamina):0}");
-            check("punch: even fights end both ways (some stoppages, some decisions)", ko > 0 && dec > 0);
+            check($"punch: even fights with corners end both ways ({cko} stoppages, {cdec} decisions)", cko > 0 && cdec > 0);
         }
 
         private static void OrderTiming(Action<string, bool> check)

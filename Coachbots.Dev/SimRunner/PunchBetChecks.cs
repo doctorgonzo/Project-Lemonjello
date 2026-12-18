@@ -290,8 +290,8 @@ namespace Coachbots.Dev
             PunchBoard asIs = PunchOdds.Price(spec, PunchOdds.Snapshot(f), 160, 9, f);
             f.Fighters[1].Health = 0.3f * f.Config.MaxHealth;
             PunchBoard hurt = PunchOdds.Price(spec, PunchOdds.Snapshot(f), 160, 9, f);
-            check($"live prices move with the fight: an even fight, and the same fight with one man starting badly hurt: his chance drops from {asIs.Prob[0][1]:P0} to {hurt.Prob[0][1]:P0} and KO/TKO goes from {asIs.Prob[1][0]:P0} to {hurt.Prob[1][0]:P0}",
-                hurt.Prob[0][1] < asIs.Prob[0][1] - 0.15f && hurt.Prob[1][0] > asIs.Prob[1][0]);
+            check($"live prices move with the fight: an even fight, and the same fight with one man starting badly hurt: his chance drops from {asIs.Prob[0][1]:P0} to {hurt.Prob[0][1]:P0} and a first-round finish goes from {asIs.Prob[2][0]:P0} to {hurt.Prob[2][0]:P0}",
+                hurt.Prob[0][1] < asIs.Prob[0][1] - 0.15f && hurt.Prob[2][0] > asIs.Prob[2][0]); // the round market: with heavy hands (2026-12-17) nearly every uncoached fight is a stoppage either way
         }
 
         private static void WalletChecks(Action<string, bool> check)

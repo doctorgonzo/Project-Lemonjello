@@ -47,9 +47,9 @@ namespace Coachbots.Dev
         /// <param name="tellRef">A coach who yells at the ref when his fighter is fouled (phase 10): part of the right advice against a dirty rival.</param>
         public static float Fight(PunchStyle opp, Func<int, PunchOrders> yours, int seed, bool title = false, Action<PunchMatch> watch = null, bool tellRef = false)
         {
-            int told = -1;
+            int told = -1, sense = 0;
             var corner = new PunchCpuCorner(1, opp, seed);
-            var m = new PunchMatch(new PunchConfig(), seed, yours(1), new PunchOrders(), title, "YOU", opp.Name, null, opp);
+            var m = new PunchMatch(Tune.Config(), seed, yours(1), new PunchOrders(), title, "YOU", opp.Name, null, opp);
             m.GiveOrders(1, corner.PlanFor(m, 1, out _), out _);
             while (!m.IsOver)
             {
@@ -57,6 +57,7 @@ namespace Coachbots.Dev
                 {
                     corner.During(m, out _);
                     if (tellRef) told = TellRef(m, told);
+                    if (RingSense) sense = Sense(m, yours(m.Round), sense);
                     m.Step(); watch?.Invoke(m); continue;
                 }
                 m.GiveOrders(0, yours(m.Round + 1), out _);
@@ -64,6 +65,23 @@ namespace Coachbots.Dev
                 m.StartNextRound();
             }
             return m.Result.Winner == 0 ? 1f : m.Result.Winner < 0 ? 0.5f : 0f;
+        }
+
+        /// <summary>
+        /// What any coach shouts without thinking, as the computer's corner does: "tie him up" when his man is stunned,
+        /// "finish him" when the other is, and back to the plan after. 0 = the plan, 1 = saving, 2 = finishing.
+        /// </summary>
+        public static bool RingSense = Environment.GetEnvironmentVariable("PUNCH_SENSE") != "0";
+        private static int Sense(PunchMatch m, PunchOrders plan, int state)
+        {
+            PunchFighter me = m.Fighters[0], them = m.Fighters[1];
+            if (me.Down || them.Down) return state;
+            int want = me.Stunned ? 1 : them.Stunned ? 2 : 0;
+            if (want == state) return state;
+            PunchOrders o = plan.Clone();
+            if (want == 1) { o.Focus = Focus.ClinchWhenHurt; o.Guard = Guard.High; if (o.Aggression > Aggression.Patient) o.Aggression = Aggression.Survive; }
+            else if (want == 2) { o.Focus = Focus.GoForKO; if (o.Aggression < Aggression.Pressure) o.Aggression = Aggression.Pressure; }
+            return m.GiveOrders(0, o, out _) ? want : state; // the cooldown may hold it: try again next tick
         }
 
         private static int TellRef(PunchMatch m, int told)
@@ -81,7 +99,7 @@ namespace Coachbots.Dev
         public static float Score(PunchStyle opp, Func<int, PunchOrders> yours, int fights, bool title = false, bool tellRef = false)
         {
             float s = 0f;
-            for (int seed = 1; seed <= fights; seed++) s += Fight(opp, yours, seed * 7919 + 13, title, null, tellRef);
+            s = Enumerable.Range(1, fights).AsParallel().Select(seed => Fight(opp, yours, seed * 7919 + 13, title, null, tellRef)).Sum();
             return s / fights;
         }
 
@@ -90,17 +108,45 @@ namespace Coachbots.Dev
         {
             int n = args.Length > 1 && int.TryParse(args[1], out int k) ? k : 60;
             var opps = new List<PunchStyle> { PunchStyle.Standard };
-            opps.AddRange(PunchOpponents.Ladder());
+            opps.AddRange(Tune.Styles(PunchOpponents.Ladder()));
+            bool tune = args[0] == "punch-tune"; // only the default plan and each opponent's answer
             if (args.Length > 2) opps = opps.Where(o => args[2].Split(',').Contains(o.Id)).ToList();
             Console.Write("plan".PadRight(24));
             foreach (PunchStyle o in opps) Console.Write(o.Id.PadLeft(10));
             Console.WriteLine();
-            foreach ((string name, Func<int, PunchOrders> plan) in Plans.Concat(Answers().Select(a => ("ANSWER " + a.id, a.plan))))
+            foreach ((string name, Func<int, PunchOrders> plan) in (tune ? Plans.Take(1) : Plans).Concat(Answers().Select(a => ("ANSWER " + a.id, a.plan))))
             {
                 Console.Write(name.PadRight(24));
-                foreach (PunchStyle o in opps) Console.Write($"{Score(o, plan, n, o.Mirror) * 100f,9:0}%");
+                foreach (PunchStyle o in opps) Console.Write($"{Score(o, plan, n, o.Mirror, tune && name == "ANSWER " + o.Id && o.Dirty != DirtyLevel.Clean) * 100f,9:0}%");
                 Console.WriteLine();
             }
+            return 0;
+        }
+
+        /// <summary>
+        /// `SimRunner punch-search ID [fights] Field=a,b,c Field=...`: every combination of those numbers for one ladder
+        /// fighter, with how the ordinary plan and his answer do against each. "ok" rows meet the ladder check.
+        /// </summary>
+        public static int Search(string[] args)
+        {
+            string id = args[1];
+            int n = int.Parse(args[2]);
+            var grid = args.Skip(3).Select(a => a.Split('=')).Select(kv => (field: typeof(PunchStyle).GetField(kv[0]) ?? throw new ArgumentException(kv[0]), values: kv[1].Split(','))).ToList();
+            float standard = Score(PunchStyle.Standard, _ => O(), n);
+            Func<int, PunchOrders> answer = Answers().First(x => x.id == id).plan;
+            var combos = new List<string[]> { new string[0] };
+            foreach (var g in grid) combos = combos.SelectMany(c => g.values.Select(v => c.Append(v).ToArray())).ToList();
+            Console.WriteLine($"standard {standard:P0}: plain must be <= {standard - 0.1f:P0}, answer >= 50% and >= plain + 20");
+            var rows = new List<(string what, float plain, float ans)>();
+            foreach (string[] c in combos)
+            {
+                PunchStyle o = Tune.Styles(PunchOpponents.Ladder()).First(x => x.Id == id);
+                for (int i = 0; i < grid.Count; i++) grid[i].field.SetValue(o, Convert.ChangeType(c[i], grid[i].field.FieldType, System.Globalization.CultureInfo.InvariantCulture));
+                float plain = Score(o, _ => O(), n, o.Mirror), ans = Score(o, answer, n, o.Mirror, o.Dirty != DirtyLevel.Clean);
+                rows.Add((string.Join(" ", c.Select((v, i) => $"{id}.{grid[i].field.Name}={v}")), plain, ans));
+            }
+            foreach (var r in rows.OrderByDescending(r => (r.plain <= standard - 0.1f && r.ans >= 0.5f && r.ans >= r.plain + 0.2f ? 10f : 0f) + r.ans - r.plain).Take(14))
+                Console.WriteLine($"{(r.plain <= standard - 0.1f && r.ans >= 0.5f && r.ans >= r.plain + 0.2f ? "ok" : "  ")}  plain {r.plain,4:P0}  answer {r.ans,4:P0}   {r.what}");
             return 0;
         }
 
@@ -141,7 +187,7 @@ namespace Coachbots.Dev
         {
             Console.WriteLine();
             Console.WriteLine("=== Punch!: opponents and their corners ===");
-            List<PunchStyle> ladder = PunchOpponents.Ladder();
+            List<PunchStyle> ladder = Tune.Styles(PunchOpponents.Ladder());
             var answers = Answers().ToDictionary(a => a.id, a => a.plan);
             float standard = Score(PunchStyle.Standard, _ => O(), Fights);
             var scores = new Dictionary<string, (float plain, float answer)>();

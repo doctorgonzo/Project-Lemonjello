@@ -24,6 +24,13 @@ namespace Coachbots.Punch
         public float RopesMargin = 45f;
         /// <summary>Knockdowns in one round that end the fight.</summary>
         public int KnockdownsForTko = 3;
+        /// <summary>The count a knocked-down man needs (2 s at the first, this much more for each one after), and the health he gets up with: base + per stamina point - per knockdown so far (designer 2026-12-17: more KOs than real life).</summary>
+        public float CountPerKnockdown = 3.5f;
+        public float GetUpHealth = 30f, GetUpHealthPerStamina = 0.2f, GetUpHealthPerKnockdown = 10f;
+        /// <summary>A round within this much damage either way is scored 10-10 (designer 2026-12-17: fewer draws).</summary>
+        public float EvenRoundMargin = 2f;
+        /// <summary>Level on the cards: the one who did at least this much more damage over the fight takes the decision; closer is a draw.</summary>
+        public float DrawMargin = 4f;
 
         // --- Body ---
         /// <summary>Health: drained mostly by head shots. At 0 the fighter goes down.</summary>
@@ -55,15 +62,15 @@ namespace Coachbots.Punch
 
         // --- Ribs: body work hurts stamina, head work hurts health, mostly (designer, 2026-12-17) ---
         /// <summary>Rib damage per point of body damage landed on that side.</summary>
-        public float RibDamagePerHit = 0.02f;
+        public float RibDamagePerHit = 0.0125f;
         /// <summary>Stamina regen lost per fully damaged side of ribs (both sides gone = 80% slower). Stacks with cheeks.</summary>
         public float RibRegenPenalty = 0.4f;
         /// <summary>Regen never drops below this fraction, however hurt.</summary>
         public float MinRegenFraction = 0.1f;
         /// <summary>A landed body shot drains this much stamina per point of damage.</summary>
-        public float BodyStaminaDrain = 2.5f;
+        public float BodyStaminaDrain = 1.56f;
         /// <summary>...and takes only this fraction of its damage from health.</summary>
-        public float BodyHealthFraction = 0.25f;
+        public float BodyHealthFraction = 0.156f;
         /// <summary>Body-shot knockdown: a body shot landing on a fighter below this stamina...</summary>
         public float BodyKnockdownStamina = 3f;
         /// <summary>...whose ribs on that side are at least this hurt.</summary>
@@ -219,7 +226,7 @@ namespace Coachbots.Punch
         /// <summary>How long a clinch lasts before the break, times ClinchTicks (strict, lets them fight; fair is 1).</summary>
         public float ClinchStrict = 0.75f, ClinchLenient = 1.25f;
         /// <summary>Clean shots in a row without answering before the ref stops it (strict, fair, lets them fight), only for a man who clearly can't go on.</summary>
-        public int StopStrict = 5, StopFair = 6, StopLenient = 8;
+        public int StopStrict = 4, StopFair = 5, StopLenient = 6; // were 5, 6, 8 before heavy hands (2026-12-17): the same punishment takes fewer shots now
         /// <summary>Who clearly can't go on: stunned below this health fraction, or with both eyes at least this shut and below the second.</summary>
         public float StopStunnedHealth = 0.2f, StopEyesHealth = 0.4f, StopEyes = 0.9f;
         /// <summary>A gap this long (seconds) between clean shots ends the run.</summary>
@@ -262,7 +269,7 @@ namespace Coachbots.Punch
 
         // --- Between rounds ---
         public float RestStamina = 45f;
-        public float RestHealth = 15f;
+        public float RestHealth = 6f;
 
         // ---- The crowd (phase 12)
         /// <summary>The most extra stamina a fighter gets back with the whole house behind him (0.05 = 5%; only while the house is surging for him, 65%+ behind). 0 = the crowd is only spectacle.</summary>
@@ -279,7 +286,7 @@ namespace Coachbots.Punch
         public float FighterVoiceSpeed = 1.6f;
 
         /// <summary>Every punch's damage is scaled by this (one knob for how long fights last).</summary>
-        public float DamageScale = 0.15f;
+        public float DamageScale = 0.24f; // was 0.15 until 2026-12-17 (designer: hit hard, more KOs than real life). The three body numbers (BodyStaminaDrain, BodyHealthFraction, RibDamagePerHit) were divided by the same 1.6, so a body shot does what it always did and only head shots got heavier.
 
         // --- Punches (orthodox: left hand leads) ---
         public PunchSpec[] Punches =

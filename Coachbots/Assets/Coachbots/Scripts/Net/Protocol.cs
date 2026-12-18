@@ -634,7 +634,7 @@ namespace Coachbots.Net
     /// </summary>
     public static class Codec
     {
-        public const int ProtocolVersion = 12; // 12: Punch! betting and listen-in (phase 11), the crowd and showboating in the state and orders (phase 12); 8: Welcome carries the server's game settings; 9: Punch! rooms; 10: Punch! phase 9 (head orders, stuns, haymakers in the state)
+        public const int ProtocolVersion = 13; // 13: Punch! heavy hands (new fight numbers, so an older build's copy of a fight would drift) and three more fight totals in the state; 12: Punch! betting and listen-in (phase 11), the crowd and showboating in the state and orders (phase 12); 8: Welcome carries the server's game settings; 9: Punch! rooms; 10: Punch! phase 9 (head orders, stuns, haymakers in the state)
         /// <summary>Largest message a client may send; anything bigger is refused (bot uploads are the big ones).</summary>
         public const int MaxClientMessage = 320 * 1024;
 

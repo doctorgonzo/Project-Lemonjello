@@ -7,7 +7,7 @@ namespace Coachbots
     public static class BuildInfo
     {
         public const int Major = 69420;
-        public const int Minor = 12;
+        public const int Minor = 13;
         public static string Version => $"{Major}.{Minor}";
         public static string Label => "V" + Version;
     }

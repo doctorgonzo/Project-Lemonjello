@@ -55,6 +55,9 @@ namespace Coachbots.Punch
             }
             Crowd.Write(w); // phase 12
             foreach (PunchFighter f in _f) { w.Write(f.Showboating); w.Write(f.NextShowboatAt); }
+            // The fight totals the sim itself reads (2026-12-17): stuns taken make the next one easier, and damage dealt
+            // settles a fight that's level on the cards. Without them a loaded copy drifted from the original.
+            foreach (PunchFighter f in _f) { w.Write(f.Stats.StunsTaken); w.Write(f.Stats.DamageDealtHead); w.Write(f.Stats.DamageDealtBody); }
         }
 
         /// <summary>Loads a state <see cref="WriteState"/> wrote (from the same fight: same seed, fighters and rules).</summary>
@@ -113,6 +116,7 @@ namespace Coachbots.Punch
             else Result = null;
             Crowd.Read(r);
             foreach (PunchFighter f in _f) { f.Showboating = r.ReadBoolean(); f.NextShowboatAt = r.ReadInt32(); }
+            foreach (PunchFighter f in _f) { f.Stats.StunsTaken = r.ReadInt32(); f.Stats.DamageDealtHead = r.ReadSingle(); f.Stats.DamageDealtBody = r.ReadSingle(); }
             Crowd.SkipTo(_events.Count);
         }
 
