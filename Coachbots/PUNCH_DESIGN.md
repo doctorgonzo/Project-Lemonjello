@@ -524,3 +524,19 @@ style with a Rocky-style brass undertheme; the crowd ducks under the swells; a w
 - A haymaker landing (either man's) triggers a brass-and-crash hit on the next sixteenth, so it stays in time.
 - Your fighter stunned: the music goes drunk and underwater (heavy low-pass, a pitch sway, tempo 0.62x).
 - Stun visual: stars wheel round the head, the body flickers amber, and STUNNED beats large under the bars.
+
+## Impact (2026-12-18)
+
+The designer: "the hits land with about as much impact as a wet fart ... we desperately need to juice up Punch!" All
+four offered effects were picked, at the "punchy" setting (felt on every clean shot, saved up for the big ones).
+
+- **Hit-stop and shake:** the fight freezes 0.02 to 0.09 s on a landed punch, by damage; the camera jolts. 0.13 s for a
+  haymaker, 0.16 s for a knockdown.
+- **Bursts:** sparks thrown the way the punch travelled, a shock ring with spokes, sweat off the head. A small spark on
+  a block or parry.
+- **Slow motion and punch-in:** haymakers (0.55 s at 0.3x), stuns (0.4 s at 0.45x), knockdowns (1.1 s at 0.25x) and
+  the finish, each with a camera push and a flash across the picture.
+- **Body reactions:** the head snaps further and the body rocks back by damage; body shots fold him over; every hit
+  shoves him back a step that springs back. The puncher's glove flashes. A deep thump under the big ones.
+- Code: `PunchViewer.Juice.cs` (timing and triggers), `WireScene` (bursts, shake), `WireRig` (reactions). Offline the
+  sim itself slows; online only the picture does, since the server runs the fight.

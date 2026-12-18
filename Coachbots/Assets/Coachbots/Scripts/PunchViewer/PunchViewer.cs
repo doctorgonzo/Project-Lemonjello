@@ -174,11 +174,14 @@ namespace Coachbots.PunchViewer
             else { UpdateVoice(); HandleKeys(); }
             float dt = _paused || menu ? 0f : Time.deltaTime * _speed;
             if (_spectating && (FlashWaiting || InBreak)) dt = Mathf.Min(dt, Time.deltaTime); // the book and the bookie's question get real seconds
+            dt *= JuiceTime(_paused || menu ? 0f : Time.unscaledDeltaTime); // hit-stop and slow motion
             if (Online) AdvanceOnline(Time.deltaTime);
             else if (_screen != Screen.Lobby || _online?.Mirror?.Match != _match) Advance(dt);
             UpdateCorner();
             UpdateSpectator();
             if (_match.IsOver && !_endHandled) { _endHandled = true; FightEnded(); }
+            JuiceEvents();
+            UpdateJuice(Time.unscaledDeltaTime);
             foreach (WireRig r in _rigs) r.Update(_match, dt, Mathf.Clamp01(_accumulator * _match.Config.TickRate));
             if (_match.Ref != null) _refRig.UpdateRef(_match, dt);
             CrowdNoise(dt);
@@ -194,6 +197,7 @@ namespace Coachbots.PunchViewer
             _scene.Excitement = _excitement;
             _scene.Build(_match, _rigs, dt, _list, _match.Ref != null ? _refRig : null);
             DrawList();
+            DrawJuice();
             DrawSigns();
             if (_screen == Screen.Menu) DrawMenu(); else if (_screen == Screen.Lobby) DrawLobby(); else DrawHud();
             if (_screen == Screen.Fight) DrawListen(); // phase 11: LISTEN IN, captions, ON AIR and N LISTENING
@@ -364,7 +368,7 @@ namespace Coachbots.PunchViewer
                     case DrawKind.Circle:
                         // Width 0 = a solid dot (the crowd).
                         if (it.Width <= 0f) _canvas.FillCircle(V(pts[it.Start]), it.Radius, stroke, 8);
-                        else _canvas.Circle(V(pts[it.Start]), it.Radius, it.Width, stroke, 0.3f, 10);
+                        else _canvas.Circle(V(pts[it.Start]), it.Radius, it.Width, stroke, it.Radius > 24f ? 0.8f : 0.3f, it.Radius > 24f ? 28 : 10); // big ones are the shock rings
                         break;
                     default:
                         _poly.Clear();

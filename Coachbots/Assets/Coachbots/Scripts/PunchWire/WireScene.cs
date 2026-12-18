@@ -114,8 +114,12 @@ namespace Coachbots.PunchWire
             _time += dt;
             list.Clear();
             WireRig me = rigs[Player], them = rigs[1 - Player];
+            // Last frame's shake comes off before the camera is placed, so it never builds up.
+            Camera.Position = Camera.Position - _shakePos; Camera.Target = Camera.Target - _shakeTarget;
+            _shakePos = V3.Zero; _shakeTarget = V3.Zero;
             if (Corner && me.Seat.HasValue) PlaceCornerCamera(me, dt);
             else PlaceCamera(me, them, m.Config.RingSize, dt);
+            Jolt();
 
             Crowd(m.Config.RingSize, list);
             Ring(m.Config.RingSize, list);
@@ -154,6 +158,7 @@ namespace Coachbots.PunchWire
             else EmitSolid(me, m.Fighters[me.Index], Style.Fighters[me.Index], list);
             Head(me, out PlayerHead, out _, out _);
             Stars(me, list);
+            Bursts(dt, list);
         }
 
         private void Head(WireRig r, out P2 screen, out float depth, out bool visible) =>
@@ -721,6 +726,101 @@ namespace Coachbots.PunchWire
             bool flashHere = rig.FlashZone == Zone.Head ? face.Part == WirePart.Head || face.Part == WirePart.Neck : face.Part == WirePart.Torso;
             if (flashHere && rig.Flash > 0.02f) c = Rgba.Lerp(c, Style.Flash, rig.Flash);
             return c;
+        }
+
+        // ============================================================ impact
+
+        /// <summary>Set by the view each frame: how hard the camera shakes (0-1), how far it punches in (0-1), and
+        /// the frame's real seconds (the fight's own clock stops in a hit-stop; the effects don't).</summary>
+        public float Shake, Zoom, RealDt;
+        private V3 _shakePos, _shakeTarget;
+        private float _shakeClock;
+        private readonly Random _fx = new Random(7);
+
+        private struct Spark { public V3 Pos, Vel; public float Age, Life; public Rgba Colour; }
+        private struct ShockRing { public V3 At; public float Age, Life, Size; public Rgba Colour; public int Seed, Spokes; }
+        private readonly List<Spark> _sparks = new List<Spark>(128);
+        private readonly List<ShockRing> _rings = new List<ShockRing>(16);
+
+        /// <summary>The camera's jolt and punch-in, on top of wherever it was placed.</summary>
+        private void Jolt()
+        {
+            _shakeClock += RealDt;
+            if (Shake > 0.001f)
+            {
+                float t = _shakeClock;
+                float x = MathF.Sin(t * 61f) + 0.6f * MathF.Sin(t * 37.3f + 1.3f), y = MathF.Sin(t * 53f + 2.1f) + 0.6f * MathF.Sin(t * 29.7f);
+                float z = MathF.Sin(t * 43f + 0.7f);
+                _shakePos = new V3(x, y, z) * (7f * Shake);
+                _shakeTarget = new V3(-y, x, z) * (9f * Shake);
+                Camera.Position = Camera.Position + _shakePos; Camera.Target = Camera.Target + _shakeTarget;
+            }
+            if (Zoom > 0.001f) Camera.FovDegrees *= 1f - 0.17f * Zoom;
+            Camera.Update();
+        }
+
+        /// <summary>A punch arrives at <paramref name="at"/>: sparks thrown the way it was travelling, a shock ring, and
+        /// sweat off the head. <paramref name="power"/> is 0-1.</summary>
+        public void Burst(V3 at, V3 away, float power, bool head, Rgba colour, bool sparksOnly = false)
+        {
+            if (_rings.Count < 16 && !sparksOnly)
+                _rings.Add(new ShockRing { At = at, Life = 0.16f + 0.2f * power, Size = 12f + 40f * power, Colour = Rgba.Lerp(colour, Style.Flash, 0.35f + 0.5f * power), Seed = _fx.Next(1000), Spokes = 5 + (int)(power * 9f) });
+            V3 side = new V3(away.Z, 0f, -away.X);
+            int n = sparksOnly ? 4 + (int)(power * 10f) : 5 + (int)(power * 16f);
+            for (int i = 0; i < n && _sparks.Count < 160; i++)
+            {
+                float speed = 90f + 330f * power * (0.4f + 0.6f * (float)_fx.NextDouble());
+                V3 vel = away * (speed * (0.3f + 0.7f * (float)_fx.NextDouble())) + side * (speed * ((float)_fx.NextDouble() - 0.5f) * 1.5f)
+                    + V3.Up * (speed * ((float)_fx.NextDouble() * 1.1f - 0.25f));
+                _sparks.Add(new Spark { Pos = at, Vel = vel, Life = 0.18f + 0.3f * (float)_fx.NextDouble() * (0.5f + power), Colour = i % 3 == 0 ? Style.Flash : colour });
+            }
+            // Sweat: slower, heavier, off the head only.
+            if (head && !sparksOnly)
+                for (int i = 0; i < 3 + (int)(power * 8f) && _sparks.Count < 160; i++)
+                {
+                    V3 vel = away * (60f + 120f * (float)_fx.NextDouble()) + side * (140f * ((float)_fx.NextDouble() - 0.5f)) + V3.Up * (80f + 160f * (float)_fx.NextDouble());
+                    _sparks.Add(new Spark { Pos = at + V3.Up * 6f, Vel = vel * (0.6f + 0.7f * power), Life = 0.35f + 0.3f * (float)_fx.NextDouble(), Colour = Style.Ropes });
+                }
+        }
+
+        private static Rgba Faded(Rgba c, float k) => new Rgba(c.R, c.G, c.B, c.A * Math.Clamp(k, 0f, 1f));
+
+        private void Bursts(float dt, DrawList list)
+        {
+            // The effects keep moving through a hit-stop, and don't crawl in slow motion.
+            float step = MathF.Max(dt, RealDt * 0.5f);
+            for (int i = _rings.Count - 1; i >= 0; i--)
+            {
+                ShockRing r = _rings[i];
+                r.Age += step;
+                if (r.Age >= r.Life) { _rings.RemoveAt(i); continue; }
+                _rings[i] = r;
+                if (!Camera.Project(r.At, out P2 c, out float depth)) continue;
+                float t = r.Age / r.Life, grow = 1f - (1f - t) * (1f - t), px = Camera.ScreenSize(1f, depth);
+                float radius = r.Size * grow * px;
+                Circle(c, radius, Faded(r.Colour, 1f - t), (1f + 5f * (1f - t)) , depth, list);
+                if (t < 0.35f) Circle(c, r.Size * 0.3f * px * (1f - t), Faded(Style.Flash, 1f - t * 2.5f), 0f, depth, list); // the white of the hit itself
+                for (int k = 0; k < r.Spokes; k++)
+                {
+                    float a = (r.Seed + k * 360f / r.Spokes + (k * 37 % 23)) * MathF.PI / 180f;
+                    float r0 = radius * 0.7f, r1 = radius * (1.25f + 0.5f * ((k * 13 + r.Seed) % 7) / 7f);
+                    int start = list.Points.Count;
+                    list.Points.Add(new P2(c.X + MathF.Cos(a) * r0, c.Y + MathF.Sin(a) * r0));
+                    list.Points.Add(new P2(c.X + MathF.Cos(a) * r1, c.Y + MathF.Sin(a) * r1));
+                    list.Items.Add(new DrawItem { Kind = DrawKind.Line, Start = start, Count = 2, Stroke = Faded(r.Colour, 1f - t), Width = 1f + 3f * (1f - t), Depth = depth });
+                }
+            }
+            for (int i = _sparks.Count - 1; i >= 0; i--)
+            {
+                Spark s = _sparks[i];
+                s.Age += step;
+                if (s.Age >= s.Life || s.Pos.Y < 0f) { _sparks.RemoveAt(i); continue; }
+                s.Vel = new V3(s.Vel.X * (1f - 2.2f * step), s.Vel.Y - 620f * step, s.Vel.Z * (1f - 2.2f * step));
+                s.Pos = s.Pos + s.Vel * step;
+                _sparks[i] = s;
+                float left = 1f - s.Age / s.Life;
+                Line(s.Pos, s.Pos - s.Vel * 0.035f, Faded(s.Colour, left * 1.4f), 1.2f + 1.6f * left, list);
+            }
         }
 
         /// <summary>Stunned: stars wheeling round his head on a tilted ring, so nobody can miss it.</summary>

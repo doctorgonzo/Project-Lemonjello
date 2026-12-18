@@ -28,7 +28,10 @@ namespace Coachbots.PunchWire
         public float Stun;
 
         private bool _started;
-        private float _hurt, _defenseWeight, _downTime, _time;
+        private float _hurt, _hitPower, _defenseWeight, _downTime, _time;
+        /// <summary>Knocked back by a punch: a shove away from the other fighter that springs back.</summary>
+        private V3 _knock;
+        private Zone _hurtZone;
         private Side _hurtSide;
         private Defense _shownDefense;
         private bool _slipToLeft, _bodyShotComing;
@@ -134,6 +137,7 @@ namespace Coachbots.PunchWire
             _started = true;
 
             _hurt *= MathF.Exp(-dt * 4.5f);
+            _knock = _knock * MathF.Exp(-dt * 8f);
             Flash *= MathF.Exp(-dt * 7f);
             GloveFlash *= MathF.Exp(-dt * 6f);
             Solve();
@@ -168,6 +172,7 @@ namespace Coachbots.PunchWire
             }
             Pose = WirePose.Lerp(Pose, want, 1f - MathF.Exp(-dt * 7f));
             _hurt *= MathF.Exp(-dt * 4.5f);
+            _knock = _knock * MathF.Exp(-dt * 8f);
             Flash *= MathF.Exp(-dt * 7f);
             Solve();
         }
@@ -180,7 +185,7 @@ namespace Coachbots.PunchWire
             for (int i = 0; i < Local.Length; i++)
             {
                 V3 l = Local[i];
-                World[i] = Position + r * l.X + V3.Up * l.Y + Forward * l.Z;
+                World[i] = Position + _knock + r * l.X + V3.Up * l.Y + Forward * l.Z;
             }
         }
 
@@ -195,10 +200,17 @@ namespace Coachbots.PunchWire
                 switch (e.Type)
                 {
                     case PunchEventType.Landed when byOpponent:
-                        _hurt = m.Config.Punch(e.Punch).Zone == Zone.Head ? 1f : 0.45f;
+                        // How hard it landed (0-1) sets how far he's moved by it.
+                        _hitPower = Math.Clamp(e.Value / 4f, 0f, 1f);
+                        _hurtZone = m.Config.Punch(e.Punch).Zone;
+                        _hurt = _hurtZone == Zone.Head ? 1f : 0.7f;
                         _hurtSide = e.Side;
+                        _knock = Forward * -(4f + 15f * _hitPower);
                         Flash = 1f;
                         FlashZone = m.Config.Punch(e.Punch).Zone;
+                        break;
+                    case PunchEventType.Landed when e.Fighter == Index:
+                        GloveFlash = MathF.Max(GloveFlash, 0.4f + 0.6f * Math.Clamp(e.Value / 4f, 0f, 1f));
                         break;
                     case PunchEventType.Parried when e.Fighter == Index:
                         GloveFlash = 1f;
@@ -318,8 +330,23 @@ namespace Coachbots.PunchWire
             if (_hurt > 0.01f)
             {
                 WirePose hurt = WirePoses.Hurt;
-                hurt.Head = new V3(_hurtSide == Side.Left ? 10f : -10f, 4f, -12f);
-                pose = WirePose.Lerp(pose, hurt, _hurt * 0.8f);
+                float big = 0.8f + 1.3f * _hitPower;
+                if (_hurtZone == Zone.Head)
+                {
+                    // The head goes with the punch and the body rocks back after it.
+                    hurt.Head = new V3((_hurtSide == Side.Left ? 10f : -10f) * big, 4f * big, -12f * big);
+                    hurt.LeanFwd -= 9f * _hitPower;
+                    hurt.Twist += (_hurtSide == Side.Left ? -1f : 1f) * 14f * _hitPower;
+                }
+                else
+                {
+                    // To the body: he folds over it.
+                    hurt.Head = new V3(0f, -5f * big, 6f * big);
+                    hurt.LeanFwd += 13f * _hitPower + 4f;
+                    hurt.LeanSide += (_hurtSide == Side.Left ? 1f : -1f) * 7f * _hitPower;
+                    hurt.Crouch += 9f * _hitPower;
+                }
+                pose = WirePose.Lerp(pose, hurt, MathF.Min(1f, _hurt * (0.65f + 0.35f * _hitPower)));
             }
             return pose;
         }
