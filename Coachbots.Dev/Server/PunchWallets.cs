@@ -24,7 +24,7 @@ namespace Coachbots.Server
 
         public PunchWallets(string dataDir, ILogger log, Func<DateTime> now = null)
         {
-            _log = log; _now = now ?? (() => DateTime.UtcNow);
+            _log = log; _now = now ?? (() => DateTime.Now); // the server machine's local day, like the spending cap's
             _file = dataDir == null ? null : Path.Combine(dataDir, "punch-wallets.json");
             _saved = new Dictionary<string, string>();
             if (_file != null && File.Exists(_file))

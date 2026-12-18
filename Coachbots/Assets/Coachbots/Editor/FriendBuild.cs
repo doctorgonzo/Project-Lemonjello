@@ -123,6 +123,19 @@ namespace Coachbots.BuildTools
         /// <summary>The version the last build published as an update, or 0.</summary>
         public static long LastPublished { get; private set; }
 
+        /// <summary>The version latest.json in the update folder names; 0 when there is none.</summary>
+        private static long LastPublishedOnDisk()
+        {
+            try
+            {
+                string latest = Path.Combine(UpdatesFolder, "latest.json");
+                if (!File.Exists(latest)) return 0;
+                var m = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(latest), "\"version\"\\s*:\\s*(\\d{1,18})");
+                return m.Success ? long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
+            }
+            catch (Exception) { return 0; }
+        }
+
         /// <summary>
         /// Puts the zip just built in the server's update folder as Coachbots-VERSION.zip, then writes latest.json naming it
         /// (last, so a game never reads a latest.json whose zip isn't complete yet). Keeps the previous zip too, for anyone
@@ -177,8 +190,12 @@ namespace Coachbots.BuildTools
             try
             {
                 if (!hadFolder) AssetDatabase.CreateFolder(Path.GetDirectoryName(ResourcesFolder).Replace('\\', '/'), Path.GetFileName(ResourcesFolder));
-                // The second line is this build's version, for game updates (designer 2026-12-17): the UTC time of the build.
-                long version = long.Parse(DateTime.UtcNow.ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+                // The second line is this build's version, for game updates (designer 2026-12-17): the time of the build on
+                // this machine's own clock, local time, as yyyyMMddHHmmss ("everything based off of my local time"). The
+                // seconds make it longer than the first builds' stamps (12 digits, UTC), so it always counts as newer than
+                // those. A game only updates to a higher number, so a stamp is never at or below the last one published
+                // (the hour that repeats when the clocks go back, or a clock that was set wrong).
+                long version = Math.Max(long.Parse(DateTime.Now.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture), LastPublishedOnDisk() + 1);
                 File.WriteAllText(AssetPath, address + "\n" + version + "\n");
                 AssetDatabase.ImportAsset(AssetPath, ImportAssetOptions.ForceUpdate);
 

@@ -111,7 +111,7 @@ Single-player coaching in a friend build is off, because it uses your local deve
 
 ### Updates (no more re-sending the zip)
 
-Every friend build is also published as an update on your server: it goes into `Coachbots.Dev\Server\data\updates` (the zip as `Coachbots-<version>.zip` plus `latest.json`; the version is the build's UTC time, like `202612171615`). No server restart needed. Any friend's game that has the updater shows **NEW VERSION · UPDATE (U)** on its title screen; one click downloads it (checked against its SHA-256), the game closes, swaps in the new files and starts again. Only the game's own files are replaced; their bots, sign-in and settings live elsewhere and stay.
+Every friend build is also published as an update on your server: it goes into `Coachbots.Dev\Server\data\updates` (the zip as `Coachbots-<version>.zip` plus `latest.json`; the version is the build's date and time on your own clock, like `20261217222500` for 10:25 PM on December 17). No server restart needed. Any friend's game that has the updater shows **NEW VERSION · UPDATE (U)** on its title screen; one click downloads it (checked against its SHA-256), the game closes, swaps in the new files and starts again. Only the game's own files are replaced; their bots, sign-in and settings live elsewhere and stay.
 
 - Games built before 2026-12-17 (16:00) don't have the updater: send those friends one zip by hand, the last time.
 - The update comes from the server the game is set to (your tunnel), about 40 MB per friend per update.
